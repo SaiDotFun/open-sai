@@ -8,7 +8,7 @@ use sai_core::{
     paper::{
         engine,
         events::{self, Close, CloseType, Event, EventKind, MutationIntent, Order, Origin},
-        journal::{append, read},
+        journal::{read, update},
         rules::{self, RuleParams},
         state::{PaperBook, Position, Run, fold},
     },
@@ -159,33 +159,43 @@ pub(crate) fn submit(
     let run_id = ctx.run_id.as_deref().ok_or_else(no_run)?;
     let (action, market, options) = prepare(ctx, args)?;
     let snapshot = snapshot(ctx, &market)?;
-    let book = fold(&read(&ctx.paths).map_err(journal_error)?);
-    let run = current_run(&book, ctx)?;
     let intent_key = Uuid::new_v4().simple().to_string();
-    let (kind, mutation) = match action {
-        Action::Open(mut order) => {
-            order.order_id.clone_from(&intent_key);
-            order.market.clone_from(&snapshot.market);
-            order.reference_price = snapshot.price;
-            order.placed_block = snapshot.block;
-            order.reason = options.reason;
-            validate_open(&book, run, &order, &snapshot)?;
-            (EventKind::OrderPlaced(order), None)
-        }
-        Action::Change { id, change } => {
-            let kind = change.apply(&book, run, &id, &snapshot)?;
-            let mutation = MutationIntent {
-                intent_key: intent_key.clone(),
-                reference_price: snapshot.price,
-                placed_block: snapshot.block,
-                reason: options.reason,
+    let wait = options.wait;
+    update(&ctx.paths, |events| {
+        let event = (|| -> Result<Event, SaiError> {
+            let book = fold(events);
+            let run = current_run(&book, ctx)?;
+            let (kind, mutation) = match action {
+                Action::Open(mut order) => {
+                    order.order_id.clone_from(&intent_key);
+                    order.market.clone_from(&snapshot.market);
+                    order.reference_price = snapshot.price;
+                    order.placed_block = snapshot.block;
+                    order.reason = options.reason;
+                    validate_open(&book, run, &order, &snapshot)?;
+                    (EventKind::OrderPlaced(order), None)
+                }
+                Action::Change { id, change } => {
+                    let kind = change.apply(&book, run, &id, &snapshot)?;
+                    let mutation = MutationIntent {
+                        intent_key: intent_key.clone(),
+                        reference_price: snapshot.price,
+                        placed_block: snapshot.block,
+                        reason: options.reason,
+                    };
+                    (kind, Some(mutation))
+                }
             };
-            (kind, Some(mutation))
-        }
-    };
-    let mut event = Event::new(&ctx.account, run_id, origin, kind);
-    event.intent = mutation;
-    append(&ctx.paths, &[event]).map_err(journal_error)?;
+            let mut event = Event::new(&ctx.account, run_id, origin, kind);
+            event.intent = mutation;
+            Ok(event)
+        })();
+        Ok(match event {
+            Ok(event) => (vec![event], Ok(())),
+            Err(error) => (Vec::new(), Err(error)),
+        })
+    })
+    .map_err(journal_error)??;
     if let Err(mut error) = engine::ensure_running(&ctx.paths, &ctx.settings) {
         error.message = format!("Paper intent recorded. {}", error.message);
         error.intent_key = Some(intent_key);
@@ -193,7 +203,7 @@ pub(crate) fn submit(
     }
 
     let reference_price = json!(snapshot.price.to_string());
-    if options.wait {
+    if wait {
         let mut result = intent::wait_for(
             ctx,
             &ctx.account,
@@ -407,12 +417,15 @@ impl Change {
             Self::Close(fraction) => {
                 let position = position(run, id)?;
                 let collateral_usd = order.collateral_usd * fraction;
-                let size = collateral_usd * order.leverage;
+                let net_collateral = (order.collateral_usd - position.open_fee_usd) * fraction;
+                let size = net_collateral * order.leverage;
                 let direction = match order.side {
                     events::Side::Long => 1.0,
                     events::Side::Short => -1.0,
                 };
-                let pnl_usd = (snapshot.price / position.entry_price - 1.0) * size * direction;
+                let fee_usd = size * snapshot.close_fee;
+                let pnl_usd = ((snapshot.price / position.entry_price - 1.0) * size * direction)
+                    .max(fee_usd - net_collateral);
                 let close = Close {
                     position_id,
                     price: snapshot.price,
@@ -420,7 +433,7 @@ impl Change {
                     close_type: CloseType::User,
                     collateral_usd,
                     pnl_usd,
-                    fee_usd: size * snapshot.close_fee,
+                    fee_usd,
                 };
                 if fraction == 1.0 {
                     EventKind::PositionClosed(close)
@@ -440,6 +453,11 @@ impl Change {
             }
             Self::Leverage(leverage) => {
                 snapshot.check_leverage(leverage)?;
+                let collateral_usd = position(run, id)?.collateral_at_leverage(leverage);
+                if collateral_usd - order.collateral_usd > run.available_usd() {
+                    return Err(invalid("Insufficient available paper balance"));
+                }
+                order.collateral_usd = collateral_usd;
                 order.leverage = leverage;
                 EventKind::LeverageChanged {
                     position_id,
@@ -456,8 +474,9 @@ impl Change {
                     }
                     delta = delta.signum() * delta.abs().min(room);
                 }
+                let position = position(run, id)?;
                 let collateral_usd = order.collateral_usd + delta;
-                if collateral_usd <= 0.0 {
+                if collateral_usd <= position.open_fee_usd {
                     return Err(invalid(
                         "Keep some margin in the position; close the position to exit",
                     ));
@@ -465,7 +484,7 @@ impl Change {
                 if delta > run.available_usd() {
                     return Err(invalid("Insufficient available paper balance"));
                 }
-                order.leverage *= order.collateral_usd / collateral_usd;
+                order.leverage = position.leverage_at_collateral(collateral_usd);
                 order.collateral_usd = collateral_usd;
                 snapshot.check_leverage(order.leverage)?;
                 EventKind::MarginChanged {

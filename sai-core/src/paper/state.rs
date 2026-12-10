@@ -43,6 +43,18 @@ pub struct Position {
     pub armed_block: u64,
 }
 
+impl Position {
+    pub fn collateral_at_leverage(&self, leverage: f64) -> f64 {
+        self.open_fee_usd
+            + (self.order.collateral_usd - self.open_fee_usd) * self.order.leverage / leverage
+    }
+
+    pub fn leverage_at_collateral(&self, collateral_usd: f64) -> f64 {
+        (self.order.collateral_usd - self.open_fee_usd) * self.order.leverage
+            / (collateral_usd - self.open_fee_usd)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct ClosedPosition {
     pub position: Position,
@@ -205,9 +217,13 @@ impl Run {
             }
             EventKind::PositionPartiallyClosed(close) => {
                 if let Some(position) = self.positions.get_mut(&close.position_id) {
+                    let prior_collateral = position.order.collateral_usd;
                     position.order.collateral_usd = usd_display(
                         &(usd(position.order.collateral_usd) - usd(close.collateral_usd)),
                     );
+                    if event.intent.is_some() && prior_collateral > 0.0 {
+                        position.open_fee_usd *= position.order.collateral_usd / prior_collateral;
+                    }
                     self.adjust_cash(close.pnl_usd);
                     self.adjust_cash(-close.fee_usd);
                 }
@@ -229,6 +245,9 @@ impl Run {
                 leverage,
             } => {
                 if let Some(position) = self.positions.get_mut(position_id) {
+                    if event.intent.is_some() {
+                        position.order.collateral_usd = position.collateral_at_leverage(*leverage);
+                    }
                     position.order.leverage = *leverage;
                 }
             }
@@ -237,6 +256,9 @@ impl Run {
                 collateral_usd,
             } => {
                 if let Some(position) = self.positions.get_mut(position_id) {
+                    if event.intent.is_some() {
+                        position.order.leverage = position.leverage_at_collateral(*collateral_usd);
+                    }
                     position.order.collateral_usd = *collateral_usd;
                 }
             }

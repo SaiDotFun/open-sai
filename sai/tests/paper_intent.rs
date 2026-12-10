@@ -2,9 +2,11 @@ use std::{path::Path, process::Command};
 
 use sai_core::paper::{
     events::{
-        Event, EventKind, MutationIntent, NonFillReason, Order, OrderType, Origin, RunSource, Side,
+        Close, CloseType, Event, EventKind, MutationIntent, NonFillReason, Order, OrderType,
+        Origin, RunSource, Side,
     },
-    journal::{PaperPaths, append},
+    journal::{PaperPaths, append, read},
+    state::fold,
 };
 use serde_json::{Value, json};
 
@@ -167,4 +169,83 @@ fn cancellation_has_its_own_intent_and_ends_the_original_order() {
         "CANCEL_PENDING_TRADE"
     );
     assert_eq!(cancelled["runId"], "historical-run");
+}
+
+#[test]
+fn margin_and_leverage_keep_position_size_until_partial_close() {
+    let home = tempfile::tempdir().unwrap();
+    let paths = PaperPaths::new(home.path());
+    let event = |kind| Event::new("local", "test-run", Origin::Cli, kind);
+    let change = |key: &str, kind| {
+        let mut event = event(kind);
+        event.intent = Some(MutationIntent {
+            intent_key: key.into(),
+            reference_price: 47953.2,
+            placed_block: 51882252,
+            reason: None,
+        });
+        event
+    };
+    append(
+        &paths,
+        &[
+            event(EventKind::RunStarted {
+                capital_usd: 1000.0,
+                relay_delay_blocks: 2,
+                source: RunSource::Init,
+            }),
+            event(order("open")),
+            event(EventKind::OrderFilled {
+                order_id: "open".into(),
+                position_id: "position".into(),
+                price: 47953.2,
+                block: 51882252,
+                fee_usd: 0.1,
+                fill_slippage_usd: 0.0,
+            }),
+            change(
+                "leverage",
+                EventKind::LeverageChanged {
+                    position_id: "position".into(),
+                    leverage: 4.0,
+                },
+            ),
+        ],
+    )
+    .unwrap();
+
+    let book = fold(&read(&paths).unwrap());
+    let position = &book.current_run("local").unwrap().positions["position"];
+    assert_eq!(position.order.leverage, 4.0);
+    assert!((position.order.collateral_usd - 50.05).abs() < 1e-9);
+    append(
+        &paths,
+        &[
+            change(
+                "margin",
+                EventKind::MarginChanged {
+                    position_id: "position".into(),
+                    collateral_usd: 100.0,
+                },
+            ),
+            change(
+                "partial",
+                EventKind::PositionPartiallyClosed(Close {
+                    position_id: "position".into(),
+                    price: 47953.2,
+                    block: 51882252,
+                    close_type: CloseType::User,
+                    collateral_usd: 25.0,
+                    pnl_usd: 0.0,
+                    fee_usd: 0.025,
+                }),
+            ),
+        ],
+    )
+    .unwrap();
+    let book = fold(&read(&paths).unwrap());
+    let position = &book.current_run("local").unwrap().positions["position"];
+    assert!((position.order.leverage - 2.0).abs() < 1e-9);
+    assert_eq!(position.order.collateral_usd, 75.0);
+    assert!((position.open_fee_usd - 0.075).abs() < 1e-9);
 }

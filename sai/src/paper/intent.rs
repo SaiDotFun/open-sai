@@ -11,6 +11,7 @@ use sai_core::{
         account::resolve,
         events::{Event, EventKind, NonFillReason},
         journal::read,
+        state::fold,
     },
     wait::{self, Outcome},
 };
@@ -70,11 +71,8 @@ pub(crate) fn run(ctx: &PaperCtx, args: IntentCommand) -> Result<Value, SaiError
         )?,
         None => ctx.account.clone(),
     };
-    let run_id = if account == ctx.account {
-        ctx.run_id.as_deref()
-    } else {
-        active_run(&events, &account)
-    };
+    let book = fold(&events);
+    let run_id = book.current_run(&account).map(|run| run.id.as_str());
     if let (Some(key), Some(timeout)) = (key, timeout) {
         return wait_for(ctx, &account, run_id, key, timeout);
     }
@@ -121,19 +119,6 @@ pub(crate) fn run(ctx: &PaperCtx, args: IntentCommand) -> Result<Value, SaiError
             .map_or(run_id, |record| Some(record.event.run_id.as_str()))
     );
     Ok(output)
-}
-
-fn active_run<'a>(events: &'a [Event], account: &str) -> Option<&'a str> {
-    events
-        .iter()
-        .rev()
-        .filter(|event| event.account == account)
-        .find_map(|event| match event.kind {
-            EventKind::RunStarted { .. } => Some(Some(event.run_id.as_str())),
-            EventKind::RunEnded => Some(None),
-            _ => None,
-        })
-        .flatten()
 }
 
 pub(super) fn wait_for(
