@@ -1,5 +1,8 @@
 //! Paper order validation and settlement for a single oracle write.
 
+#[cfg(test)]
+mod tests;
+
 use std::collections::BTreeMap;
 
 use crate::{
@@ -61,6 +64,9 @@ pub fn validate_tpsl(
     tp: Option<f64>,
     sl: Option<f64>,
 ) -> Result<(), SaiError> {
+    if !positive(price) {
+        return Err(invalid("Reference price must be positive"));
+    }
     let long = side == Side::Long;
     if let Some(tp) = tp
         && (!positive(tp) || if long { tp <= price } else { tp >= price })
@@ -128,7 +134,8 @@ impl PriceStep<'_> {
         trigger: Trigger,
     ) -> bool {
         let block = self.write.block;
-        if block <= trigger.armed_block
+        if block < trigger.armed_block
+            || (block == trigger.armed_block && kind != TriggerKind::Entry)
             || !crossed(self.write.price, trigger.price, trigger.above)
         {
             return false;
@@ -139,9 +146,7 @@ impl PriceStep<'_> {
             .get(&key)
             .filter(|crossing| crossing.trigger == trigger)
             .map_or(block, |crossing| crossing.first_block);
-        if block.saturating_sub(first_block) >= run.relay_delay_blocks {
-            return true;
-        }
+        // The caller can retry the same write if appending the fill fails.
         self.pending.insert(
             key,
             Crossing {
@@ -149,7 +154,7 @@ impl PriceStep<'_> {
                 first_block,
             },
         );
-        false
+        block.saturating_sub(first_block) >= run.relay_delay_blocks
     }
 }
 
@@ -188,11 +193,10 @@ pub fn on_price(
             origin: Origin::Engine,
             kind,
         };
-        for position in run
-            .positions
-            .values()
-            .filter(|position| position.order.market == write.market)
-        {
+        for position in run.positions.values().filter(|position| {
+            position.order.market == write.market
+                && write.block >= position.opened_block
+        }) {
             let short = position.order.side == Side::Short;
             if liquidation_price(position)
                 .is_some_and(|price| crossed(write.price, price, short))

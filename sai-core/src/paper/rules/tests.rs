@@ -1,0 +1,454 @@
+use serde_json::json;
+
+use crate::paper::{events::RunSource, state::AccountBook};
+
+use super::*;
+
+// BTC writes from the public Keeper subscription on 2026-12-10. The fixture
+// preserves the observed prices, blocks, and timestamps.
+fn write(block_suffix: u64) -> PriceWrite {
+    include_str!("btc-writes.jsonl")
+        .lines()
+        .map(|line| serde_json::from_str::<PriceWrite>(line).unwrap())
+        .find(|write| write.block == 51882100 + block_suffix)
+        .unwrap_or_else(|| {
+            panic!("missing BTC write with block suffix {block_suffix}")
+        })
+}
+
+fn params() -> RuleParams {
+    RuleParams::from_quote(
+        &json!({"min_leverage":"1", "max_leverage":"100"}),
+        0,
+        json!({
+            "min_position_size_usd":"2000000000",
+            "open_fee_p":"0.0005",
+            "close_fee_p":"0.0005",
+            "trigger_order_fee_p":"0.0001",
+        }),
+    )
+    .unwrap()
+}
+
+fn order(id: &str, side: Side, order_type: OrderType) -> Order {
+    Order {
+        order_id: id.into(),
+        market: "BTC".into(),
+        side,
+        order_type,
+        collateral_usd: 100.0,
+        leverage: 10.0,
+        trigger_price: None,
+        slippage_pct: 0.1,
+        tp: None,
+        sl: None,
+        reference_price: write(44).price,
+        placed_block: write(44).block,
+        reason: None,
+    }
+}
+
+fn position(id: &str, side: Side, entry_price: f64) -> Position {
+    Position {
+        id: id.into(),
+        order: order(id, side, OrderType::Market),
+        entry_price,
+        opened_block: write(38).block,
+        opened_at: write(38).ts,
+        open_fee_usd: 0.5,
+        fill_slippage_usd: 0.0,
+        armed_block: write(38).block,
+    }
+}
+
+fn run(orders: Vec<Order>, positions: Vec<Position>) -> Run {
+    Run {
+        id: "run-1".into(),
+        source: RunSource::Init,
+        starting_capital_usd: 1_000.0,
+        relay_delay_blocks: 2,
+        started_at: write(38).ts,
+        ended_at: None,
+        balance_usd: 1_000.0,
+        positions: positions
+            .into_iter()
+            .map(|position| (position.id.clone(), position))
+            .collect(),
+        orders: orders
+            .into_iter()
+            .map(|order| (order.order_id.clone(), order))
+            .collect(),
+        closed_positions: Vec::new(),
+    }
+}
+
+fn book(run: Run) -> PaperBook {
+    PaperBook {
+        accounts: BTreeMap::from([(
+            "local".into(),
+            AccountBook {
+                current_run_id: Some(run.id.clone()),
+                runs: BTreeMap::from([(run.id.clone(), run)]),
+            },
+        )]),
+    }
+}
+
+fn near(actual: f64, expected: f64) {
+    assert!((actual - expected).abs() < 1e-8, "{actual} != {expected}");
+}
+
+#[test]
+fn validates_orders_against_market_bounds_and_free_balance() {
+    let run = run(
+        vec![order("reserved", Side::Long, OrderType::Market)],
+        vec![],
+    );
+    let params = params();
+    let valid = order("new", Side::Long, OrderType::Market);
+    type InvalidCase = (fn(&mut Order), &'static str);
+    let cases: [InvalidCase; 9] = [
+        (|o| o.leverage = 0.9, "Leverage is outside"),
+        (|o| o.leverage = 100.1, "Leverage is outside"),
+        (|o| o.collateral_usd = 10.99, "Collateral is below"),
+        (|o| o.collateral_usd = 901.0, "Insufficient free"),
+        (|o| o.reference_price = f64::NAN, "Reference price"),
+        (|o| o.slippage_pct = -0.1, "Slippage must be"),
+        (|o| o.order_type = OrderType::Stop, "Limit and stop orders"),
+        (|o| o.tp = Some(o.reference_price), "Take-profit"),
+        (|o| o.sl = Some(o.reference_price + 1.0), "Stop-loss"),
+    ];
+    for (change, message) in cases {
+        let mut invalid = valid.clone();
+        change(&mut invalid);
+        assert!(
+            validate_order(&run, &invalid, &params)
+                .unwrap_err()
+                .message
+                .starts_with(message)
+        );
+    }
+    for (leverage, collateral_usd) in [(1.0, 11.0), (100.0, 900.0)] {
+        validate_order(
+            &run,
+            &Order {
+                leverage,
+                collateral_usd,
+                ..valid.clone()
+            },
+            &params,
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn uses_the_group_bounds_and_nonzero_pair_cap() {
+    let fees = json!({"min_position_size_usd":"2000000000", "open_fee_p":"0.0005", "close_fee_p":"0.0005", "trigger_order_fee_p":"0.0001"});
+    for (cap, expected) in [(0, 100.0), (25, 25.0), (150, 100.0)] {
+        let params = RuleParams::from_quote(
+            &json!({"min_leverage":"2", "max_leverage":"100"}),
+            cap * 10u128.pow(18),
+            fees.clone(),
+        )
+        .unwrap();
+        assert_eq!(params.min_leverage, 2.0);
+        assert_eq!(params.max_leverage, expected);
+        assert_eq!(params.min_collateral_usd, 11.0);
+    }
+}
+
+#[test]
+fn checks_tpsl_against_the_resting_entry_price_for_each_side() {
+    let run = run(vec![], vec![]);
+    for (side, tp, sl) in [
+        (Side::Long, 48131.0, 48129.0),
+        (Side::Short, 48129.0, 48131.0),
+    ] {
+        let mut order = order("entry", side, OrderType::Limit);
+        order.trigger_price = Some(48130.0);
+        order.tp = Some(tp);
+        order.sl = Some(sl);
+        validate_order(&run, &order, &params()).unwrap();
+        order.tp = Some(sl);
+        order.sl = Some(tp);
+        assert!(validate_order(&run, &order, &params()).is_err());
+    }
+}
+
+#[test]
+fn market_uses_the_first_write_strictly_after_delay_and_checks_slippage() {
+    for (side, slippage_pct, should_fill) in [
+        (Side::Long, 0.01, true),
+        (Side::Short, 0.01, false),
+        (Side::Short, 0.1, true),
+    ] {
+        let order = Order {
+            slippage_pct,
+            ..order("market", side, OrderType::Market)
+        };
+        let book = book(run(vec![order], vec![]));
+        let mut triggers = TriggerState::default();
+        assert!(
+            on_price(&book, &write(46), &params(), &mut triggers).is_empty()
+        );
+        let eligible = write(48);
+        let events = on_price(&book, &eligible, &params(), &mut triggers);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].ts, eligible.ts);
+        assert_eq!(events[0].origin, Origin::Engine);
+        match (&events[0].kind, should_fill) {
+            (
+                EventKind::OrderFilled {
+                    price,
+                    block,
+                    fee_usd,
+                    fill_slippage_usd,
+                    ..
+                },
+                true,
+            ) => {
+                assert_eq!(
+                    (*price, *block, *fee_usd),
+                    (eligible.price, eligible.block, 0.5)
+                );
+                assert_eq!(
+                    fill_slippage_usd.is_sign_negative(),
+                    side == Side::Long
+                );
+            }
+            (
+                EventKind::OrderNotFilled {
+                    reason: NonFillReason::Slippage,
+                    ..
+                },
+                false,
+            ) => {}
+            (kind, _) => panic!("unexpected outcome: {kind:?}"),
+        }
+    }
+}
+
+#[test]
+fn limit_and_stop_orders_fill_at_the_trigger_after_confirming() {
+    for (order_type, side, trigger, blocks) in [
+        (OrderType::Stop, Side::Long, 48133.0, [38, 40, 42]),
+        (OrderType::Limit, Side::Short, 48133.0, [38, 40, 42]),
+        (OrderType::Stop, Side::Short, 48128.0, [44, 46, 48]),
+        (OrderType::Limit, Side::Long, 48128.0, [44, 46, 48]),
+    ] {
+        let order = Order {
+            placed_block: write(blocks[0]).block,
+            trigger_price: Some(trigger),
+            ..order("entry", side, order_type)
+        };
+        let book = book(run(vec![order], vec![]));
+        let mut triggers = TriggerState::default();
+        for block in &blocks[..2] {
+            assert!(
+                on_price(&book, &write(*block), &params(), &mut triggers)
+                    .is_empty()
+            );
+        }
+        let confirm = write(blocks[2]);
+        let events = on_price(&book, &confirm, &params(), &mut triggers);
+        assert_eq!(on_price(&book, &confirm, &params(), &mut triggers), events);
+        let [
+            Event {
+                kind:
+                    EventKind::OrderFilled {
+                        price,
+                        block,
+                        fee_usd,
+                        fill_slippage_usd,
+                        ..
+                    },
+                ..
+            },
+        ] = events.as_slice()
+        else {
+            panic!("expected a trigger fill: {events:?}");
+        };
+        assert_eq!(
+            (*price, *block, *fee_usd, *fill_slippage_usd),
+            (trigger, confirm.block, 0.6, 0.0)
+        );
+        assert_ne!(*price, confirm.price);
+    }
+}
+
+#[test]
+fn a_zero_delay_run_allows_resting_entries_on_the_placement_block() {
+    let placed = write(46);
+    let order = Order {
+        placed_block: placed.block,
+        trigger_price: Some(48128.0),
+        ..order("entry", Side::Long, OrderType::Limit)
+    };
+    let mut run = run(vec![order], vec![]);
+    run.relay_delay_blocks = 0;
+    let events =
+        on_price(&book(run), &placed, &params(), &mut TriggerState::default());
+    assert!(matches!(
+        events.as_slice(),
+        [Event {
+            kind: EventKind::OrderFilled { price: 48128.0, .. },
+            ..
+        }]
+    ));
+}
+
+#[test]
+fn a_one_block_dip_clears_the_crossing_and_a_later_gap_fills_at_the_stop() {
+    let mut dip_order = order("dip", Side::Short, OrderType::Stop);
+    dip_order.trigger_price = Some(48105.0);
+    let book_dip = book(run(vec![dip_order], vec![]));
+    let mut triggers = TriggerState::default();
+    assert_eq!(write(73).block, write(72).block + 1);
+    for block in [70, 72, 73, 75] {
+        assert!(
+            on_price(&book_dip, &write(block), &params(), &mut triggers)
+                .is_empty()
+        );
+    }
+
+    let order = Order {
+        trigger_price: Some(48120.0),
+        ..order("gap", Side::Short, OrderType::Stop)
+    };
+    let book = book(run(vec![order], vec![]));
+    let mut triggers = TriggerState::default();
+    for block in [63, 65, 67] {
+        assert!(
+            on_price(&book, &write(block), &params(), &mut triggers).is_empty()
+        );
+    }
+    let events = on_price(&book, &write(69), &params(), &mut triggers);
+    assert!(matches!(
+        events.as_slice(),
+        [Event {
+            kind: EventKind::OrderFilled { price: 48120.0, .. },
+            ..
+        }]
+    ));
+}
+
+#[test]
+fn tpsl_waits_for_writes_after_arming_and_settles_at_the_trigger() {
+    for (side, close_type, entry, trigger) in [
+        (Side::Long, CloseType::Sl, 48140.0, 48132.0),
+        (Side::Short, CloseType::Tp, 48140.0, 48132.0),
+        (Side::Short, CloseType::Sl, 48125.0, 48130.0),
+        (Side::Long, CloseType::Tp, 48125.0, 48130.0),
+    ] {
+        let mut position = position("p", side, entry);
+        let (armed, first, confirm) = if entry > trigger {
+            (44, 46, 48)
+        } else {
+            (40, 42, 44)
+        };
+        position.armed_block = write(armed).block;
+        match close_type {
+            CloseType::Tp => position.order.tp = Some(trigger),
+            CloseType::Sl => position.order.sl = Some(trigger),
+            _ => unreachable!(),
+        }
+        let expected_pnl = unrealized_pnl_usd(&position, trigger);
+        let book = book(run(vec![], vec![position]));
+        let mut triggers = TriggerState::default();
+        for write in [write(armed), write(first)] {
+            assert!(
+                on_price(&book, &write, &params(), &mut triggers).is_empty()
+            );
+        }
+        let confirm_write = write(confirm);
+        let events = on_price(&book, &confirm_write, &params(), &mut triggers);
+        let [
+            Event {
+                kind: EventKind::PositionClosed(close),
+                ..
+            },
+        ] = events.as_slice()
+        else {
+            panic!("expected a triggered close: {events:?}");
+        };
+        assert_eq!(
+            (close.close_type, close.price, close.block),
+            (close_type, trigger, confirm_write.block)
+        );
+        assert_eq!(close.fee_usd, 0.597);
+        near(close.pnl_usd, expected_pnl);
+    }
+}
+
+#[test]
+fn liquidation_wins_over_a_confirmed_stop_loss_and_precedes_entries() {
+    let mut liquidated = position("liq", Side::Long, 48513.65);
+    liquidated.order.leverage = 100.0;
+    liquidated.order.sl = Some(48128.0);
+    liquidated.open_fee_usd = 5.0;
+    let liq_price = liquidation_price(&liquidated).unwrap();
+    assert!(write(46).price > liq_price);
+    assert!(write(48).price < liq_price);
+    let mut exit = position("exit", Side::Short, 48140.0);
+    exit.order.tp = Some(48128.0);
+    let entry = Order {
+        trigger_price: Some(48128.0),
+        ..order("limit", Side::Long, OrderType::Limit)
+    };
+    let market = order("market", Side::Long, OrderType::Market);
+    let book = book(run(vec![entry, market], vec![exit, liquidated]));
+    let mut triggers = TriggerState::default();
+    assert!(on_price(&book, &write(46), &params(), &mut triggers).is_empty());
+    let events = on_price(&book, &write(48), &params(), &mut triggers);
+    let [
+        EventKind::PositionClosed(liquidation),
+        EventKind::OrderFilled {
+            order_id: limit, ..
+        },
+        EventKind::PositionClosed(tp),
+        EventKind::OrderFilled {
+            order_id: market, ..
+        },
+    ] = events.iter().map(|event| &event.kind).collect::<Vec<_>>()[..]
+    else {
+        panic!("incorrect event order: {events:?}");
+    };
+    assert_eq!(
+        (
+            liquidation.close_type,
+            liquidation.price,
+            liquidation.fee_usd
+        ),
+        (CloseType::Liquidation, write(48).price, 9.5)
+    );
+    assert_eq!(
+        (limit.as_str(), tp.close_type, market.as_str()),
+        ("limit", CloseType::Tp, "market")
+    );
+}
+
+#[test]
+fn close_fees_and_losses_settle_against_remaining_collateral() {
+    for (side, entry) in [(Side::Long, 60000.0), (Side::Short, 40000.0)] {
+        let position = position("p", side, entry);
+        let outcome = close_position(
+            &position,
+            &write(48),
+            CloseType::Liquidation,
+            &params(),
+        )
+        .unwrap();
+        assert_eq!(outcome.fee_usd, 9.95);
+        near(outcome.pnl_usd, -89.55);
+    }
+    let position = position("p", Side::Long, write(46).price);
+    let outcome =
+        close_position(&position, &write(48), CloseType::User, &params())
+            .unwrap();
+    assert_eq!(outcome.fee_usd, 0.4975);
+    near(
+        outcome.pnl_usd,
+        (write(48).price / write(46).price - 1.0) * 995.0,
+    );
+}
