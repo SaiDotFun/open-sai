@@ -1,6 +1,10 @@
 use serde_json::json;
 
-use crate::paper::{events::RunSource, state::AccountBook};
+use crate::paper::{
+    events::RunSource,
+    journal::{PaperPaths, append, read},
+    state::fold,
+};
 
 use super::*;
 
@@ -61,37 +65,54 @@ fn position(id: &str, side: Side, entry_price: f64) -> Position {
     }
 }
 
-fn run(orders: Vec<Order>, positions: Vec<Position>) -> Run {
-    Run {
-        id: "run-1".into(),
-        source: RunSource::Init,
-        starting_capital_usd: 1_000.0,
-        relay_delay_blocks: 2,
-        started_at: write(38).ts,
-        ended_at: None,
-        balance_usd: 1_000.0,
-        positions: positions
-            .into_iter()
-            .map(|position| (position.id.clone(), position))
-            .collect(),
-        orders: orders
-            .into_iter()
-            .map(|order| (order.order_id.clone(), order))
-            .collect(),
-        closed_positions: Vec::new(),
-    }
+fn event(kind: EventKind) -> Event {
+    Event::new("local", "run-1", Origin::Cli, kind)
 }
 
-fn book(run: Run) -> PaperBook {
-    PaperBook {
-        accounts: BTreeMap::from([(
-            "local".into(),
-            AccountBook {
-                current_run_id: Some(run.id.clone()),
-                runs: BTreeMap::from([(run.id.clone(), run)]),
-            },
-        )]),
+fn journal(
+    capital_usd: f64,
+    relay_delay_blocks: u64,
+    orders: Vec<Order>,
+    positions: Vec<Position>,
+) -> (tempfile::TempDir, PaperPaths) {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = PaperPaths::new(dir.path());
+    let mut events = vec![event(EventKind::RunStarted {
+        capital_usd,
+        relay_delay_blocks,
+        source: RunSource::Init,
+    })];
+    events.extend(
+        orders
+            .into_iter()
+            .map(|order| event(EventKind::OrderPlaced(order))),
+    );
+    for position in positions {
+        events.push(event(EventKind::OrderPlaced(position.order.clone())));
+        events.push(event(EventKind::OrderFilled {
+            order_id: position.order.order_id,
+            position_id: position.id.clone(),
+            price: position.entry_price,
+            block: position.opened_block,
+            fee_usd: position.open_fee_usd,
+            fill_slippage_usd: position.fill_slippage_usd,
+        }));
+        if position.armed_block != position.opened_block {
+            events.push(event(EventKind::TpslChanged {
+                position_id: position.id,
+                tp: position.order.tp,
+                sl: position.order.sl,
+                armed_block: position.armed_block,
+            }));
+        }
     }
+    append(&paths, &events).unwrap();
+    (dir, paths)
+}
+
+fn book(orders: Vec<Order>, positions: Vec<Position>) -> PaperBook {
+    let (_dir, paths) = journal(1_000.0, 2, orders, positions);
+    fold(&read(&paths).unwrap())
 }
 
 fn near(actual: f64, expected: f64) {
@@ -100,10 +121,11 @@ fn near(actual: f64, expected: f64) {
 
 #[test]
 fn validates_orders_against_market_bounds_and_free_balance() {
-    let run = run(
+    let book = book(
         vec![order("reserved", Side::Long, OrderType::Market)],
         vec![],
     );
+    let run = book.current_run("local").unwrap();
     let params = params();
     let valid = order("new", Side::Long, OrderType::Market);
     type InvalidCase = (fn(&mut Order), &'static str);
@@ -122,7 +144,7 @@ fn validates_orders_against_market_bounds_and_free_balance() {
         let mut invalid = valid.clone();
         change(&mut invalid);
         assert!(
-            validate_order(&run, &invalid, &params)
+            validate_order(run, &invalid, &params)
                 .unwrap_err()
                 .message
                 .starts_with(message)
@@ -130,7 +152,7 @@ fn validates_orders_against_market_bounds_and_free_balance() {
     }
     for (leverage, collateral_usd) in [(1.0, 11.0), (100.0, 900.0)] {
         validate_order(
-            &run,
+            run,
             &Order {
                 leverage,
                 collateral_usd,
@@ -160,7 +182,8 @@ fn uses_the_group_bounds_and_nonzero_pair_cap() {
 
 #[test]
 fn checks_tpsl_against_the_resting_entry_price_for_each_side() {
-    let run = run(vec![], vec![]);
+    let book = book(vec![], vec![]);
+    let run = book.current_run("local").unwrap();
     for (side, tp, sl) in [
         (Side::Long, 48131.0, 48129.0),
         (Side::Short, 48129.0, 48131.0),
@@ -169,10 +192,10 @@ fn checks_tpsl_against_the_resting_entry_price_for_each_side() {
         order.trigger_price = Some(48130.0);
         order.tp = Some(tp);
         order.sl = Some(sl);
-        validate_order(&run, &order, &params()).unwrap();
+        validate_order(run, &order, &params()).unwrap();
         order.tp = Some(sl);
         order.sl = Some(tp);
-        assert!(validate_order(&run, &order, &params()).is_err());
+        assert!(validate_order(run, &order, &params()).is_err());
     }
 }
 
@@ -187,7 +210,7 @@ fn market_uses_the_first_write_strictly_after_delay_and_checks_slippage() {
             slippage_pct,
             ..order("market", side, OrderType::Market)
         };
-        let book = book(run(vec![order], vec![]));
+        let book = book(vec![order], vec![]);
         let mut triggers = TriggerState::default();
         assert!(
             on_price(&book, &write(46), &params(), &mut triggers).is_empty()
@@ -242,7 +265,7 @@ fn limit_and_stop_orders_fill_at_the_trigger_after_confirming() {
             trigger_price: Some(trigger),
             ..order("entry", side, order_type)
         };
-        let book = book(run(vec![order], vec![]));
+        let book = book(vec![order], vec![]);
         let mut triggers = TriggerState::default();
         for block in &blocks[..2] {
             assert!(
@@ -285,10 +308,10 @@ fn a_zero_delay_run_allows_resting_entries_on_the_placement_block() {
         trigger_price: Some(48128.0),
         ..order("entry", Side::Long, OrderType::Limit)
     };
-    let mut run = run(vec![order], vec![]);
-    run.relay_delay_blocks = 0;
+    let (_dir, paths) = journal(1_000.0, 0, vec![order], vec![]);
+    let book = fold(&read(&paths).unwrap());
     let events =
-        on_price(&book(run), &placed, &params(), &mut TriggerState::default());
+        on_price(&book, &placed, &params(), &mut TriggerState::default());
     assert!(matches!(
         events.as_slice(),
         [Event {
@@ -302,7 +325,7 @@ fn a_zero_delay_run_allows_resting_entries_on_the_placement_block() {
 fn a_one_block_dip_clears_the_crossing_and_a_later_gap_fills_at_the_stop() {
     let mut dip_order = order("dip", Side::Short, OrderType::Stop);
     dip_order.trigger_price = Some(48105.0);
-    let book_dip = book(run(vec![dip_order], vec![]));
+    let book_dip = book(vec![dip_order], vec![]);
     let mut triggers = TriggerState::default();
     assert_eq!(write(73).block, write(72).block + 1);
     for block in [70, 72, 73, 75] {
@@ -316,7 +339,7 @@ fn a_one_block_dip_clears_the_crossing_and_a_later_gap_fills_at_the_stop() {
         trigger_price: Some(48120.0),
         ..order("gap", Side::Short, OrderType::Stop)
     };
-    let book = book(run(vec![order], vec![]));
+    let book = book(vec![order], vec![]);
     let mut triggers = TriggerState::default();
     for block in [63, 65, 67] {
         assert!(
@@ -354,7 +377,7 @@ fn tpsl_waits_for_writes_after_arming_and_settles_at_the_trigger() {
             _ => unreachable!(),
         }
         let expected_pnl = unrealized_pnl_usd(&position, trigger);
-        let book = book(run(vec![], vec![position]));
+        let book = book(vec![], vec![position]);
         let mut triggers = TriggerState::default();
         for write in [write(armed), write(first)] {
             assert!(
@@ -397,7 +420,7 @@ fn liquidation_wins_over_a_confirmed_stop_loss_and_precedes_entries() {
         ..order("limit", Side::Long, OrderType::Limit)
     };
     let market = order("market", Side::Long, OrderType::Market);
-    let book = book(run(vec![entry, market], vec![exit, liquidated]));
+    let book = book(vec![entry, market], vec![exit, liquidated]);
     let mut triggers = TriggerState::default();
     assert!(on_price(&book, &write(46), &params(), &mut triggers).is_empty());
     let events = on_price(&book, &write(48), &params(), &mut triggers);
@@ -450,5 +473,32 @@ fn close_fees_and_losses_settle_against_remaining_collateral() {
     near(
         outcome.pnl_usd,
         (write(48).price / write(46).price - 1.0) * 995.0,
+    );
+}
+
+#[test]
+fn a_fully_funded_order_keeps_zero_free_cash_after_the_opening_fee() {
+    let order = order("fully-funded", Side::Long, OrderType::Market);
+    let (_dir, paths) = journal(order.collateral_usd, 2, vec![], vec![]);
+    let params = params();
+    let book = fold(&read(&paths).unwrap());
+    validate_order(book.current_run("local").unwrap(), &order, &params).unwrap();
+    append(&paths, &[event(EventKind::OrderPlaced(order))]).unwrap();
+
+    let book = fold(&read(&paths).unwrap());
+    let events =
+        on_price(&book, &write(48), &params, &mut TriggerState::default());
+    append(&paths, &events).unwrap();
+    let book = fold(&read(&paths).unwrap());
+    let run = book.current_run("local").unwrap();
+    assert!(run.orders.is_empty());
+    assert_eq!(run.positions.len(), 1);
+    assert_eq!(
+        (
+            run.balance_usd,
+            run.margin_in_use_usd(),
+            run.available_usd()
+        ),
+        (99.5, 99.5, 0.0)
     );
 }

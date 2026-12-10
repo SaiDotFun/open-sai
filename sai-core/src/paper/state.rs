@@ -38,6 +38,7 @@ pub struct Position {
     pub entry_price: f64,
     pub opened_block: u64,
     pub opened_at: String,
+    /// Opening fee allocated to the remaining position collateral.
     pub open_fee_usd: f64,
     pub fill_slippage_usd: f64,
     pub armed_block: u64,
@@ -78,9 +79,11 @@ impl Run {
     fn margin_in_use(&self) -> BigDecimal {
         self.positions
             .values()
-            .map(|position| position.order.collateral_usd)
-            .chain(self.orders.values().map(|order| order.collateral_usd))
-            .map(usd)
+            .map(|position| {
+                (usd(position.order.collateral_usd) - usd(position.open_fee_usd))
+                    .max(BigDecimal::from(0))
+            })
+            .chain(self.orders.values().map(|order| usd(order.collateral_usd)))
             .sum()
     }
 
@@ -205,9 +208,15 @@ impl Run {
             }
             EventKind::PositionPartiallyClosed(close) => {
                 if let Some(position) = self.positions.get_mut(&close.position_id) {
+                    let prior_collateral = position.order.collateral_usd;
                     position.order.collateral_usd = usd_display(
-                        &(usd(position.order.collateral_usd) - usd(close.collateral_usd)),
+                        &(usd(prior_collateral) - usd(close.collateral_usd)),
                     );
+                    if prior_collateral > 0.0 {
+                        position.open_fee_usd *= (position.order.collateral_usd
+                            / prior_collateral)
+                            .clamp(0.0, 1.0);
+                    }
                     self.adjust_cash(close.pnl_usd);
                     self.adjust_cash(-close.fee_usd);
                 }
