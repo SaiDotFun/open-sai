@@ -126,6 +126,13 @@ pub(crate) fn journal_error(error: std::io::Error) -> SaiError {
 }
 
 impl PaperCommand {
+    pub(crate) fn account_override(&self) -> Option<&str> {
+        match self {
+            Self::Account(command) => command.account_override(),
+            _ => None,
+        }
+    }
+
     pub(crate) fn run(self, ctx: &mut PaperCtx, json: bool) -> Result<(), SaiError> {
         let value = match self {
             Self::Init(args) => run::init(ctx, args),
@@ -136,9 +143,13 @@ impl PaperCommand {
             Self::Journal(args) => journal::run(ctx, args),
             Self::Trade(args) => trade::run(ctx, args),
             Self::Intent(args) => intent::run(ctx, args),
-            Self::Account(args) => account::run(ctx, args),
-            Self::Orders(args) => orders::orders(ctx, args),
-            Self::Fills(args) => orders::fills(ctx, args),
+            Self::Account(args) => return emit(account::run(ctx, args)?, json, account::render),
+            Self::Orders(args) => {
+                return emit(orders::orders(ctx, args)?, json, |value| {
+                    orders::render_orders(&value["orders"], "Paper orders")
+                });
+            }
+            Self::Fills(args) => return emit(orders::fills(ctx, args)?, json, orders::render_fills),
             Self::Pnl(args) => report::pnl(ctx, args),
             Self::Equity(args) => report::equity(ctx, args),
             Self::Stats(args) => report::stats(ctx, args),

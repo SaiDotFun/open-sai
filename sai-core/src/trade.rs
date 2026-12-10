@@ -24,7 +24,7 @@ use crate::{
 
 pub use actions::{MARKET_PRICE_NOTICE, OpenTrade, OrderType, Side, close_preview};
 pub use confirmation::{Confirmation, digest_bytes, positive_decimal, preview_digest};
-pub use estimates::PreviewMode;
+pub use estimates::{PreviewMode, paper_liquidation_mark};
 pub use position_change::{
     MarginDirection, PositionAction, PositionMode, parse_partial_close_percent,
 };

@@ -135,6 +135,8 @@ pub enum EventKind {
     OrderNotFilled {
         order_id: String,
         reason: NonFillReason,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        block: Option<u64>,
     },
     OrderCancelled {
         order_id: String,

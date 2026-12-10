@@ -179,7 +179,8 @@ impl Cli {
                 return trade::run(command, self.account.as_deref(), &flags, env, json, events);
             }
             Some(Command::Paper { command, .. }) => {
-                let mut ctx = paper::PaperCtx::load(env, &flags, self.account.as_deref())?;
+                let account = command.account_override().or(self.account.as_deref());
+                let mut ctx = paper::PaperCtx::load(env, &flags, account)?;
                 command.run(&mut ctx, json)
             }
             None if self.skill => skill::show(None),
