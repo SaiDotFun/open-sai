@@ -1,15 +1,47 @@
 mod prices;
 mod process;
 
-use std::io;
+use std::{
+    collections::BTreeMap,
+    fs::{self, File},
+    future::{Future, pending},
+    io,
+    time::Duration,
+};
+
+use chrono::{DateTime, SecondsFormat, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use tokio::{
+    sync::mpsc,
+    time::{self, Instant, MissedTickBehavior},
+};
+
+use crate::{
+    errors::{Code, SaiError},
+    keeper::{
+        Keeper, MARKETS, TIMEOUT,
+        stream::{self, Connection, Failure, Subscription},
+        usdc_markets,
+    },
+    log::EventContext,
+    settings::Settings,
+};
+
+use super::{
+    events::{Event, EventKind, Origin},
+    journal::{self, PaperPaths},
+    rules::{self, RuleParams},
+    state::{PaperBook, fold},
+};
+use prices::PriceStore;
+use process::try_lock;
 
 pub use prices::{TapeDay, TapeWrite, list_prices, read_prices};
 pub use process::{EngineStatus, ensure_running, is_running, read_status, stop};
-use serde::{Deserialize, Serialize};
 
-use crate::errors::{Code, SaiError};
-
-use super::journal::PaperPaths;
+const TICK: Duration = Duration::from_secs(1);
+const MAX_BACKOFF: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct PriceWrite {
@@ -23,45 +55,9 @@ pub fn engine_error(error: io::Error) -> SaiError {
     SaiError::new(Code::InvalidRequest, format!("Paper engine: {error}"))
 }
 
-fn timestamp(now: chrono::DateTime<chrono::Utc>) -> String {
-    now.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+fn timestamp(now: DateTime<Utc>) -> String {
+    now.to_rfc3339_opts(SecondsFormat::Millis, true)
 }
-
-use std::{
-    collections::BTreeMap,
-    fs::{self, File},
-    future::{Future, pending},
-    time::Duration,
-};
-
-use chrono::Utc;
-use serde_json::{Map, Value};
-use tokio::{
-    sync::mpsc,
-    time::{self, Instant, MissedTickBehavior},
-};
-
-use crate::{
-    keeper::{
-        Keeper, MARKETS, TIMEOUT,
-        stream::{self, Connection, Failure, Subscription},
-        usdc_markets,
-    },
-    log::EventContext,
-    settings::Settings,
-};
-
-use super::{
-    events::{Event, EventKind, Origin},
-    journal,
-    rules::{self, RuleParams},
-    state::{PaperBook, fold},
-};
-use prices::PriceStore;
-use process::try_lock;
-
-const TICK: Duration = Duration::from_secs(1);
-const MAX_BACKOFF: Duration = Duration::from_secs(30);
 
 /// Run the engine until asked to stop or until it has been idle past its timeout.
 /// A recording watches the selected markets plus any with orders or positions.
@@ -79,6 +75,7 @@ pub async fn run(
 
     let now = Utc::now();
     let previous = read_status(paths).map_err(engine_error)?;
+    let paper = settings.paper();
     let mut engine = Engine {
         paths,
         lock: Some(lock),
@@ -91,10 +88,12 @@ pub async fn run(
         journal_len: None,
         prices: PriceStore::default(),
         params: RuleParams {
-            relay_delay_blocks: 2,
+            relay_delay_blocks: paper.relay_delay_blocks,
         },
         idle_since: Instant::now(),
-        idle_timeout: Duration::from_secs(30 * 60),
+        idle_timeout: Duration::from_secs(
+            paper.engine_idle_minutes.saturating_mul(60),
+        ),
         recording,
         markets: BTreeMap::new(),
     };
@@ -336,7 +335,7 @@ impl Engine<'_> {
     fn store(
         &mut self,
         payload: &Value,
-        now: chrono::DateTime<Utc>,
+        now: DateTime<Utc>,
     ) -> io::Result<Vec<TapeWrite>> {
         let seen_at = timestamp(now);
         let writes = payload["data"]["tokenPricesUsd"]
