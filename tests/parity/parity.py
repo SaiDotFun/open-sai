@@ -142,10 +142,21 @@ class Case:
                     "config list",
                     "config set",
                     "config unset",
+                    "logs intent",
+                    "logs run",
                     "mcp install",
                 }
             )
-            and not (cutover and self.name == "config-list-extra-default")
+            and not (
+                cutover
+                and self.name
+                in {
+                    "bare-help-logs-intent",
+                    "bare-help-logs-run",
+                    "config-list-extra-default",
+                    "intent-local-reserved-default",
+                }
+            )
         ):
             # These rows compare terminal rendering with the pinned Python CLI.
             args = ["--text", *(arg for arg in args if arg != "--json")]

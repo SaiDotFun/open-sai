@@ -43,7 +43,7 @@ def test_unfunded_capped_margin_text_refusal_matches_python(
             home = tmp_path / str(index)
             seed_home(home, endpoints, "session")
             result = subprocess.run(
-                [*cli, *args],
+                [*cli, *(("--text",) if index == 1 else ()), *args],
                 cwd=home,
                 env=child_env(home, endpoints),
                 capture_output=True,
@@ -506,7 +506,18 @@ def test_position_execution_refuses_before_reserving(
             code, blocked, stderr = run(
                 cli, home, endpoints, (*command, "--dry-run"), python=index == 0
             )
-            assert (code, stderr) == (0, ""), blocked
+            blocked_exit = (
+                4
+                if index == 1 and execution_code == "InsufficientDepositBalance"
+                else 0
+            )
+            assert (code, stderr) == (blocked_exit, ""), blocked
+            if blocked_exit == 4:
+                assert blocked["error"]["code"] == "PREVIEW_MISMATCH"
+                assert (
+                    blocked["error"]["message"]
+                    == blocked["estimates"]["execution"]["reason"]
+                )
             assert not endpoints.errors
             assert "previewDigest" not in blocked
             assert blocked["estimates"]["execution"]["code"] == execution_code

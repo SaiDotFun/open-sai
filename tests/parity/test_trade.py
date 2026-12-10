@@ -323,7 +323,7 @@ def test_text_dry_run_matches_python_main_format(
             home = tmp_path / str(index)
             seed_home(home, endpoints, "session")
             result = subprocess.run(
-                [*cli, *args, "--dry-run"],
+                [*cli, *(("--text",) if index == 1 else ()), *args, "--dry-run"],
                 cwd=home,
                 env={**child_env(home, endpoints), "SAI_UPDATE_AUTO": "0"},
                 stdin=subprocess.DEVNULL,
@@ -362,7 +362,7 @@ def test_numeric_keeper_price_rounds_to_even(
             )
 
 
-@pytest.mark.parametrize("mode", [(), ("--json",)], ids=["text", "json"])
+@pytest.mark.parametrize("mode", [("--text",), ("--json",)], ids=["text", "json"])
 def test_unknown_market_argument_is_not_echoed(
     cli_pair: tuple[CLI, CLI], tmp_path: Path, mode: CLI
 ) -> None:
@@ -385,7 +385,7 @@ def test_unknown_market_argument_is_not_echoed(
         message = (
             "Invalid value for '--market': unknown market symbol. Run sai market list."
         )
-        if mode:
+        if mode == ("--json",):
             assert result.stderr == ""
             assert json.loads(result.stdout)["error"]["message"] == message
         else:
@@ -1024,7 +1024,7 @@ def test_malformed_trade_numbers_are_usage_errors(
         ("--slippage", "bücher.invalid", ("--dry-run",)),
     ],
 )
-@pytest.mark.parametrize("json_flags", [(), ("--json",)], ids=["text", "json"])
+@pytest.mark.parametrize("json_flags", [("--text",), ("--json",)], ids=["text", "json"])
 def test_decimal_usage_errors_hide_rejected_value(
     cli_pair: tuple[CLI, CLI],
     tmp_path: Path,
@@ -1050,7 +1050,7 @@ def test_decimal_usage_errors_hide_rejected_value(
             check=False,
         )
         assert result.returncode == 2
-        if json_flags:
+        if json_flags == ("--json",):
             assert result.stderr == ""
             error = json.loads(result.stdout)["error"]
             assert error["code"] == "INVALID_REQUEST"

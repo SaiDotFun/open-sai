@@ -809,6 +809,13 @@ seed = "ledger"
 state = { "trader/intents.sqlite3" = "file", "trader/intents.sqlite3#tables.intents.rows.0.status" = "unknown" }
 
 [[case]]
+name = "intent-local-reserved-default"
+args = ["intent", "local", "{addr}"]
+mode = "text"
+seed = "ledger"
+state = { "trader/intents.sqlite3" = "file", "trader/intents.sqlite3#tables.intents.rows.0.status" = "unknown" }
+
+[[case]]
 name = "intent-status"
 args = ["--json","intent","status","{addr}","--key","{intent}"]
 seed = "ledger"

@@ -68,8 +68,13 @@ def test_overview_labels_stale_balance(
         seed_home(home, endpoints, "session")
         environment = child_env(home, endpoints)
         del environment["SAI_WS_ENDPOINT"]
+        text = (
+            ("--text",)
+            if not mode and request.node.callspec.params["balance_launcher"] == "rust"
+            else ()
+        )
         result = subprocess.run(
-            [balance_launcher, *mode, "account", "overview", "--as", ADDRESS],
+            [balance_launcher, *mode, *text, "account", "overview", "--as", ADDRESS],
             cwd=home,
             env=environment,
             capture_output=True,
@@ -102,7 +107,7 @@ def test_overview_labels_stale_balance(
 
 
 def test_overview_preserves_balance_stream_error(
-    balance_launcher: str, tmp_path: Path
+    balance_launcher: str, tmp_path: Path, request: pytest.FixtureRequest
 ) -> None:
     with (
         loopback("overview-full") as endpoint,
@@ -113,8 +118,14 @@ def test_overview_preserves_balance_stream_error(
         environment = {**child_env(home, endpoint), "SAI_WS_ENDPOINT": socket.ws}
         command = ("account", "overview", "--as", ADDRESS)
         for mode in [("--json",), ()]:
+            text = (
+                ("--text",)
+                if not mode
+                and request.node.callspec.params["balance_launcher"] == "rust"
+                else ()
+            )
             result = subprocess.run(
-                [balance_launcher, *mode, *command],
+                [balance_launcher, *mode, *text, *command],
                 cwd=home,
                 env=environment,
                 capture_output=True,

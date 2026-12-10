@@ -1421,9 +1421,11 @@ def test_current_cli_wait_progress_precedes_the_receipt(
 
         replies[-2] = hold_poll
         args = tuple(
-            arg
+            "--text"
+            if launcher == "rust" and not json_output and arg == "--json"
+            else arg
             for arg in trade_wait_args(endpoint, CLOSE)
-            if json_output or arg != "--json"
+            if launcher == "rust" or json_output or arg != "--json"
         )
         stderr_target = subprocess.PIPE
         terminal_output = None
@@ -1486,7 +1488,10 @@ def test_wait_polls_and_interrupts_with_paused_terminal(
             return filled(request)
 
         replies[-2] = hold_poll
-        args = tuple(arg for arg in trade_wait_args(endpoint, CLOSE) if arg != "--json")
+        args = tuple(
+            "--text" if arg == "--json" else arg
+            for arg in trade_wait_args(endpoint, CLOSE)
+        )
         master, terminal = pty.openpty()
         stack.callback(os.close, master)
         stack.callback(os.close, terminal)
@@ -1523,7 +1528,10 @@ def test_wait_receipt_survives_unwritable_stderr(
     with replay(get=target_lcd) as (endpoint, replies, requests):
         connect(home, endpoint, monkeypatch)
         preflight = filled_close(replies, requests, rust=True)
-        args = tuple(arg for arg in trade_wait_args(endpoint, CLOSE) if arg != "--json")
+        args = tuple(
+            "--text" if arg == "--json" else arg
+            for arg in trade_wait_args(endpoint, CLOSE)
+        )
         with Path("/dev/full").open("wb") as broken_stderr:
             result = subprocess.run(
                 [native_wait_launcher, *args],
@@ -1550,7 +1558,10 @@ def test_wait_polls_with_full_stderr_pipe(
     with replay(get=target_lcd) as (endpoint, replies, requests):
         connect(home, endpoint, monkeypatch)
         preflight = filled_close(replies, requests, rust=True)
-        args = tuple(arg for arg in trade_wait_args(endpoint, CLOSE) if arg != "--json")
+        args = tuple(
+            "--text" if arg == "--json" else arg
+            for arg in trade_wait_args(endpoint, CLOSE)
+        )
         read_fd, write_fd = os.pipe()
         try:
             os.set_blocking(write_fd, False)

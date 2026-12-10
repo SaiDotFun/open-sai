@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from compare import legacy_help
 from sai_cli.core import keeper, storage
 from test_intent_status import (
     ADDR,
@@ -799,7 +800,8 @@ def test_wait_help(
     outputs = []
     for index, cli in enumerate(wait_cli_pair):
         home = tmp_path / str(index)
-        result = invoke(cli, home, *args)
+        flags = ("--text",) if index == 1 and args == ("intent", "wait") else ()
+        result = invoke(cli, home, *flags, *args)
         stdout_help = exit_code == 0 or args[0] == "--json"
         assert result.returncode == exit_code
         assert bool(result.stdout) == stdout_help
@@ -808,7 +810,10 @@ def test_wait_help(
             assert json.loads(result.stdout)["error"]["code"] == "INVALID_REQUEST"
         if exit_code == 0:
             assert not home.exists()
-        outputs.append((result.stdout, result.stderr))
+        stdout = result.stdout
+        if index == 1 and exit_code == 0:
+            stdout = legacy_help(stdout.decode()).encode()
+        outputs.append((stdout, result.stderr))
     if args[0] == "intent" and args[1:2] == ("wait",):
         # Rust documents the account-first form and the shared 60 s default (#271).
         outputs = [
@@ -980,7 +985,9 @@ def test_wait_usage(
         if "--help" in args:
             # Rust documents the account-first form and the 60 s default (#271).
             stdout = result.stdout.replace(WAIT_HELP_RUST, WAIT_HELP_PYTHON)
-            observed.append(stdout if index else result.stdout)
+            observed.append(
+                legacy_help(stdout.decode()).encode() if index else result.stdout
+            )
         else:
             observed.append(json.loads(result.stdout))
     if code == 5:

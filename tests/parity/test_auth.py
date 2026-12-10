@@ -122,7 +122,8 @@ def test_auth_usage(tmp_path: Path, auth_pair: tuple[CLI, CLI], args: CLI) -> No
     python, rust = homes(tmp_path, auth_pair)
     expected = observed(python.run(*args))
     assert expected[0] == (0 if "--help" in args else 2)
-    actual = observed(rust.run(*args))
+    text = ("--text",) if args[:2] == ("auth", "use") else ()
+    actual = observed(rust.run(*text, *args))
     if "--account" in args:
         reference, candidate = json.loads(expected[1]), json.loads(actual[1])
         assert "--account" in reference["error"]["message"]
@@ -150,7 +151,8 @@ def test_auth_parse_errors_are_private(
     expected = observed(python.run(*args))
     assert expected[0] == 2
     assert "synthetic-rejected-extra-operand" not in expected[1] + expected[2]
-    assert observed(rust.run(*args)) == expected
+    text = ("--text",) if args[:2] == ("auth", "use") else ()
+    assert observed(rust.run(*text, *args)) == expected
 
 
 @pytest.mark.parametrize("flags", [(), ("--json",)], ids=["text", "json"])
@@ -163,7 +165,9 @@ def test_auth_use_missing(
     assert expected[0] == 1
     assert "Requested account is not connected" in expected[1] + expected[2]
     assert marker not in expected[1] + expected[2]
-    assert observed(rust.run(*flags, "auth", "use", marker)) == expected
+    assert (
+        observed(rust.run(*(flags or ("--text",)), "auth", "use", marker)) == expected
+    )
 
 
 @pytest.mark.parametrize("action", ["use", "logout"])
@@ -662,7 +666,7 @@ def test_auth_expiry_notice_on_terminal_matches_python(
     if json_output:
         args = ("--json", *args)
     results = []
-    for env in homes(tmp_path, renewal_pair):
+    for index, env in enumerate(homes(tmp_path, renewal_pair)):
         save_expiry_fixture(
             env,
             monkeypatch,
@@ -674,7 +678,8 @@ def test_auth_expiry_notice_on_terminal_matches_python(
         env.clipboard()
         env.clip.write_text(fixture_token(ADDR, expiry.timestamp()))
         assert env.run("--endpoint", active_endpoint, "auth", "import").returncode == 0
-        result = run_expiry_notice_on_terminal(env, *args)
+        text = ("--text",) if index == 1 and not json_output else ()
+        result = run_expiry_notice_on_terminal(env, *text, *args)
         assert result[0] == 0
         data = json.loads(result[1])
         row = data if auth == "status" else data["accounts"][0]
@@ -1450,7 +1455,8 @@ def test_expired_session_recovery_matches_python(
             with monkeypatch.context() as context:
                 context.setenv("SAI_HOME", str(env.home))
                 storage.save_session(session)
-        text = env.run(*args, "auth", "status")
+        text_flags = ("--text",) if env is rust else ()
+        text = env.run(*text_flags, *args, "auth", "status")
         structured = env.run("--json", *args, "auth", "status")
         assert text.returncode == structured.returncode == 6
         body = json.loads(structured.stdout)["error"]

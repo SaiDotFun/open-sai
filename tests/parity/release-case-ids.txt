@@ -96,6 +96,7 @@ doctor-ws-timeout
 help
 intent-local-empty
 intent-local-reserved
+intent-local-reserved-default
 intent-status
 intent-status-unsubmitted
 intent-wait
