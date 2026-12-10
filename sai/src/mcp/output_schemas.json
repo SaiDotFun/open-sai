@@ -18,6 +18,7 @@
       "tools": {"type": "array", "description": "Names of every tool the server lists."},
       "trading": {"type": "object", "description": "Whether trade tools can submit, and why not."},
       "session": {"type": "object", "description": "Summary of the signed-in session for this endpoint."},
+      "paper": {"type": "object", "description": "Paper trading availability, engine status, selected account, and current run ID."},
       "error": {"type": "string", "description": "Present when the call failed: what went wrong and what to do next."},
       "code": {"type": "string", "description": "Error code such as SIGNED_OUT, KEEPER_ERROR, or OUTCOME_UNKNOWN. Absent on success."}
     },

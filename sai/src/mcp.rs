@@ -1,6 +1,7 @@
 mod install;
 mod logs;
 mod overview;
+mod paper;
 mod session;
 mod stdio;
 mod trade;
@@ -66,10 +67,12 @@ static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
         assert!(tool.insert("outputSchema".into(), schema).is_none());
     }
     assert!(schemas.is_empty(), "an output schema for an unknown tool");
-    tools
+    let mut tools: Vec<_> = tools
         .into_iter()
         .map(|tool| serde_json::from_value(Value::Object(tool)).expect("valid MCP tool"))
-        .collect()
+        .collect();
+    tools.extend(paper::tools(&tools));
+    tools
 });
 
 pub(crate) fn argument_schema(name: &str) -> Option<&'static Map<String, Value>> {
@@ -191,6 +194,9 @@ impl SaiMcp {
         args: &Map<String, Value>,
         call_id: &str,
     ) -> Result<Value, SaiError> {
+        if name.starts_with("paper_") {
+            return self.paper_tool(name, args).await;
+        }
         let addr = args
             .get("addr")
             .and_then(Value::as_str)
@@ -472,6 +478,7 @@ impl SaiMcp {
             "tools": names,
             "trading": session.trading(),
             "session": session.summary(storage, home)?,
+            "paper": self.paper_info().await,
         }))
     }
 
