@@ -303,7 +303,6 @@ fn invalid_value_and_unknown_key_are_usage_errors() {
     assert!(!root.path().join(".config.lock").exists());
 }
 
-#[cfg(unix)]
 fn logs(home: &Path) -> Vec<Value> {
     let path = fs::read_dir(home.join("logs"))
         .unwrap()

@@ -17,7 +17,7 @@ use super::{Client, NAMES, Registration, Scope, Target, private_server_args, she
 
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(super) use tests::SAVE_BEFORE_PUBLISH;
 
 pub(super) type Result<T> = std::result::Result<T, String>;
