@@ -55,11 +55,19 @@ impl RuleParams {
 }
 
 impl Trading<'_> {
+    /// Read the chain ID advertised by Keeper for public paper placement.
+    pub async fn paper_keeper_chain(&self) -> Result<String, SaiError> {
+        use crate::trade::position::PositionRoute;
+
+        let route = self.keeper_position_route().await?;
+        Ok(PositionRoute::from_keeper(&route)?.chain_id)
+    }
+
     /// Read public market parameters using the same LCD queries as live previews.
     pub async fn load_paper_market_params(
         &self,
         market_index: u64,
-    ) -> Result<RuleParams, SaiError> {
+    ) -> Result<(RuleParams, String), SaiError> {
         let unavailable = || {
             SaiError::new(
                 Code::IncompleteData,
@@ -82,12 +90,13 @@ impl Trading<'_> {
             lcd.pair_leverage_cap(&index),
             lcd.fees(&market, None),
         );
-        RuleParams::from_quote(
+        let params = RuleParams::from_quote(
             &group.ok_or_else(unavailable)?,
             custom_max.ok_or_else(unavailable)?,
             fees.ok_or_else(unavailable)?,
         )
-        .ok_or_else(unavailable)
+        .ok_or_else(unavailable)?;
+        Ok((params, route.chain_id))
     }
 }
 

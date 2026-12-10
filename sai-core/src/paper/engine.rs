@@ -58,7 +58,7 @@ pub struct PriceWrite {
 }
 
 /// Fetch the newest committed chain height for a queued market action.
-pub async fn admission_height(endpoint: &str) -> Result<u64, SaiError> {
+pub async fn admission_height(endpoint: &str, chain_id: &str) -> Result<u64, SaiError> {
     let unavailable = || {
         SaiError::new(
             Code::IncompleteData,
@@ -68,6 +68,12 @@ pub async fn admission_height(endpoint: &str) -> Result<u64, SaiError> {
     let header = lcd::block(endpoint, "latest", Instant::now() + TIMEOUT)
         .await
         .map_err(|_| unavailable())?;
+    if header["chain_id"] != chain_id {
+        return Err(SaiError::new(
+            Code::InvalidRequest,
+            "Keeper trading route and LCD network do not match",
+        ));
+    }
     header["height"]
         .as_u64()
         .or_else(|| header["height"].as_str()?.parse().ok())

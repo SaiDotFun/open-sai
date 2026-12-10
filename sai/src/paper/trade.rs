@@ -163,6 +163,14 @@ pub(crate) fn run(ctx: &PaperCtx, args: TradeCommand) -> Result<Value, SaiError>
             ..
         }
     ) || lcd_endpoint.is_some();
+    let needs_height = matches!(
+        action,
+        Action::Open(_)
+            | Action::Change {
+                change: Change::Close(_),
+                ..
+            }
+    );
     let lcd_endpoint = lcd_endpoint
         .as_deref()
         .unwrap_or_else(|| ctx.settings.lcd_endpoint());
@@ -170,15 +178,17 @@ pub(crate) fn run(ctx: &PaperCtx, args: TradeCommand) -> Result<Value, SaiError>
         .enable_all()
         .build()
         .map_err(|_| SaiError::internal())?;
-    let (mut snapshot, params) = runtime.block_on(crate::repl::interruptible(snapshot(
+    let (mut snapshot, params, chain) = runtime.block_on(crate::repl::interruptible(snapshot(
         ctx,
         &market,
         needs_params,
+        needs_height,
         lcd_endpoint,
     )))?;
     let chain_height = || {
         runtime.block_on(crate::repl::interruptible(engine::admission_height(
             lcd_endpoint,
+            chain.as_deref().expect("queued trades load Keeper's chain"),
         )))
     };
     let intent_key = Uuid::new_v4().simple().to_string();
@@ -187,6 +197,13 @@ pub(crate) fn run(ctx: &PaperCtx, args: TradeCommand) -> Result<Value, SaiError>
         let pending = (|| -> Result<Vec<Event>, SaiError> {
             let book = fold(events);
             let run = current_run(&book, ctx)?;
+            if let Some((price, block)) =
+                super::run::latest_market_mark(ctx, snapshot.market_id, snapshot.token_id)?
+                && block > snapshot.block
+            {
+                snapshot.price = price;
+                snapshot.block = block;
+            }
             let (kind, mutation) = match action {
                 Action::Open(mut order) => {
                     order.order_id.clone_from(&intent_key);
@@ -202,13 +219,6 @@ pub(crate) fn run(ctx: &PaperCtx, args: TradeCommand) -> Result<Value, SaiError>
                     (EventKind::OrderPlaced(order), None)
                 }
                 Action::Change { id, change } => {
-                    if let Some((price, block)) =
-                        super::run::latest_market_mark(ctx, snapshot.market_id, snapshot.token_id)?
-                        && block > snapshot.block
-                    {
-                        snapshot.price = price;
-                        snapshot.block = block;
-                    }
                     snapshot.block = placement_block(&ctx.paths, snapshot.block, None)?;
                     let kind = change.apply(run, &id, &snapshot, params.as_ref())?;
                     let placed_block = if matches!(kind, EventKind::CloseRequested { .. }) {
@@ -445,6 +455,9 @@ fn prepare(ctx: &PaperCtx, args: TradeCommand) -> Result<(Action, String, Submit
             Change::Leverage(decimal(&args.leverage, "Leverage")?),
         ),
         TradeCommand::Margin(args) => {
+            if args.direction == "remove" && args.max_collateral_usd.is_some() {
+                return Err(invalid("--max-collateral-usd requires --direction add"));
+            }
             let units = trade::positive_decimal(&args.amount, "Margin amount")?;
             if !units.is_multiple_of(10u128.pow(12)) {
                 return Err(invalid(
@@ -704,24 +717,30 @@ async fn snapshot(
     ctx: &PaperCtx,
     market: &str,
     needs_params: bool,
+    needs_height: bool,
     lcd_endpoint: &str,
-) -> Result<(Snapshot, Option<RuleParams>), SaiError> {
+) -> Result<(Snapshot, Option<RuleParams>, Option<String>), SaiError> {
     let keeper = Keeper::new(ctx.settings.endpoint(), EventContext::quiet());
     let (markets, prices) = tokio::try_join!(
         keeper.request(keeper::MARKETS, Map::new(), None, keeper::TIMEOUT),
         keeper.request(keeper::PRICES, Map::new(), None, keeper::TIMEOUT),
     )?;
     let snapshot = parse_snapshot(&markets, &prices, market)?;
-    let params = if needs_params {
+    let (params, chain) = if needs_params || needs_height {
         let home = ctx.paths.root.parent().ok_or_else(SaiError::internal)?;
         let storage = Storage::new(home);
         let trading = Trading::new(ctx.settings.endpoint(), &storage, EventContext::quiet())
             .with_lcd_endpoint(lcd_endpoint);
-        Some(trading.load_paper_market_params(snapshot.market_id).await?)
+        if needs_params {
+            let (params, chain) = trading.load_paper_market_params(snapshot.market_id).await?;
+            (Some(params), Some(chain))
+        } else {
+            (None, Some(trading.paper_keeper_chain().await?))
+        }
     } else {
-        None
+        (None, None)
     };
-    Ok((snapshot, params))
+    Ok((snapshot, params, chain))
 }
 
 fn parse_snapshot(
