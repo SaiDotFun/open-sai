@@ -22,6 +22,8 @@ use super::{
     state::{PaperBook, Position, Run, usd, usd_display},
 };
 
+pub(super) const MAX_PROFIT_MULTIPLIER: f64 = 9.0;
+
 pub fn validate_order(run: &Run, order: &Order, params: &RuleParams) -> Result<(), SaiError> {
     if !(params.min_leverage..=params.max_leverage).contains(&order.leverage) {
         return Err(invalid("Leverage is outside the market limits"));
@@ -336,7 +338,7 @@ pub fn liquidation_price(position: &Position) -> Option<f64> {
     )
 }
 
-fn remaining_collateral(position: &Position) -> f64 {
+pub(super) fn remaining_collateral(position: &Position) -> f64 {
     (position.order.collateral_usd - position.open_fee_usd).max(0.0)
 }
 
@@ -385,7 +387,7 @@ fn close_at(
                 matches!(close_type, CloseType::Tp | CloseType::Sl),
             )?;
             let pnl = unrealized_pnl_usd(position, price)
-                .min(9.0 * collateral)
+                .min(MAX_PROFIT_MULTIPLIER * collateral)
                 .max(fee - collateral);
             (pnl, fee)
         }
