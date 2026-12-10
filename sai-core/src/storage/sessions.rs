@@ -24,6 +24,7 @@ use crate::errors::{Code, SaiError};
 
 const SESSIONS: &str = "sessions.json";
 const LEGACY_SESSION: &str = "session.json";
+const ACTIVE_ACCOUNT: &str = "active-account";
 const SESSION_KEY_SEED: &[u8] = b"sai-cli keyring-backend test; not a secret";
 const VERSION: u64 = 3;
 const AAD: &[u8] = b"sai-sessions-v3";
@@ -303,6 +304,28 @@ fn load_v2(envelope: &Value) -> Result<Accounts, SessionError> {
 }
 
 impl Storage<'_> {
+    /// Read the active address without opening or decrypting a session file.
+    pub fn active_address(&self) -> io::Result<Option<String>> {
+        use std::io::Read;
+
+        let file = match crate::files::open_regular(&self.trader.join(ACTIVE_ACCOUNT)) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return Ok(None);
+            }
+            Err(error) => return Err(error),
+        };
+        let mut address = String::new();
+        file.take(43).read_to_string(&mut address)?;
+        if !crate::keeper::is_evm_address(&address) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid active account address",
+            ));
+        }
+        Ok(Some(address.to_ascii_lowercase()))
+    }
+
     pub fn load_accounts(&self) -> Result<Accounts, StorageError> {
         let accounts = self.read_accounts().map_err(StorageError::SessionData)?;
         if accounts
@@ -346,6 +369,8 @@ impl Storage<'_> {
     }
 
     fn write_accounts(&self, accounts: &Accounts) -> Result<(), StorageError> {
+        use std::io::Write;
+
         let cannot_save = || SessionError::new("Cannot encrypt session");
         let mut nonce = [0; 12];
         OsRng
@@ -367,8 +392,33 @@ impl Storage<'_> {
             .prefix(".sessions-")
             .tempfile_in(&self.trader)?;
         serde_json::to_writer(temp.as_file_mut(), &envelope).map_err(io::Error::other)?;
+
+        let active_path = self.trader.join(ACTIVE_ACCOUNT);
+        let address = accounts
+            .active
+            .as_deref()
+            .filter(|addr| crate::keeper::is_evm_address(addr));
+        let active = address
+            .map(|addr| {
+                let mut active = Builder::new()
+                    .prefix(".active-account-")
+                    .tempfile_in(&self.trader)?;
+                active.write_all(addr.as_bytes())?;
+                Ok::<_, io::Error>(active)
+            })
+            .transpose()?;
+        // Clear the old address before changing selection so an interrupted write
+        // can leave missing metadata, but cannot leave the wrong active address.
+        if self.active_address().ok().flatten().as_deref() != address {
+            remove_if_exists(&active_path)?;
+        }
         temp.persist(self.trader.join(SESSIONS))
             .map_err(|error| error.error)?;
+        if let Some(active) = active {
+            active.persist(active_path).map_err(|error| error.error)?;
+        } else {
+            remove_if_exists(&active_path)?;
+        }
         Ok(())
     }
 
@@ -571,6 +621,7 @@ impl Storage<'_> {
     }
 
     fn remove_session_files(&self) -> io::Result<()> {
+        remove_if_exists(&self.trader.join(ACTIVE_ACCOUNT))?;
         remove_if_exists(&self.trader.join(LEGACY_SESSION))?;
         remove_if_exists(&self.trader.join(SESSIONS))
     }

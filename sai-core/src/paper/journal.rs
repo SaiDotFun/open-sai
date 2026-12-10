@@ -1,6 +1,13 @@
-use std::{io, path::PathBuf};
+use std::{
+    fs::File,
+    io::{self, BufRead, BufReader, Write},
+    path::{Path, PathBuf},
+};
 
-use super::events::Event;
+use rustix::fs::{Mode, OFlags, open};
+
+use super::events::{self, Event, EventKind, VERSION};
+use crate::{paths, settings::repr};
 
 #[derive(Clone, Debug)]
 pub struct PaperPaths {
@@ -15,7 +22,7 @@ pub struct PaperPaths {
 }
 
 impl PaperPaths {
-    pub fn new(home: &std::path::Path) -> Self {
+    pub fn new(home: &Path) -> Self {
         let root = home.join("paper");
         let engine = root.join("engine");
         Self {
@@ -31,10 +38,129 @@ impl PaperPaths {
     }
 }
 
-pub fn read(_paths: &PaperPaths) -> io::Result<Vec<Event>> {
-    Ok(Vec::new())
+pub fn read(paths: &PaperPaths) -> io::Result<Vec<Event>> {
+    let lock = open_if_present(&paths.journal_lock)?;
+    if let Some(lock) = &lock {
+        lock.lock_shared()?;
+    }
+    let Some(file) = open_if_present(&paths.journal)? else {
+        return Ok(Vec::new());
+    };
+    Ok(read_lines(&file)?.0)
 }
 
-pub fn append(_paths: &PaperPaths, _events: &[Event]) -> io::Result<()> {
-    Err(io::Error::other("Paper journal is not built yet"))
+pub fn append(paths: &PaperPaths, events: &[Event]) -> io::Result<()> {
+    update(paths, |_| Ok((events.to_vec(), ())))
+}
+
+/// Hold the journal lock from the state read through validation and append.
+pub fn update<T>(
+    paths: &PaperPaths,
+    change: impl FnOnce(&[Event]) -> io::Result<(Vec<Event>, T)>,
+) -> io::Result<T> {
+    paths::managed(&paths.root)?;
+    let lock = open_for_append(&paths.journal_lock)?;
+    lock.lock()?;
+
+    let existing = open_if_present(&paths.journal)?;
+    let (events, complete_len) = existing
+        .as_ref()
+        .map(read_lines)
+        .transpose()?
+        .unwrap_or_default();
+    let (new_events, result) = change(&events)?;
+    if new_events.is_empty() {
+        return Ok(result);
+    }
+
+    let mut bytes = Vec::new();
+    for event in new_events {
+        if event.v != VERSION || matches!(event.kind, EventKind::Unknown) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "cannot append an unsupported event",
+            ));
+        }
+        let start = bytes.len();
+        serde_json::to_writer(&mut bytes, &event)?;
+        events::decode(&bytes[start..], |_| {})?;
+        bytes.push(b'\n');
+    }
+
+    let mut file = open_for_append(&paths.journal)?;
+    if file.metadata()?.len() != complete_len {
+        // A write that never reached its newline did not commit an event.
+        file.set_len(complete_len)?;
+    }
+    let written = file
+        .write_all(&bytes)
+        .and_then(|()| file.sync_all())
+        .and_then(|()| {
+            if existing.is_none() {
+                File::open(&paths.root)?.sync_all()?;
+            }
+            Ok(())
+        });
+    if let Err(error) = written {
+        file.set_len(complete_len)?;
+        file.sync_all()?;
+        return Err(error);
+    }
+    Ok(result)
+}
+
+fn open_for_append(path: &Path) -> io::Result<File> {
+    open_file(path, OFlags::RDWR | OFlags::APPEND | OFlags::CREATE)
+}
+
+fn open_file(path: &Path, flags: OFlags) -> io::Result<File> {
+    let file = File::from(open(
+        path,
+        flags | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK,
+        Mode::RUSR | Mode::WUSR,
+    )?);
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "not a regular file",
+        ));
+    }
+    Ok(file)
+}
+
+fn open_if_present(path: &Path) -> io::Result<Option<File>> {
+    match open_file(path, OFlags::RDONLY) {
+        Ok(file) => Ok(Some(file)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn read_lines(file: &File) -> io::Result<(Vec<Event>, u64)> {
+    let mut reader = BufReader::new(file);
+    let mut events = Vec::new();
+    let mut bytes = Vec::new();
+    let mut complete_len = 0;
+    let mut line = 0;
+    loop {
+        bytes.clear();
+        let len = reader.read_until(b'\n', &mut bytes)?;
+        if bytes.last() != Some(&b'\n') {
+            return Ok((events, complete_len));
+        }
+        complete_len += len as u64;
+        line += 1;
+        let event = events::decode(&bytes, |kind| {
+            eprintln!(
+                "Warning: skipping unknown paper journal event {} on line {line}.",
+                repr(kind)
+            );
+        })
+        .map_err(|error| {
+            io::Error::new(io::ErrorKind::InvalidData, format!("line {line}: {error}"))
+        })?;
+        if let Some(event) = event {
+            events.push(event);
+        }
+    }
 }
