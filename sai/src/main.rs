@@ -817,9 +817,12 @@ fn print_parse_error(
                 let _ = error.print();
             }
             match OutputFormat::resolve(command, operands, false, false) {
-                OutputFormat::Json => println!(
-                    "\nOutput defaults to JSON. Use `sai --text {command}` for terminal output."
+                OutputFormat::Json if command == "update" => println!(
+                    "\nOutput defaults to JSON. Use `sai --text update --check` for terminal output."
                 ),
+                OutputFormat::Json => {
+                    println!("\nOutput defaults to JSON. Add `--text` for terminal output.")
+                }
                 OutputFormat::JsonLines => {
                     println!("\nOutput is JSONL. Watch errors use stderr. --text is unavailable.")
                 }

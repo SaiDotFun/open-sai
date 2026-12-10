@@ -822,6 +822,23 @@ fn command_formats_apply_to_success_and_failures() {
 }
 
 #[test]
+#[cfg(unix)]
+fn update_help_keeps_check_in_the_text_example() {
+    let home = tempdir().unwrap();
+    let run = |args: &[&str]| sai(home.path()).args(args).output().unwrap();
+    let check = run(&["update", "--check", "--help"]);
+    assert!(check.status.success());
+    let help = String::from_utf8(check.stdout).unwrap();
+    assert!(help.contains("`sai --text update --check`"));
+
+    let update = run(&["update", "--help"]);
+    assert!(update.status.success());
+    let help = String::from_utf8(update.stdout).unwrap();
+    assert!(help.contains("Install the latest sai-cli release"));
+    assert!(!help.contains("Output defaults to JSON."));
+}
+
+#[test]
 fn raw_get_and_log_path_stay_shell_values() {
     let home = tempdir().unwrap();
     let run = |args: &[&str]| sai(home.path()).args(args).output().unwrap();

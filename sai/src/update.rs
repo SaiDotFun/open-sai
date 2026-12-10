@@ -33,7 +33,7 @@ const LOCK_WAIT: Duration = Duration::from_secs(300);
 
 #[derive(Args)]
 pub(crate) struct UpdateCommand {
-    /// Report the installed and latest versions as JSON.
+    /// Report the installed and latest versions (JSON by default).
     #[arg(long)]
     check: bool,
     /// Restore a pending uv installation using its verified rollback wheel.
