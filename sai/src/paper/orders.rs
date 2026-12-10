@@ -6,7 +6,6 @@ use sai_core::{
     errors::SaiError,
     paper::{
         events::{EventKind, NonFillReason, Order, Side},
-        journal::read,
         state::fold,
     },
 };
@@ -15,7 +14,6 @@ use serde_json::{Value, json};
 use super::{
     PaperCtx,
     account::{display, distance, marks, output, rows, run_events, text, trigger_above_mark},
-    journal_error,
 };
 
 #[derive(Args)]
@@ -36,7 +34,7 @@ pub(crate) struct FillsArgs {
 }
 
 pub(crate) fn orders(ctx: &PaperCtx, args: OrdersArgs) -> Result<Value, SaiError> {
-    let events = read(&ctx.paths).map_err(journal_error)?;
+    let events = ctx.read_events()?;
     let book = fold(&events);
     let run = book.current_run(&ctx.account);
     let snapshot = marks(ctx, run, true)?;
@@ -136,7 +134,7 @@ fn entry_order(order: &Order, mark: Option<f64>) -> Value {
 }
 
 pub(crate) fn fills(ctx: &PaperCtx, args: FillsArgs) -> Result<Value, SaiError> {
-    let events = read(&ctx.paths).map_err(journal_error)?;
+    let events = ctx.read_events()?;
     let book = fold(&events);
     let run = book.current_run(&ctx.account);
     let scope = || run_events(&events, run, &ctx.account);

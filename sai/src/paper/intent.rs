@@ -1,4 +1,4 @@
-use clap::{Subcommand};
+use clap::Subcommand;
 use sai_core::errors::SaiError;
 use serde_json::Value;
 

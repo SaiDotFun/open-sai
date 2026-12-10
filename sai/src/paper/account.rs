@@ -8,7 +8,6 @@ use sai_core::{
     log::EventContext,
     paper::{
         events::{CloseType, Event, EventKind, Order, OrderType, Side},
-        journal::read,
         state::{ClosedPosition, Position, Run, fold},
     },
     settings::Key,
@@ -16,7 +15,7 @@ use sai_core::{
 };
 use serde_json::{Map, Value, json};
 
-use super::{PaperCtx, journal_error};
+use super::PaperCtx;
 
 const USDC_BASE_UNITS: f64 = 1_000_000.0;
 
@@ -59,7 +58,7 @@ pub(crate) fn run(ctx: &PaperCtx, args: AccountCommand) -> Result<Value, SaiErro
     {
         Key::KeeperWsEndpoint.parse_value(endpoint)?;
     }
-    let events = read(&ctx.paths).map_err(journal_error)?;
+    let events = ctx.read_events()?;
     let book = fold(&events);
     let run = book.current_run(&ctx.account);
     if matches!(args, AccountCommand::History { .. }) {
@@ -169,10 +168,9 @@ fn account_snapshot(
     output(ctx, run, value)
 }
 
-pub(super) fn output(ctx: &PaperCtx, run: Option<&Run>, value: Value) -> Value {
-    let mut value = ctx.output(value);
+pub(super) fn output(ctx: &PaperCtx, run: Option<&Run>, mut value: Value) -> Value {
     value["runId"] = json!(run.map(|run| &run.id));
-    value
+    ctx.output(value)
 }
 
 pub(super) fn run_events<'a>(

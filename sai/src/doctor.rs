@@ -350,7 +350,11 @@ fn config_check(flags: &Flags, env: &Environment) -> (Check, Option<Settings>, b
     let invalid_env = KEYS
         .into_iter()
         .filter(|key| settings.source(*key) == Source::Invalid && env.is_set(*key))
-        .map(|key| format!("{} ({})", key.spec().env, key.spec().name))
+        .filter_map(|key| {
+            key.spec()
+                .env
+                .map(|env| format!("{env} ({})", key.spec().name))
+        })
         .collect::<Vec<_>>();
     let check = if !invalid.is_empty() {
         Check::new(
