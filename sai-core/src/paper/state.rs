@@ -109,6 +109,11 @@ pub(super) fn usd_display(value: &BigDecimal) -> f64 {
 
 pub fn fold(events: &[Event]) -> PaperBook {
     let mut book = PaperBook::default();
+    fold_into(&mut book, events);
+    book
+}
+
+pub(super) fn fold_into<'a>(book: &mut PaperBook, events: impl IntoIterator<Item = &'a Event>) {
     for event in events {
         if let EventKind::RunStarted {
             capital_usd,
@@ -157,7 +162,6 @@ pub fn fold(events: &[Event]) -> PaperBook {
             run.apply(event);
         }
     }
-    book
 }
 
 impl Run {
