@@ -566,18 +566,68 @@ fn paper_reset_settles_and_caps_pnl_on_remaining_collateral() {
 
 #[test]
 fn paper_reset_maps_market_one_to_eth_token_four() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path();
+    let paths = PaperPaths::new(path);
+    let run = seed_reset(&paths, "1", 1500.0, 2.0, 0.0);
+    write_tape(&paths, &[(1, "USDC", 1.0008), (4, "ETH", 1464.0)]);
+
+    let response = include_str!("../../cli/sai_cli/tests/fixtures/mainnet_markets_http.json");
+    let (endpoint, server) = serve_market_catalog(response);
+    json(path, &["--endpoint", &endpoint, "paper", "reset"]);
+    let book = fold(&read(&paths).unwrap());
+    let closed = &book.accounts["local"].runs[&run].closed_positions[0].close;
+    assert_eq!(closed.price, 1464.0);
+    assert!((closed.pnl_usd + 4.80).abs() < 1e-12);
+    assert_eq!(closed.fee_usd, 0.0);
+    server.join().unwrap();
+}
+
+#[test]
+fn paper_reset_leaves_run_intact_when_keeper_omits_market_one() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path();
+    let paths = PaperPaths::new(path);
+    let run = seed_reset(&paths, "1", 1500.0, 2.0, 0.0);
+    write_tape(&paths, &[(4, "ETH", 900.0)]);
+    let before = fs::read(&paths.journal).unwrap();
+
+    let response = r#"{"data":{"perp":{"borrowings":[
+        {"marketId":0,"baseToken":{"id":3,"symbol":"BTC"},"collateralToken":{"symbol":"USDC"}}
+    ]}}}"#;
+    let (endpoint, server) = serve_market_catalog(response);
+    let output = sai(path)
+        .args(["--endpoint", &endpoint, "--json", "paper", "reset"])
+        .output()
+        .unwrap();
+    server.join().unwrap();
+    assert!(
+        !output.status.success(),
+        "reset accepted a missing market mapping"
+    );
+    let error: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let message = error["error"]["message"].as_str().unwrap();
+    assert!(
+        message.contains("oracle token mapping for market 1"),
+        "{message}"
+    );
+
+    assert_eq!(fs::read(&paths.journal).unwrap(), before);
+    let book = fold(&read(&paths).unwrap());
+    let active = book.current_run("local").unwrap();
+    assert_eq!(active.id, run);
+    assert_eq!(active.balance_usd, 10_000.0);
+    assert_eq!(active.positions["position"].entry_price, 1500.0);
+    assert!(active.closed_positions.is_empty());
+}
+
+fn serve_market_catalog(response: &'static str) -> (String, std::thread::JoinHandle<()>) {
     use std::{
         io::{BufRead, BufReader, Read, Write},
         net::TcpListener,
         thread,
         time::Duration,
     };
-
-    let home = tempfile::tempdir().unwrap();
-    let path = home.path();
-    let paths = PaperPaths::new(path);
-    let run = seed_reset(&paths, "1", 1500.0, 2.0, 0.0);
-    write_tape(&paths, &[(1, "USDC", 1.0008), (4, "ETH", 1464.0)]);
 
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let endpoint = format!("http://{}/query", listener.local_addr().unwrap());
@@ -604,7 +654,6 @@ fn paper_reset_maps_market_one_to_eth_token_four() {
         request.read_exact(&mut body).unwrap();
         let query: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(query["query"], sai_core::keeper::MARKETS);
-        let response = include_str!("../../cli/sai_cli/tests/fixtures/mainnet_markets_http.json");
         write!(
             stream,
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
@@ -612,13 +661,7 @@ fn paper_reset_maps_market_one_to_eth_token_four() {
         ).unwrap();
     });
 
-    json(path, &["--endpoint", &endpoint, "paper", "reset"]);
-    let book = fold(&read(&paths).unwrap());
-    let closed = &book.accounts["local"].runs[&run].closed_positions[0].close;
-    assert_eq!(closed.price, 1464.0);
-    assert!((closed.pnl_usd + 4.80).abs() < 1e-12);
-    assert_eq!(closed.fee_usd, 0.0);
-    server.join().unwrap();
+    (endpoint, server)
 }
 
 #[test]

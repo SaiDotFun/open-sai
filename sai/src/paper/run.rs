@@ -191,6 +191,20 @@ fn latest_writes<'a>(
     if markets.is_empty() {
         return Ok(latest);
     }
+    let markets = markets.iter().map(|&market| {
+        let token = match market.parse::<u64>() {
+            Ok(market_id) => Some(
+                market_tokens
+                    .and_then(|tokens| tokens.get(&market_id))
+                    .copied()
+                    .ok_or_else(|| invalid(format!(
+                        "Cannot reset because Keeper returned no oracle token mapping for market {market}."
+                    )))?,
+            ),
+            Err(_) => None,
+        };
+        Ok((market, token))
+    }).collect::<io::Result<Vec<_>>>()?;
     let entries = match fs::read_dir(prices) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -217,13 +231,10 @@ fn latest_writes<'a>(
             if !write.price.is_finite() || write.price <= 0.0 {
                 return;
             }
-            for &market in markets {
-                let matches = match market.parse::<u64>() {
-                    Ok(market_id) => {
-                        market_tokens.and_then(|tokens| tokens.get(&market_id))
-                            == Some(&write.token)
-                    }
-                    Err(_) => write.symbol.eq_ignore_ascii_case(market),
+            for &(market, token) in &markets {
+                let matches = match token {
+                    Some(token) => token == write.token,
+                    None => write.symbol.eq_ignore_ascii_case(market),
                 };
                 if matches
                     && latest
