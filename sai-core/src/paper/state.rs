@@ -38,7 +38,11 @@ pub struct Position {
     pub entry_price: f64,
     pub opened_block: u64,
     pub opened_at: String,
+    /// Opening fee allocated to the remaining position.
     pub open_fee_usd: f64,
+    original_open_fee_usd: f64,
+    partial_pnl: BigDecimal,
+    partial_fees: BigDecimal,
     pub fill_slippage_usd: f64,
     pub armed_block: u64,
 }
@@ -48,6 +52,32 @@ pub struct ClosedPosition {
     pub position: Position,
     pub close: Close,
     pub closed_at: String,
+    pub opening_fee_usd: f64,
+    pub closing_fee_usd: f64,
+    pub realized_pnl_usd: f64,
+}
+
+impl Position {
+    pub fn collateral_usd(&self) -> f64 {
+        usd_display(&self.collateral())
+    }
+
+    fn collateral(&self) -> BigDecimal {
+        (usd(self.order.collateral_usd) - usd(self.open_fee_usd)).max(BigDecimal::from(0))
+    }
+
+    fn apply_partial_close(&mut self, close: &Close) {
+        let previous = usd(self.order.collateral_usd);
+        let remaining = &previous - usd(close.collateral_usd);
+        if previous > BigDecimal::from(0) {
+            let fee =
+                usd(self.open_fee_usd) * remaining.clone().max(BigDecimal::from(0)) / previous;
+            self.open_fee_usd = usd_display(&fee);
+        }
+        self.order.collateral_usd = usd_display(&remaining);
+        self.partial_pnl += usd(close.pnl_usd);
+        self.partial_fees += usd(close.fee_usd);
+    }
 }
 
 impl PaperBook {
@@ -78,9 +108,8 @@ impl Run {
     fn margin_in_use(&self) -> BigDecimal {
         self.positions
             .values()
-            .map(|position| position.order.collateral_usd)
-            .chain(self.orders.values().map(|order| order.collateral_usd))
-            .map(usd)
+            .map(Position::collateral)
+            .chain(self.orders.values().map(|order| usd(order.collateral_usd)))
             .sum()
     }
 
@@ -181,6 +210,9 @@ impl Run {
                             opened_block: *block,
                             opened_at: event.ts.clone(),
                             open_fee_usd: *fee_usd,
+                            original_open_fee_usd: *fee_usd,
+                            partial_pnl: BigDecimal::from(0),
+                            partial_fees: BigDecimal::from(0),
                             fill_slippage_usd: *fill_slippage_usd,
                             armed_block: *block,
                         },
@@ -197,6 +229,13 @@ impl Run {
                     self.adjust_cash(close.pnl_usd);
                     self.adjust_cash(-close.fee_usd);
                     self.closed_positions.push(ClosedPosition {
+                        opening_fee_usd: position.original_open_fee_usd,
+                        closing_fee_usd: usd_display(
+                            &(&position.partial_fees + usd(close.fee_usd)),
+                        ),
+                        realized_pnl_usd: usd_display(
+                            &(&position.partial_pnl + usd(close.pnl_usd)),
+                        ),
                         position,
                         close: close.clone(),
                         closed_at: event.ts.clone(),
@@ -205,9 +244,7 @@ impl Run {
             }
             EventKind::PositionPartiallyClosed(close) => {
                 if let Some(position) = self.positions.get_mut(&close.position_id) {
-                    position.order.collateral_usd = usd_display(
-                        &(usd(position.order.collateral_usd) - usd(close.collateral_usd)),
-                    );
+                    position.apply_partial_close(close);
                     self.adjust_cash(close.pnl_usd);
                     self.adjust_cash(-close.fee_usd);
                 }

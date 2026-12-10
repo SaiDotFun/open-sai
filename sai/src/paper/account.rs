@@ -62,7 +62,11 @@ pub(crate) fn run(ctx: &PaperCtx, args: AccountCommand) -> Result<Value, SaiErro
     let book = fold(&events);
     let run = book.current_run(&ctx.account);
     if matches!(args, AccountCommand::History { .. }) {
-        let history = history(&events, run, &ctx.account);
+        let history: Vec<_> = run
+            .into_iter()
+            .flat_map(|run| run.closed_positions.iter().rev())
+            .map(|closed| history_row(&ctx.account, closed))
+            .collect();
         return Ok(output(ctx, run, json!({"perp": {"tradeHistory": history}})));
     }
 
@@ -102,7 +106,7 @@ fn account_snapshot(
     let value = match args {
         AccountCommand::Overview { .. } => {
             let balance = balances(events, run, &ctx.account, pnl);
-            let cash = balance["balanceUsd"].as_f64();
+            let cash = balance["availableUsd"].as_f64();
             let (queued, resting): (Vec<_>, Vec<_>) = pending
                 .into_iter()
                 .partition(|row| row["orderType"] == "market");
@@ -148,7 +152,7 @@ fn account_snapshot(
         }
         AccountCommand::Balances { .. } => {
             let mut balance = balances(events, run, &ctx.account, pnl);
-            let rows: Vec<_> = balance["balanceUsd"].as_f64().into_iter().map(|cash| {
+            let rows: Vec<_> = balance["availableUsd"].as_f64().into_iter().map(|cash| {
                 json!({
                     "amount": format!("{:.0}", cash * USDC_BASE_UNITS),
                     "usd_value": cash,
@@ -203,17 +207,17 @@ fn balances(events: &[Event], run: Option<&Run>, account: &str, pnl: Option<f64>
     })
 }
 
-fn order_fields(order: &Order, mark: Option<&Mark>) -> Value {
+fn order_fields(order: &Order, mark: Option<&Mark>, collateral: f64) -> Value {
     json!({
         "market": mark.map_or(order.market.as_str(), |mark| &mark.symbol),
         "marketId": mark.and_then(|m| m.market_id).or_else(|| order.market.parse::<u64>().ok()),
         "side": order.side,
         "orderType": order.order_type,
         "collateralToken": "USDC",
-        "collateralBaseUnits": (order.collateral_usd * USDC_BASE_UNITS).round(),
-        "collateralUsd": order.collateral_usd,
+        "collateralBaseUnits": (collateral * USDC_BASE_UNITS).round(),
+        "collateralUsd": collateral,
         "leverage": order.leverage,
-        "sizeUsd": order.collateral_usd * order.leverage,
+        "sizeUsd": collateral * order.leverage,
         "quoteToken": "USD",
         "takeProfitPriceUsd": order.tp,
         "stopLossPriceUsd": order.sl,
@@ -221,7 +225,7 @@ fn order_fields(order: &Order, mark: Option<&Mark>) -> Value {
 }
 
 fn pending_row(order: &Order, mark: Option<&Mark>) -> Value {
-    let mut row = order_fields(order, mark);
+    let mut row = order_fields(order, mark, order.collateral_usd);
     let price = mark.map(|mark| mark.price);
     row["id"] = json!(order.order_id);
     row["status"] = json!(if order.order_type == OrderType::Market {
@@ -252,7 +256,7 @@ fn position_row(position: &Position, mark: Option<&Mark>, now: DateTime<Utc>) ->
         position.open_fee_usd,
         order.leverage,
     );
-    let collateral = (order.collateral_usd - position.open_fee_usd).max(0.0);
+    let collateral = position.collateral_usd();
     let pnl_pct =
         price.map(|price| ((price - entry) / entry) * direction(long) * order.leverage * 100.0);
     let time_open = timestamp(&position.opened_at)
@@ -266,7 +270,7 @@ fn position_row(position: &Position, mark: Option<&Mark>, now: DateTime<Utc>) ->
         "liquidationDistancePercent": distance(price, liquidation, !long),
         "takeProfitDistancePercent": distance(price, order.tp, long),
         "stopLossDistancePercent": distance(price, order.sl, !long),
-        "unrealizedPnlUsd": pnl_pct.map(|pct| collateral * pct / 100.0),
+        "unrealizedPnlUsd": pnl_pct.map(|pct| collateral * (pct / 100.0).max(-1.0)),
         "unrealizedPnlPercent": pnl_pct,
         "unrealizedPnlBasis": "Gross price PnL",
         "openedAt": position.opened_at,
@@ -275,7 +279,7 @@ fn position_row(position: &Position, mark: Option<&Mark>, now: DateTime<Utc>) ->
     }) else {
         unreachable!();
     };
-    let mut row = order_fields(order, mark);
+    let mut row = order_fields(order, mark, collateral);
     row.as_object_mut().expect("order object").extend(fields);
     row
 }
@@ -321,37 +325,8 @@ fn trade_row(account: &str, mut row: Value, filled: bool) -> Value {
     row
 }
 
-fn history(events: &[Event], run: Option<&Run>, account: &str) -> Vec<Value> {
-    let mut partial_closes = BTreeMap::new();
-    for event in run_events(events, run, account) {
-        if let EventKind::PositionPartiallyClosed(close) = &event.kind {
-            let (pnl, fees) = partial_closes
-                .entry(&close.position_id)
-                .or_insert((0.0, 0.0));
-            *pnl += close.pnl_usd;
-            *fees += close.fee_usd;
-        }
-    }
-    run.into_iter()
-        .flat_map(|run| run.closed_positions.iter().rev())
-        .map(|closed| {
-            let (partial_pnl, partial_fees) = partial_closes
-                .get(&closed.position.id)
-                .copied()
-                .unwrap_or_default();
-            history_row(account, closed, partial_pnl, partial_fees)
-        })
-        .collect()
-}
-
-fn history_row(
-    account: &str,
-    closed: &ClosedPosition,
-    partial_pnl: f64,
-    partial_fees: f64,
-) -> Value {
+fn history_row(account: &str, closed: &ClosedPosition) -> Value {
     let position = &closed.position;
-    let opening_fee = position.open_fee_usd;
     let close = &closed.close;
     let change = match close.close_type {
         CloseType::User => "position_closed_user",
@@ -374,10 +349,10 @@ fn history_row(
         "side": position.order.side,
         "entryPriceUsd": position.entry_price,
         "exitPriceUsd": close.price,
-        "realizedPnlUsd": partial_pnl + close.pnl_usd,
-        "openingFeeUsd": opening_fee,
-        "closingFeeUsd": partial_fees + close.fee_usd,
-        "feesUsd": opening_fee + partial_fees + close.fee_usd,
+        "realizedPnlUsd": closed.realized_pnl_usd,
+        "openingFeeUsd": closed.opening_fee_usd,
+        "closingFeeUsd": closed.closing_fee_usd,
+        "feesUsd": closed.opening_fee_usd + closed.closing_fee_usd,
         "openedAt": position.opened_at,
         "closedAt": closed.closed_at,
         "holdTimeSeconds": hold_time,

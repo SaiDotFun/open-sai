@@ -114,8 +114,8 @@ fn paper_fold_projects_fills_margin_cash_and_history_by_account_and_run() {
     let book = fold(&read(&paths).unwrap());
     let run = book.current_run("local").unwrap();
     assert_eq!(run.balance_usd, 1103.0);
-    assert_eq!(run.margin_in_use_usd(), 175.0);
-    assert_eq!(run.available_usd(), 928.0);
+    assert_eq!(run.margin_in_use_usd(), 174.16666666666666);
+    assert_eq!(run.available_usd(), 928.8333333333334);
     assert_eq!(run.positions.len(), 1);
     let position = &run.positions["position-a"];
     assert_eq!(position.order.collateral_usd, 125.0);
