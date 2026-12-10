@@ -6,7 +6,7 @@ use std::{
 
 use clap::Subcommand;
 use sai_core::{
-    errors::SaiError,
+    errors::{Code, ExitCode, SaiError},
     paper::{
         account::resolve,
         events::{Event, EventKind, NonFillReason},
@@ -16,7 +16,7 @@ use sai_core::{
 };
 use serde_json::{Value, json};
 
-use super::{PaperCtx, journal_error};
+use super::{PaperCtx, emit, journal_error};
 
 #[derive(Subcommand)]
 pub(crate) enum IntentCommand {
@@ -169,6 +169,8 @@ pub(super) fn wait_for(
         if left.is_zero() {
             let mut receipt = wait::unknown_result(key).body;
             receipt["addr"] = json!(account);
+            receipt["message"] =
+                json!("The paper intent outcome is still unknown.");
             receipt["hint"] = json!("Check this same paper intent again.");
             return Ok(decorate(
                 ctx,
@@ -196,6 +198,31 @@ fn decorate(
 
 pub(super) fn render(value: &Value) {
     println!("{value:#}");
+}
+
+pub(super) fn emit_outcome(
+    mut value: Value,
+    json: bool,
+    render: impl FnOnce(&Value),
+) -> Result<ExitCode, SaiError> {
+    let mut exit = ExitCode::Ok;
+    if let Ok(code) = serde_json::from_value::<Code>(value["code"].clone()) {
+        exit = code.exit_code();
+        if json {
+            let mut error = json!({
+                "code": code,
+                "message": value["message"],
+                "retryable": exit == ExitCode::Rejected,
+                "intentKey": value["intentKey"],
+            });
+            if let Some(hint) = value.get("hint") {
+                error["hint"] = hint.clone();
+            }
+            value["error"] = error;
+        }
+    }
+    emit(value, json, render)?;
+    Ok(exit)
 }
 
 struct Record<'a> {
@@ -356,7 +383,7 @@ impl Record<'_> {
             EventKind::OrderCancelled { order_id }
                 if self.event.intent.is_some() =>
             {
-                ("order_cancelled", order_id)
+                ("order_closed_user", order_id)
             }
             EventKind::PositionClosed(close) => {
                 ("position_closed_user", &close.position_id)
@@ -365,13 +392,13 @@ impl Record<'_> {
                 ("trade_size_decrease", &close.position_id)
             }
             EventKind::TpslChanged { position_id, .. } => {
-                ("order_updated", position_id)
+                ("tpsl_updated", position_id)
             }
             EventKind::LeverageChanged { position_id, .. } => {
                 ("leverage_updated", position_id)
             }
             EventKind::MarginChanged { position_id, .. } => {
-                ("collateral_updated", position_id)
+                ("leverage_updated", position_id)
             }
             _ => return None,
         };

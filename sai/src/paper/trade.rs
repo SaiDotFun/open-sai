@@ -185,6 +185,7 @@ pub(crate) fn run(
     event.intent = mutation;
     append(&ctx.paths, &[event]).map_err(journal_error)?;
     if let Err(mut error) = engine::ensure_running(&ctx.paths, &ctx.settings) {
+        error.message = format!("Paper intent recorded. {}", error.message);
         error.intent_key = Some(intent_key);
         return Err(error);
     }
@@ -216,6 +217,11 @@ pub(super) fn render(value: &Value) {
     }
     if !value["receipt"].is_null() {
         println!("{:#}", value["receipt"]);
+    }
+    if let Some(message) =
+        value.get("code").and_then(|_| value["message"].as_str())
+    {
+        eprintln!("{message}");
     }
 }
 

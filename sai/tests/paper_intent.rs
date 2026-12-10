@@ -10,6 +10,10 @@ use sai_core::paper::{
 use serde_json::{Value, json};
 
 fn paper(home: &Path, args: &[&str]) -> Value {
+    paper_exit(home, args, 0)
+}
+
+fn paper_exit(home: &Path, args: &[&str], exit: i32) -> Value {
     let output = Command::new(env!("CARGO_BIN_EXE_sai"))
         .env("SAI_HOME", home)
         .env("SAI_UPDATE_AUTO", "false")
@@ -17,8 +21,9 @@ fn paper(home: &Path, args: &[&str]) -> Value {
         .args(args)
         .output()
         .unwrap();
-    assert!(
-        output.status.success(),
+    assert_eq!(
+        output.status.code(),
+        Some(exit),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
@@ -114,13 +119,15 @@ fn local_status_and_wait_read_the_same_paper_fill() {
     assert_eq!(fill["receipt"]["requestBlock"], 51882248);
     assert_eq!(fill["receipt"]["execution"]["block"], 51882252);
 
-    let no_fill = paper(home.path(), &["wait", "slippage", "--addr", "local"]);
+    let no_fill =
+        paper_exit(home.path(), &["wait", "slippage", "--addr", "local"], 1);
     assert_eq!(no_fill["outcome"], "failed");
     assert_eq!(no_fill["keeperErrorCode"], "slippage");
     assert_eq!(no_fill["receipt"]["fill"], Value::Null);
 
     for key in ["resting", "hidden"] {
-        let timeout = paper(home.path(), &["wait", key, "--timeout", "0.001"]);
+        let timeout =
+            paper_exit(home.path(), &["wait", key, "--timeout", "0.001"], 5);
         assert_eq!(timeout["outcome"], "unknown");
         assert_eq!(timeout["account"], "local");
     }
@@ -153,7 +160,7 @@ fn cancellation_has_its_own_intent_and_ends_the_original_order() {
     )
     .unwrap();
 
-    let original = paper(home.path(), &["wait", "resting"]);
+    let original = paper_exit(home.path(), &["wait", "resting"], 1);
     assert_eq!(original["outcome"], "failed");
     assert_eq!(original["keeperErrorCode"], "cancelled");
     let cancelled = paper(home.path(), &["wait", "cancel"]);

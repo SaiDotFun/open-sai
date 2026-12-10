@@ -12,7 +12,7 @@ pub(crate) mod watch;
 
 use clap::Subcommand;
 use sai_core::{
-    errors::{Code, SaiError},
+    errors::{Code, ExitCode, SaiError},
     paper::{
         account::resolve,
         journal::{PaperPaths, read},
@@ -83,11 +83,17 @@ pub(crate) struct PaperCtx {
 }
 
 impl PaperCtx {
-    pub fn load(env: &Environment, flags: &Flags, requested: Option<&str>) -> Result<Self, SaiError> {
+    pub fn load(
+        env: &Environment,
+        flags: &Flags,
+        requested: Option<&str>,
+    ) -> Result<Self, SaiError> {
         let paths = PaperPaths::new(&env.home);
         let account = resolve(&env.home, requested)?;
         let events = read(&paths).map_err(journal_error)?;
-        let run_id = fold(&events).current_run(&account).map(|run| run.id.clone());
+        let run_id = fold(&events)
+            .current_run(&account)
+            .map(|run| run.id.clone());
         Ok(Self {
             paths,
             account,
@@ -108,7 +114,11 @@ impl PaperCtx {
     }
 }
 
-pub(crate) fn emit(value: Value, json: bool, render: impl FnOnce(&Value)) -> Result<(), SaiError> {
+pub(crate) fn emit(
+    value: Value,
+    json: bool,
+    render: impl FnOnce(&Value),
+) -> Result<(), SaiError> {
     if json {
         crate::local::emit(&value, true)
     } else {
@@ -118,7 +128,10 @@ pub(crate) fn emit(value: Value, json: bool, render: impl FnOnce(&Value)) -> Res
 }
 
 pub(crate) fn not_built(area: &str) -> Result<Value, SaiError> {
-    Err(SaiError::new(Code::InvalidRequest, format!("Paper {area} is not built yet")))
+    Err(SaiError::new(
+        Code::InvalidRequest,
+        format!("Paper {area} is not built yet"),
+    ))
 }
 
 pub(crate) fn journal_error(error: std::io::Error) -> SaiError {
@@ -126,7 +139,11 @@ pub(crate) fn journal_error(error: std::io::Error) -> SaiError {
 }
 
 impl PaperCommand {
-    pub(crate) fn run(self, ctx: &mut PaperCtx, json: bool) -> Result<(), SaiError> {
+    pub(crate) fn run(
+        self,
+        ctx: &mut PaperCtx,
+        json: bool,
+    ) -> Result<ExitCode, SaiError> {
         let value = match self {
             Self::Init(args) => run::init(ctx, args),
             Self::Reset(args) => run::reset(ctx, args),
@@ -134,8 +151,20 @@ impl PaperCommand {
             Self::Withdraw(args) => run::withdraw(ctx, args),
             Self::Runs => run::runs(ctx),
             Self::Journal(args) => journal::run(ctx, args),
-            Self::Trade(args) => return emit(trade::run(ctx, args)?, json, trade::render),
-            Self::Intent(args) => return emit(intent::run(ctx, args)?, json, intent::render),
+            Self::Trade(args) => {
+                return intent::emit_outcome(
+                    trade::run(ctx, args)?,
+                    json,
+                    trade::render,
+                );
+            }
+            Self::Intent(args) => {
+                return intent::emit_outcome(
+                    intent::run(ctx, args)?,
+                    json,
+                    intent::render,
+                );
+            }
             Self::Account(args) => account::run(ctx, args),
             Self::Orders(args) => orders::orders(ctx, args),
             Self::Fills(args) => orders::fills(ctx, args),
@@ -151,6 +180,7 @@ impl PaperCommand {
             Self::Replay(args) => replay::run(ctx, args),
             Self::View(args) => view::run(ctx, args),
         }?;
-        emit(ctx.output(value), json, |value| println!("{value:#}"))
+        emit(ctx.output(value), json, |value| println!("{value:#}"))?;
+        Ok(ExitCode::Ok)
     }
 }
