@@ -41,6 +41,7 @@ windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
 zip = { version = "8", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
+base64.workspace = true
 futures-util.workspace = true
 tokio-tungstenite.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

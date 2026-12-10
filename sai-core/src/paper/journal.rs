@@ -41,13 +41,14 @@ impl PaperPaths {
 }
 
 pub fn read(paths: &PaperPaths) -> io::Result<Vec<Event>> {
+    // The first writer creates the lock before opening the journal.
+    let Some(file) = open_if_present(&paths.journal)? else {
+        return Ok(Vec::new());
+    };
     let lock = open_if_present(&paths.journal_lock)?;
     if let Some(lock) = &lock {
         lock.lock_shared()?;
     }
-    let Some(file) = open_if_present(&paths.journal)? else {
-        return Ok(Vec::new());
-    };
     Ok(read_lines(&file)?.0)
 }
 
@@ -275,5 +276,49 @@ fn read_lines(file: &File) -> io::Result<(Vec<Event>, u64)> {
             complete_len = offset;
             committed_events = events.len();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{sync::mpsc, thread, time::Duration};
+
+    use crate::paper::events::{Origin, RunSource};
+
+    use super::*;
+
+    #[test]
+    fn reader_waits_for_first_append_to_commit_or_roll_back() {
+        let home = tempfile::tempdir().unwrap();
+        let paths = PaperPaths::new(home.path());
+        paths::managed_durable(&paths.root).unwrap();
+        let lock = open_for_append(&paths.journal_lock).unwrap();
+        lock.lock().unwrap();
+        let mut file = open_for_append(&paths.journal).unwrap();
+        let event = Event::new(
+            "local",
+            "run",
+            Origin::Cli,
+            EventKind::RunStarted {
+                capital_usd: 10000.0,
+                relay_delay_blocks: 2,
+                source: RunSource::Init,
+            },
+        );
+        serde_json::to_writer(&mut file, &event).unwrap();
+        file.write_all(b"\n").unwrap();
+
+        let (result, received) = mpsc::channel();
+        let reader = thread::spawn(move || result.send(read(&paths)).unwrap());
+        let before_rollback = received.recv_timeout(Duration::from_millis(50));
+        file.set_len(0).unwrap();
+        file.sync_all().unwrap();
+        drop(lock);
+        reader.join().unwrap();
+        assert!(matches!(
+            before_rollback,
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ));
+        assert!(received.recv().unwrap().unwrap().is_empty());
     }
 }

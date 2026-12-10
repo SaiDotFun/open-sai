@@ -42,6 +42,30 @@ pub fn read_prices(paths: &PaperPaths, day: NaiveDate) -> io::Result<Vec<TapeWri
     Ok(writes)
 }
 
+/// Read the latest mark for a token from one UTC receipt day.
+pub fn latest_price_on_day(
+    paths: &PaperPaths,
+    day: NaiveDate,
+    token: u64,
+) -> io::Result<Option<TapeWrite>> {
+    let Some(file) = journal::open_if_present(&path(paths, day))? else {
+        return Ok(None);
+    };
+    let mut latest = None;
+    scan(file, |write| {
+        if write.token == token
+            && write.price.is_finite()
+            && write.price > 0.0
+            && latest
+                .as_ref()
+                .is_none_or(|last| write.at_least_as_recent_as(last))
+        {
+            latest = Some(write);
+        }
+    })?;
+    Ok(latest)
+}
+
 pub fn list_prices(paths: &PaperPaths) -> io::Result<Vec<TapeDay>> {
     let mut days = Vec::new();
     for day in price_days(paths)? {
