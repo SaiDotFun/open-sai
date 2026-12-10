@@ -19,7 +19,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from compare import Normalize, mask_overview_stdout, overview_clocks, structured_text
+from compare import (
+    Normalize,
+    mask_overview_stdout,
+    overview_clocks,
+    project_paper_instructions,
+    structured_text,
+)
 from mcp_cases import REJECTED_AUTH_ADDRESS, TRADE_TOOLS
 from overview_scenarios import HEX_MARKER, PRIVATE_URL, RELATIVE_URL, SESSION_MARKER
 from scenarios import (
@@ -874,6 +880,10 @@ def test_overview_v013_partial_response_and_session_reload(
             with server(executable, home, endpoints, receive_timeout=20) as stdio:
                 initialize = stdio.initialize_result
                 assert initialize["serverInfo"].pop("version")
+                if executable == native:
+                    initialize["instructions"] = project_paper_instructions(
+                        initialize["instructions"]
+                    )
                 stdio.send("tools/list", id_=2)
                 schema = listed_tool(
                     stdio.receive()["result"]["tools"], "account_overview"

@@ -47,6 +47,14 @@ NATIVE_MCP_SPELLINGS = (
         "market_id: Market id from market_list.",
     ),
 )
+# SaiDotFun/open-sai#300 adds paper trading to the native MCP instructions.
+PAPER_MCP_INSTRUCTIONS = (
+    "- Paper trading uses paper_* tools and a simulated balance on Keeper prices. "
+    "See mcp_info.paper for availability, engine status, and the current run. "
+    "Call paper_init to start a run. Paper trades need no sign-in or preview. "
+    "Use paper_intent_wait with the returned intentKey to check for a fill. "
+    'Pass addr="local" to select the local paper account explicitly.\n'
+)
 PYDANTIC_LINK = re.compile(
     r"\n    For further information visit https://errors\.pydantic\.dev/[\d.]+/v/\w+"
 )
@@ -528,16 +536,23 @@ def mask_output_schemas(result: dict[str, Any], frame: str) -> str:
     return "".join(chunks)
 
 
+def project_paper_instructions(instructions: str) -> str:
+    legacy = instructions.removesuffix(PAPER_MCP_INSTRUCTIONS)
+    if legacy == instructions:
+        return instructions
+    return legacy.replace(
+        "- Before any live trade, call the matching preview_* tool.",
+        "- Before any trade, call the matching preview_* tool.",
+        1,
+    )
+
+
 def normalize_mcp_result(result: dict[str, Any]) -> None:
     info = result.get("serverInfo")
     if isinstance(info, dict):
         replace_if(info, "version", is_version)
-        instructions = result.get("instructions", "")
-        marker = "- Paper trading uses paper_* tools"
-        if marker in instructions:
-            result["instructions"] = instructions.split(marker, 1)[0].replace(
-                "Before any live trade", "Before any trade"
-            )
+        if isinstance(instructions := result.get("instructions"), str):
+            result["instructions"] = project_paper_instructions(instructions)
     for block in result.get("content", []):
         if block.get("type") != "text":
             continue
