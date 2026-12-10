@@ -38,7 +38,7 @@ tar.workspace = true
 [target.'cfg(windows)'.dependencies]
 rpassword = "7"
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
-zip = { version = "8", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 base64.workspace = true
