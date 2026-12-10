@@ -25,6 +25,7 @@ fn start(capital_usd: f64) -> EventKind {
 fn order(id: &str, collateral_usd: f64) -> EventKind {
     EventKind::OrderPlaced(Order {
         order_id: id.into(),
+        market_id: None,
         market: "BTC".into(),
         side: Side::Long,
         order_type: OrderType::Limit,
@@ -33,6 +34,7 @@ fn order(id: &str, collateral_usd: f64) -> EventKind {
         trigger_price: Some(100.0),
         slippage_pct: 0.5,
         tp: Some(125.0),
+        requested_tp: None,
         sl: None,
         reference_price: 110.0,
         placed_block: 10,
@@ -77,14 +79,19 @@ fn paper_fold_projects_fills_margin_cash_and_history_by_account_and_run() {
             tp: None,
             sl: Some(90.0),
             armed_block: 15,
+            tp_armed_block: None,
+            sl_armed_block: None,
         }),
         local(EventKind::LeverageChanged {
             position_id: "position-a".into(),
             leverage: 3.0,
+            tp_update: None,
         }),
         local(EventKind::MarginChanged {
             position_id: "position-a".into(),
             collateral_usd: 150.0,
+            leverage: None,
+            tp_update: None,
         }),
         local(EventKind::PositionPartiallyClosed(close(
             "position-a",

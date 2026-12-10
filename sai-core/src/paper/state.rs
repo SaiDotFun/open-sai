@@ -1,8 +1,12 @@
 use std::collections::BTreeMap;
 
 use bigdecimal::{BigDecimal, ToPrimitive};
+use chrono::{DateTime, FixedOffset};
 
-use super::events::{Close, Event, EventKind, Order, RunSource};
+use super::{
+    events::{Close, Event, EventKind, MutationIntent, Order, RunSource, TakeProfitUpdate},
+    rules::take_profit_at_fill,
+};
 
 #[derive(Clone, Debug, Default)]
 pub struct PaperBook {
@@ -28,7 +32,16 @@ pub struct Run {
     cash: BigDecimal,
     pub positions: BTreeMap<String, Position>,
     pub orders: BTreeMap<String, Order>,
+    pub(super) order_placed_at: BTreeMap<String, DateTime<FixedOffset>>,
+    pub pending_closes: BTreeMap<String, PendingClose>,
     pub closed_positions: Vec<ClosedPosition>,
+}
+
+#[derive(Clone, Debug)]
+pub struct PendingClose {
+    pub percent: u8,
+    pub intent: MutationIntent,
+    pub(super) placed_at: Option<DateTime<FixedOffset>>,
 }
 
 #[derive(Clone, Debug)]
@@ -45,6 +58,8 @@ pub struct Position {
     partial_fees: BigDecimal,
     pub fill_slippage_usd: f64,
     pub armed_block: u64,
+    pub tp_armed_block: u64,
+    pub sl_armed_block: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -52,12 +67,31 @@ pub struct ClosedPosition {
     pub position: Position,
     pub close: Close,
     pub closed_at: String,
+    pub intent_key: Option<String>,
     pub opening_fee_usd: f64,
     pub closing_fee_usd: f64,
     pub realized_pnl_usd: f64,
 }
 
 impl Position {
+    fn apply_take_profit(&mut self, update: Option<&TakeProfitUpdate>) {
+        if let Some(update) = update {
+            self.order.tp = Some(update.price);
+            self.tp_armed_block = update.armed_block;
+            self.armed_block = self.armed_block.max(update.armed_block);
+        }
+    }
+
+    pub fn collateral_at_leverage(&self, leverage: f64) -> f64 {
+        self.open_fee_usd
+            + (self.order.collateral_usd - self.open_fee_usd) * self.order.leverage / leverage
+    }
+
+    pub fn leverage_at_collateral(&self, collateral_usd: f64) -> f64 {
+        (self.order.collateral_usd - self.open_fee_usd) * self.order.leverage
+            / (collateral_usd - self.open_fee_usd)
+    }
+
     pub fn collateral_usd(&self) -> f64 {
         usd_display(&self.remaining_collateral())
     }
@@ -162,6 +196,8 @@ pub(super) fn fold_into<'a>(book: &mut PaperBook, events: impl IntoIterator<Item
                         cash: usd(capital_usd),
                         positions: BTreeMap::new(),
                         orders: BTreeMap::new(),
+                        order_placed_at: BTreeMap::new(),
+                        pending_closes: BTreeMap::new(),
                         closed_positions: Vec::new(),
                     },
                 );
@@ -195,6 +231,11 @@ impl Run {
             EventKind::Funded { amount_usd } => self.adjust_cash(*amount_usd),
             EventKind::Withdrawn { amount_usd } => self.adjust_cash(-amount_usd),
             EventKind::OrderPlaced(order) => {
+                if order.market_id.is_some()
+                    && let Ok(time) = DateTime::parse_from_rfc3339(&event.ts)
+                {
+                    self.order_placed_at.insert(order.order_id.clone(), time);
+                }
                 self.orders.insert(order.order_id.clone(), order.clone());
             }
             EventKind::OrderFilled {
@@ -205,7 +246,10 @@ impl Run {
                 fee_usd,
                 fill_slippage_usd,
             } => {
-                if let Some(order) = self.orders.remove(order_id) {
+                self.order_placed_at.remove(order_id);
+                if let Some(mut order) = self.orders.remove(order_id) {
+                    order.tp = take_profit_at_fill(&order, *price);
+                    order.requested_tp = None;
                     self.adjust_cash(-fee_usd);
                     self.positions.insert(
                         position_id.clone(),
@@ -221,6 +265,8 @@ impl Run {
                             partial_fees: BigDecimal::from(0),
                             fill_slippage_usd: *fill_slippage_usd,
                             armed_block: *block,
+                            tp_armed_block: *block,
+                            sl_armed_block: *block,
                         },
                     );
                 }
@@ -228,9 +274,31 @@ impl Run {
             EventKind::OrderNotFilled { order_id, .. }
             | EventKind::OrderCancelled { order_id }
             | EventKind::OrderRejected { order_id, .. } => {
+                self.order_placed_at.remove(order_id);
                 self.orders.remove(order_id);
             }
+            EventKind::CloseRequested {
+                position_id,
+                percent,
+            } => {
+                if self.positions.contains_key(position_id)
+                    && (1..=100).contains(percent)
+                    && let Some(intent) = &event.intent
+                {
+                    self.pending_closes
+                        .entry(position_id.clone())
+                        .or_insert_with(|| PendingClose {
+                            percent: *percent,
+                            intent: intent.clone(),
+                            placed_at: DateTime::parse_from_rfc3339(&event.ts).ok(),
+                        });
+                }
+            }
+            EventKind::CloseNotFilled { position_id, .. } => {
+                self.pending_closes.remove(position_id);
+            }
             EventKind::PositionClosed(close) => {
+                self.pending_closes.remove(&close.position_id);
                 if let Some(position) = self.positions.remove(&close.position_id) {
                     self.adjust_cash(close.pnl_usd);
                     self.adjust_cash(-close.fee_usd);
@@ -245,10 +313,15 @@ impl Run {
                         position,
                         close: close.clone(),
                         closed_at: event.ts.clone(),
+                        intent_key: event
+                            .intent
+                            .as_ref()
+                            .map(|intent| intent.intent_key.clone()),
                     });
                 }
             }
             EventKind::PositionPartiallyClosed(close) => {
+                self.pending_closes.remove(&close.position_id);
                 if let Some(position) = self.positions.get_mut(&close.position_id) {
                     position.apply_partial_close(close);
                     self.adjust_cash(close.pnl_usd);
@@ -260,27 +333,53 @@ impl Run {
                 tp,
                 sl,
                 armed_block,
+                tp_armed_block,
+                sl_armed_block,
             } => {
                 if let Some(position) = self.positions.get_mut(position_id) {
                     position.order.tp = *tp;
                     position.order.sl = *sl;
                     position.armed_block = *armed_block;
+                    if tp_armed_block.is_none() && sl_armed_block.is_none() {
+                        position.tp_armed_block = *armed_block;
+                        position.sl_armed_block = *armed_block;
+                    } else {
+                        if let Some(block) = tp_armed_block {
+                            position.tp_armed_block = *block;
+                        }
+                        if let Some(block) = sl_armed_block {
+                            position.sl_armed_block = *block;
+                        }
+                    }
                 }
             }
             EventKind::LeverageChanged {
                 position_id,
                 leverage,
+                tp_update,
             } => {
                 if let Some(position) = self.positions.get_mut(position_id) {
+                    if event.intent.is_some() {
+                        position.order.collateral_usd = position.collateral_at_leverage(*leverage);
+                    }
                     position.order.leverage = *leverage;
+                    position.apply_take_profit(tp_update.as_ref());
                 }
             }
             EventKind::MarginChanged {
                 position_id,
                 collateral_usd,
+                leverage,
+                tp_update,
             } => {
                 if let Some(position) = self.positions.get_mut(position_id) {
+                    if let Some(leverage) = leverage {
+                        position.order.leverage = *leverage;
+                    } else if event.intent.is_some() {
+                        position.order.leverage = position.leverage_at_collateral(*collateral_usd);
+                    }
                     position.order.collateral_usd = *collateral_usd;
+                    position.apply_take_profit(tp_update.as_ref());
                 }
             }
             _ => {}

@@ -1,0 +1,33 @@
+{
+  "markets": {
+    "perp": {
+      "borrowings": [
+        {
+          "marketId": 0,
+          "price": 47959.3,
+          "isOpen": true,
+          "visible": true,
+          "minLeverage": 1,
+          "maxLeverage": 100,
+          "minPositionSizeUSD": 1,
+          "openFeePct": 0.0005,
+          "closeFeePct": 0.0005,
+          "baseToken": {"id": 3, "symbol": "BTC", "name": "btc"},
+          "quoteToken": {"symbol": null},
+          "collateralToken": {"id": 1, "symbol": "USDC"}
+        }
+      ]
+    }
+  },
+  "prices": {
+    "oracle": {
+      "tokenPricesUsd": [
+        {
+          "priceUsd": 47959.3,
+          "token": {"id": 3, "symbol": "BTC", "name": "btc"},
+          "lastUpdatedBlock": {"block": 51882248, "block_ts": "1970-01-01T00:00:00Z"}
+        }
+      ]
+    }
+  }
+}

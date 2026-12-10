@@ -45,6 +45,7 @@ fn order(id: &str, price: f64, collateral: f64, leverage: f64) -> EventKind {
     EventKind::OrderPlaced(Order {
         order_id: id.into(),
         market: "BTC/USD".into(),
+        market_id: None,
         side: Side::Long,
         order_type: OrderType::Market,
         collateral_usd: collateral,
@@ -52,6 +53,7 @@ fn order(id: &str, price: f64, collateral: f64, leverage: f64) -> EventKind {
         trigger_price: None,
         slippage_pct: 1.0,
         tp: None,
+        requested_tp: None,
         sl: None,
         reference_price: price,
         placed_block: 51_882_400,

@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use super::{
     engine::PriceWrite,
     events::{Close, CloseType, Event, EventKind, Origin, Side},
-    rules::{MAX_PROFIT_MULTIPLIER, remaining_collateral, unrealized_pnl_usd},
+    rules::{MAX_PROFIT_MULTIPLE, remaining_collateral, unrealized_pnl_usd},
     state::{PaperBook, Position, Run, fold_into},
 };
 
@@ -138,7 +138,7 @@ fn mark_position(
 ) -> Option<f64> {
     tape.mark(position, time, inclusive).map(|price| {
         unrealized_pnl_usd(position, price)
-            .min(MAX_PROFIT_MULTIPLIER * remaining_collateral(position))
+            .min(MAX_PROFIT_MULTIPLE * remaining_collateral(position))
     })
 }
 
@@ -953,16 +953,31 @@ impl Report<'_> {
                 EventKind::LeverageChanged {
                     position_id,
                     leverage,
+                    ..
                 } => {
                     if let Some(position) = positions.get_mut(position_id) {
+                        if event.intent.is_some() {
+                            position.collateral = position.open_fee
+                                + (position.collateral - position.open_fee) * position.leverage
+                                    / leverage;
+                        }
                         position.leverage = *leverage;
                     }
                 }
                 EventKind::MarginChanged {
                     position_id,
                     collateral_usd,
+                    leverage,
+                    ..
                 } => {
                     if let Some(position) = positions.get_mut(position_id) {
+                        if let Some(leverage) = leverage {
+                            position.leverage = *leverage;
+                        } else if event.intent.is_some() {
+                            position.leverage = (position.collateral - position.open_fee)
+                                * position.leverage
+                                / (collateral_usd - position.open_fee);
+                        }
                         position.collateral = *collateral_usd;
                     }
                 }
@@ -1033,7 +1048,7 @@ impl AuditPosition {
             return Some((fee - margin, fee));
         }
         let fee = close.fee_usd;
-        let cap = MAX_PROFIT_MULTIPLIER * margin;
+        let cap = MAX_PROFIT_MULTIPLE * margin;
         let pnl = (price_return * self.leverage * margin)
             .min(cap)
             .max(fee - margin);

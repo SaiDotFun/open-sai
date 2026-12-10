@@ -24,13 +24,14 @@ use crate::{
         stream::{self, Connection, Failure, Subscription},
         usdc_markets,
     },
+    lcd,
     log::EventContext,
     settings::Settings,
     trade::positive_decimal,
 };
 
 use super::{
-    events::{Event, EventKind, Origin},
+    events::{Event, EventKind, Order, Origin},
     journal::{self, PaperPaths},
     rules::{self, RuleParams, TriggerState},
     state::{PaperBook, fold},
@@ -52,6 +53,26 @@ pub struct PriceWrite {
     pub price: f64,
     pub block: u64,
     pub ts: String,
+    #[serde(default)]
+    pub oracle_time_unknown: bool,
+}
+
+/// Fetch the newest committed chain height for a queued market action.
+pub async fn admission_height(endpoint: &str) -> Result<u64, SaiError> {
+    let unavailable = || {
+        SaiError::new(
+            Code::IncompleteData,
+            "Could not read the latest chain height for paper placement",
+        )
+    };
+    let header = lcd::block(endpoint, "latest", Instant::now() + TIMEOUT)
+        .await
+        .map_err(|_| unavailable())?;
+    header["height"]
+        .as_u64()
+        .or_else(|| header["height"].as_str()?.parse().ok())
+        .filter(|height| *height > 0)
+        .ok_or_else(unavailable)
 }
 
 pub fn engine_error(error: io::Error) -> SaiError {
@@ -135,6 +156,7 @@ struct Gap {
 
 struct Market {
     id: u64,
+    token: u64,
     symbol: String,
     params: RuleParams,
 }
@@ -273,18 +295,35 @@ impl Engine<'_> {
         self.recording.is_none_or(|names| {
             names.is_empty()
                 || names.iter().any(|name| market.matches(name))
-                || self.book.accounts.keys().any(|account| {
-                    self.book.current_run(account).is_some_and(|run| {
-                        run.orders
-                            .values()
-                            .any(|order| market.matches(&order.market))
-                            || run
-                                .positions
-                                .values()
-                                .any(|pos| market.matches(&pos.order.market))
-                    })
-                })
+                || self.has_exposure(market)
         })
+    }
+
+    fn has_exposure(&self, market: &Market) -> bool {
+        let matches = |order: &Order| match order.market_id {
+            Some(id) => id == market.id,
+            None => {
+                order.market.parse::<u64>() == Ok(market.id)
+                    || (self.is_legacy_market(market)
+                        && market.symbol.eq_ignore_ascii_case(&order.market))
+            }
+        };
+        self.book.accounts.keys().any(|account| {
+            self.book.current_run(account).is_some_and(|run| {
+                run.orders.values().any(matches)
+                    || run
+                        .positions
+                        .values()
+                        .any(|position| matches(&position.order))
+            })
+        })
+    }
+
+    fn is_legacy_market(&self, market: &Market) -> bool {
+        self.markets
+            .values()
+            .find(|candidate| candidate.token == market.token)
+            .is_some_and(|first| first.id == market.id)
     }
 
     fn update_markets(&mut self) {
@@ -302,26 +341,49 @@ impl Engine<'_> {
         self.refresh()?;
         let now = Utc::now();
         if !self.active() && self.gap.is_none() {
-            self.store(payload, now)?;
+            if !self.store(payload, now)?.is_empty() {
+                self.status.save(self.paths)?;
+            }
             return Ok(());
         }
         journal::update(self.paths, |existing| {
             self.project(existing);
             let writes = self.store(payload, now)?;
+            let wrote_prices = !writes.is_empty();
             let mut events: Vec<_> = self.take_gap(&timestamp(now)).into_iter().collect();
             let mut projected = Vec::new();
             for write in writes {
-                let params = &self.markets[&write.token].params;
-                let settled =
-                    rules::on_price(&self.book, &write.into(), params, &mut self.triggers);
-                if !settled.is_empty() {
-                    if projected.is_empty() {
-                        projected.extend_from_slice(existing);
+                let market_ids: Vec<_> = self
+                    .markets
+                    .values()
+                    .filter(|market| market.token == write.token)
+                    .map(|market| market.id)
+                    .collect();
+                let write = PriceWrite::from(write);
+                for id in market_ids {
+                    let market = &self.markets[&id];
+                    let include_legacy = self.is_legacy_market(market);
+                    let settled = rules::on_market_price(
+                        &self.book,
+                        &write,
+                        &market.params,
+                        &mut self.triggers,
+                        Some(id),
+                        include_legacy,
+                    );
+                    if !settled.is_empty() {
+                        if projected.is_empty() {
+                            projected.extend_from_slice(existing);
+                        }
+                        projected.extend_from_slice(&settled);
+                        events.extend(settled);
+                        self.project(&projected);
                     }
-                    projected.extend_from_slice(&settled);
-                    events.extend(settled);
-                    self.project(&projected);
                 }
+            }
+            if wrote_prices {
+                // Publish the latest write before another trade acquires the journal lock.
+                self.status.save(self.paths)?;
             }
             Ok((events, ()))
         })
@@ -336,8 +398,8 @@ impl Engine<'_> {
                 let token = row["token"]["id"].as_u64()?;
                 let market = self
                     .markets
-                    .get(&token)
-                    .filter(|market| self.watches(market))?;
+                    .values()
+                    .find(|market| market.token == token && self.watches(market))?;
                 let price = row["priceUsd"]
                     .as_f64()
                     .or_else(|| row["priceUsd"].as_str()?.parse().ok())?;
@@ -380,9 +442,8 @@ impl Engine<'_> {
 
 impl From<TapeWrite> for PriceWrite {
     fn from(write: TapeWrite) -> Self {
-        let ts = write
-            .block_ts
-            .filter(|time| time.timestamp() > 0)
+        let oracle_time = write.block_ts.filter(|time| time.timestamp() > 0);
+        let ts = oracle_time
             .unwrap_or(write.seen_at)
             .to_rfc3339_opts(SecondsFormat::AutoSi, true);
         Self {
@@ -390,6 +451,7 @@ impl From<TapeWrite> for PriceWrite {
             price: write.price,
             block: write.block,
             ts,
+            oracle_time_unknown: oracle_time.is_none(),
         }
     }
 }
@@ -471,9 +533,10 @@ fn parse_markets(data: Map<String, Value>) -> Result<BTreeMap<u64, Market>, SaiE
                 )
             })?;
             Ok((
-                token,
+                id,
                 Market {
                     id,
+                    token,
                     symbol: symbol.into(),
                     params,
                 },

@@ -1,8 +1,12 @@
 use std::{fs, path::Path, process::Command};
 
-use sai_core::paper::journal::PaperPaths;
+use sai_core::{
+    paper::{account::resolve, engine::TapeWrite, journal::PaperPaths},
+    storage::{Session, Storage},
+};
 use serde_json::{Value, json};
 use tempfile::tempdir;
+use zeroize::Zeroizing;
 
 fn sai(home: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_sai"));
@@ -86,7 +90,59 @@ fn lists_recorded_prices_and_shows_an_inactive_engine() {
     );
 }
 
-use sai_core::paper::engine::TapeWrite;
+#[test]
+fn review_worker_starts_with_connected_accounts_but_no_active_account() {
+    let home = tempdir().unwrap();
+    let store = Storage::new(home.path());
+    for account in [
+        "0x1111111111111111111111111111111111111111",
+        "0x2222222222222222222222222222222222222222",
+    ] {
+        store
+            .save_session(Session::new(
+                Zeroizing::new("synthetic-session-token".into()),
+                account.into(),
+                "2099-01-01T00:00:00Z".into(),
+                "http://127.0.0.1/query".into(),
+            ))
+            .unwrap();
+    }
+    store.delete_session(None).unwrap();
+    assert!(resolve(home.path(), None).is_err());
+    let engine = |action| {
+        sai(home.path())
+            .args([
+                "--as",
+                "local",
+                "--endpoint",
+                "http://127.0.0.1:1/query",
+                "--ws-endpoint",
+                "ws://127.0.0.1:1/query",
+                "paper",
+                "engine",
+                action,
+                "--json",
+            ])
+            .output()
+            .unwrap()
+    };
+    let started = engine("start");
+    let stopped = engine("stop");
+    assert!(
+        started.status.success(),
+        "{}",
+        String::from_utf8_lossy(&started.stdout)
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&started.stdout).unwrap()["running"],
+        true
+    );
+    assert!(
+        stopped.status.success(),
+        "{}",
+        String::from_utf8_lossy(&stopped.stdout)
+    );
+}
 #[path = "../../sai-core/src/paper/engine/test_keeper.rs"]
 mod keeper;
 
@@ -133,6 +189,7 @@ async fn reset_settles_at_a_price_written_by_the_engine() {
             event(EventKind::OrderPlaced(Order {
                 order_id: "seed".into(),
                 market: "BTC".into(),
+                market_id: None,
                 side: Side::Long,
                 order_type: OrderType::Market,
                 collateral_usd: 100.0,
@@ -140,6 +197,7 @@ async fn reset_settles_at_a_price_written_by_the_engine() {
                 trigger_price: None,
                 slippage_pct: 1.0,
                 tp: None,
+                requested_tp: None,
                 sl: None,
                 reference_price: entry_price,
                 placed_block: entry_block - 3,

@@ -31,7 +31,7 @@ fn account_overview_positions_and_balances_use_keeper_marks() {
     let btc = &trades[0];
     assert_eq!(btc["trader"], ACCOUNT);
     assert_eq!(btc["tradeType"], "trade");
-    assert_eq!(btc["perpBorrowing"]["marketId"], 0);
+    assert_eq!(btc["perpBorrowing"]["marketId"], 7);
     assert_eq!(btc["openPrice"], 48_000.0);
     assert_eq!(btc["markPriceUsd"], 48_135.85);
     assert_eq!(btc["markSource"]["sourceBlock"], 51_882_142);
@@ -167,7 +167,8 @@ fn empty_account_reports_no_run_or_positions() {
         .unwrap();
     assert!(
         output.status.success(),
-        "{}",
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
     let value: Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -298,6 +299,8 @@ fn review_4_uses_keeper_return_ratios_and_display_percent_points() {
             tp: Some(80.0),
             sl: Some(110.0),
             armed_block: 51_882_141,
+            tp_armed_block: None,
+            sl_armed_block: None,
         }],
     );
     let (endpoint, keeper) = keeper_with_price(6, 90.0);
@@ -480,6 +483,8 @@ fn review_9_reports_cash_and_orders_when_keeper_has_no_price_snapshot() {
             tp: Some(110.0),
             sl: None,
             armed_block: 51_882_141,
+            tp_armed_block: None,
+            sl_armed_block: None,
         }],
     );
     let (endpoint, keeper) = serve_keeper(8, |query| match query {
@@ -549,6 +554,7 @@ fn review_order(market: &str, side: Side, leverage: f64) -> Order {
     Order {
         order_id: "entry".into(),
         market: market.into(),
+        market_id: None,
         side,
         order_type: OrderType::Market,
         collateral_usd: 100.0,
@@ -556,6 +562,7 @@ fn review_order(market: &str, side: Side, leverage: f64) -> Order {
         trigger_price: None,
         slippage_pct: 1.0,
         tp: None,
+        requested_tp: None,
         sl: None,
         reference_price: 100.0,
         placed_block: 51_882_137,
@@ -640,18 +647,32 @@ fn connected_home() -> TempDir {
 }
 
 fn keeper_fixture(requests: usize) -> (String, thread::JoinHandle<()>) {
-    keeper_with_price(requests, 48_135.85)
+    keeper_with_markets(requests, 48_135.85, &[0, 7])
 }
 
 fn keeper_with_price(requests: usize, price: f64) -> (String, thread::JoinHandle<()>) {
+    keeper_with_markets(requests, price, &[0])
+}
+
+fn keeper_with_markets(
+    requests: usize,
+    price: f64,
+    ids: &[u64],
+) -> (String, thread::JoinHandle<()>) {
     let oracle = oracle_write(price);
+    let markets: Vec<_> = ids
+        .iter()
+        .map(|id| {
+            json!({
+                "marketId": id,
+                "baseToken": {"id": 3, "symbol": "BTC"},
+                "collateralToken": {"symbol": "USDC"},
+            })
+        })
+        .collect();
     serve_keeper(requests, move |query| match query {
         sai_core::keeper::PRICES => json!({"oracle": {"tokenPricesUsd": [oracle]}}),
-        sai_core::keeper::MARKETS => json!({"perp": {"borrowings": [{
-            "marketId": 0,
-            "baseToken": {"id": 3, "symbol": "BTC"},
-            "collateralToken": {"symbol": "USDC"},
-        }]}}),
+        sai_core::keeper::MARKETS => json!({"perp": {"borrowings": markets}}),
         query => panic!("Unexpected Keeper query {query}"),
     })
 }
@@ -721,6 +742,7 @@ fn journal() -> TempDir {
     let mut order = Order {
         order_id: "filled".into(),
         market: "BTC".into(),
+        market_id: Some(7),
         side: Side::Long,
         order_type: OrderType::Market,
         collateral_usd: 100.0,
@@ -728,6 +750,7 @@ fn journal() -> TempDir {
         trigger_price: None,
         slippage_pct: 1.0,
         tp: None,
+        requested_tp: None,
         sl: None,
         reference_price: 48_000.0,
         placed_block: 51_882_120,
@@ -761,6 +784,8 @@ fn journal() -> TempDir {
             tp: Some(50_000.0),
             sl: Some(45_000.0),
             armed_block: 51_882_140,
+            tp_armed_block: None,
+            sl_armed_block: None,
         },
     );
     push(
@@ -768,6 +793,7 @@ fn journal() -> TempDir {
         EventKind::OrderPlaced(Order {
             order_id: "resting".into(),
             market: "0".into(),
+            market_id: None,
             side: Side::Short,
             order_type: OrderType::Stop,
             trigger_price: Some(47_000.0),
@@ -781,6 +807,7 @@ fn journal() -> TempDir {
         EventKind::OrderPlaced(Order {
             order_id: "eth".into(),
             market: "ETH".into(),
+            market_id: None,
             collateral_usd: 50.0,
             reference_price: 1_500.0,
             ..order.clone()
@@ -833,6 +860,7 @@ fn journal() -> TempDir {
     );
     order.order_id = "cancelled".into();
     order.market = "ETH".into();
+    order.market_id = None;
     push("08:37:00", EventKind::OrderPlaced(order));
     push(
         "08:37:01",

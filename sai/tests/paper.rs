@@ -58,12 +58,7 @@ fn oracle() -> Vec<PriceWrite> {
         .lines()
         .map(|line| {
             let write: TapeWrite = serde_json::from_str(line).unwrap();
-            PriceWrite {
-                market: write.symbol,
-                price: write.price,
-                block: write.block,
-                ts: write.block_ts.unwrap_or(write.seen_at).to_rfc3339(),
-            }
+            PriceWrite::from(write)
         })
         .collect()
 }
@@ -76,6 +71,7 @@ fn order(write: &PriceWrite, order_id: &str, collateral_usd: f64, side: Side) ->
     Order {
         order_id: order_id.into(),
         market: write.market.clone(),
+        market_id: None,
         side,
         order_type: OrderType::Limit,
         collateral_usd,
@@ -83,6 +79,7 @@ fn order(write: &PriceWrite, order_id: &str, collateral_usd: f64, side: Side) ->
         trigger_price: Some(write.price),
         slippage_pct: 0.1,
         tp: None,
+        requested_tp: None,
         sl: None,
         reference_price: write.price,
         placed_block: write.block,
@@ -105,6 +102,7 @@ fn seed_reset(
         price,
         block: 14,
         ts: "2026-12-10T08:36:40Z".into(),
+        oracle_time_unknown: false,
     };
     let mut order = order(&entry, "position", 100.0, Side::Long);
     order.leverage = leverage;
@@ -516,6 +514,7 @@ fn paper_reset_breaks_tape_ties_by_file_order() {
         price: 100.0,
         block: 14,
         ts: "2026-12-10T08:36:40Z".into(),
+        oracle_time_unknown: false,
     };
     let event = |kind| Event::new("local", run_id, Origin::Cli, kind);
     append(

@@ -7,7 +7,7 @@ use sai_core::{
     log::EventContext,
     paper::{
         engine::latest_prices,
-        events::{Close, CloseType, Event, EventKind, RunSource, Side},
+        events::{Close, CloseType, Event, EventKind, NonFillReason, RunSource, Side},
         journal::update,
         state::{Run, fold},
     },
@@ -155,6 +155,15 @@ fn settle(
                 position.id
             )));
         }
+        if let Some(request) = run.pending_closes.get(&position.id) {
+            let mut cancelled = event(EventKind::CloseNotFilled {
+                position_id: position.id.clone(),
+                reason: NonFillReason::Cancelled,
+                block,
+            });
+            cancelled.intent = Some(request.intent.clone());
+            events.push(cancelled);
+        }
         // Reset shares the fill rules' payout bounds with a zero close fee.
         let pnl_usd = pnl_usd.clamp(-remaining, 9.0 * remaining);
         events.push(event(EventKind::PositionClosed(Close {
@@ -174,6 +183,20 @@ fn settle(
     }));
     events.push(event(EventKind::RunEnded));
     Ok(events)
+}
+
+pub(super) fn latest_market_mark(
+    ctx: &PaperCtx,
+    market_id: u64,
+    token: u64,
+) -> Result<Option<(f64, u64)>, SaiError> {
+    let market = market_id.to_string();
+    let markets = [market.as_str()].into();
+    let tokens = [(market_id, token)].into();
+    let marks = latest_prices(&ctx.paths, &markets, Some(&tokens)).map_err(journal_error)?;
+    Ok(marks
+        .get(market.as_str())
+        .map(|write| (write.price, write.block)))
 }
 
 pub(crate) fn fund(ctx: &PaperCtx, args: AmountArgs) -> Result<Value, SaiError> {
