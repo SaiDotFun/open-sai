@@ -22,20 +22,33 @@ pub(super) struct LogDir(std::path::PathBuf);
 
 impl LogDir {
     pub fn open(root: &Path) -> io::Result<Self> {
-        Self::open_at(root, true, false)
+        Self::open_at(root, true, false, false)
+    }
+
+    pub fn open_paper(root: &Path) -> io::Result<Self> {
+        Self::open_at(root, true, false, true)
     }
 
     pub fn read_only(root: &Path) -> io::Result<Self> {
-        Self::open_at(root, false, false)
+        Self::open_at(root, false, false, false)
     }
 
-    fn open_at(root: &Path, create: bool, only_new: bool) -> io::Result<Self> {
+    fn open_at(
+        root: &Path,
+        create: bool,
+        only_new: bool,
+        durable_profile: bool,
+    ) -> io::Result<Self> {
         let parent = root
             .parent()
             .filter(|path| !path.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
         if create {
-            paths::profile(parent)?;
+            if durable_profile {
+                paths::profile_durable(parent)?;
+            } else {
+                paths::profile(parent)?;
+            }
         }
         #[cfg(unix)]
         {
@@ -94,7 +107,7 @@ impl LogDir {
             restrict(dir, &dir.metadata()?)?;
             return Ok(Self(dir.try_clone()?));
         }
-        let directory = Self::open_at(root, true, true)?;
+        let directory = Self::open_at(root, true, true, false)?;
         *approved = Some(directory.0.try_clone()?);
         Ok(directory)
     }

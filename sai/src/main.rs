@@ -217,7 +217,12 @@ fn execute(args: Vec<OsString>, environment: &Result<Environment, SettingsError>
     let (command, operands) = command_path(&argv);
     let command = command.as_str();
     let auth_attempt = is_auth_attempt(command, &argv);
-    let home = environment.as_ref().ok().map(|env| env.home.as_path());
+    let paper = command == "paper" || command.starts_with("paper ");
+    let home = environment
+        .as_ref()
+        .ok()
+        .filter(|_| !paper)
+        .map(|env| env.home.as_path());
     let requested_json = json_requested(&argv);
     if eager_skill(&argv) {
         let outcome = complete(skill::show(None), Some("skill show"), requested_json, home);
@@ -250,6 +255,7 @@ fn execute(args: Vec<OsString>, environment: &Result<Environment, SettingsError>
         let start = match command {
             "doctor" => doctor::start_log_writer,
             "mcp install" | "mcp list" | "mcp uninstall" => LogWriter::start_diagnostic_command,
+            _ if paper => LogWriter::start_paper_command,
             _ => LogWriter::start_command,
         };
         environment
@@ -266,8 +272,7 @@ fn execute(args: Vec<OsString>, environment: &Result<Environment, SettingsError>
         if let Some(writer) = &writer
             && !log_started.replace(true)
         {
-            let logged_argv = if auth_attempt || command == "paper" || command.starts_with("paper ")
-            {
+            let logged_argv = if auth_attempt || paper {
                 Field::argv(command.split_whitespace().map(str::to_owned))
             } else {
                 Field::argv(argv.iter().take(64).cloned())
@@ -299,7 +304,9 @@ fn execute(args: Vec<OsString>, environment: &Result<Environment, SettingsError>
                 .map_err(|error| SaiError::from(error.clone()))
                 .and_then(|env| {
                     #[cfg(unix)]
-                    update::tick(command, json, &env.home, events);
+                    if !paper {
+                        update::tick(command, json, &env.home, events);
+                    }
                     cli.run(env, json, events, operands, start_log, writer.as_ref())
                 });
             match result {
@@ -396,7 +403,8 @@ fn complete(
         eprintln!("Interrupted");
         return (error.exit_code, Some(error));
     }
-    let redact = |text: &str| home.map_or_else(|| text.to_owned(), |home| log::redact(home, text));
+    let redact =
+        |text: &str| home.map_or_else(|| log::redact_known(text), |home| log::redact(home, text));
     let message = redact(&error.message);
     let interrupted = error.code == Code::InvalidRequest && error.message == "Aborted";
     // Auth import emits its own newline on cancellation.

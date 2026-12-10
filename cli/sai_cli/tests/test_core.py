@@ -36,6 +36,35 @@ def test_encrypted_session_and_permissions(session):
     assert storage.load_session() == session
 
 
+def test_switching_accounts_updates_the_paper_store_generation(session):
+    first, second = session["evmAddress"], "0x" + "b" * 40
+    storage.save_session(session)
+    storage.save_session({**session, "evmAddress": second})
+    path = storage.home() / "active-account"
+    previous = json.loads(path.read_text())
+    assert previous["address"] == second
+
+    storage.use_session(first)
+    current = json.loads(path.read_text())
+    stat = (storage.home() / "sessions.json").stat()
+    assert current == {
+        "address": first,
+        "generation": [
+            stat.st_dev,
+            stat.st_ino,
+            stat.st_size,
+            *divmod(stat.st_mtime_ns, 1_000_000_000),
+            *divmod(stat.st_ctime_ns, 1_000_000_000),
+        ],
+    }
+    assert current["generation"] != previous["generation"]
+
+    storage.delete_session(first)
+    assert json.loads(path.read_text())["address"] is None
+    storage.delete_session(second)
+    assert not path.exists()
+
+
 def test_open_and_partial_close_payload():
     payload = intents.open_intent(
         3, "long", "limit", "20", "2", "100", "1", "110", None

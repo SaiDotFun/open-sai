@@ -90,6 +90,8 @@ impl PaperCtx {
         flags: &Flags,
         requested: Option<&str>,
     ) -> Result<Self, SaiError> {
+        let settings = crate::load_settings(flags, env)?;
+        settings.validate_paper()?;
         let paths = PaperPaths::new(&env.home);
         let account = resolve(&env.home, requested)?;
         let events = read(&paths).map_err(journal_error)?;
@@ -100,7 +102,7 @@ impl PaperCtx {
             paths,
             account,
             run_id,
-            settings: crate::load_settings(flags, env)?,
+            settings,
             origin: Origin::Cli,
         })
     }
