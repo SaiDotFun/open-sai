@@ -6,12 +6,19 @@ use super::{PaperCtx, not_built};
 
 #[derive(Subcommand)]
 pub(crate) enum TradeCommand {
+    /// Open a market, limit, or stop order.
     Open(OpenArgs),
+    /// Close an open position or cancel a resting order.
     Close(CloseArgs),
+    /// Cancel a resting order.
     Cancel(TradeArgs),
+    /// Reduce an open position by a whole percentage.
     PartialClose(PartialCloseArgs),
+    /// Set or clear take-profit and stop-loss prices.
     Tpsl(TpslArgs),
+    /// Set target leverage.
     Leverage(LeverageArgs),
+    /// Add or remove margin.
     Margin(MarginArgs),
 }
 
@@ -54,8 +61,10 @@ pub(crate) struct OpenArgs {
 
 #[derive(Args)]
 pub(crate) struct SubmitArgs {
+    /// Record why you placed the paper trade.
     #[arg(long)]
     pub reason: Option<String>,
+    /// Wait up to 60 seconds for the paper intent outcome.
     #[arg(long)]
     pub wait: bool,
 }
@@ -125,3 +134,6 @@ pub(crate) struct MarginArgs {
 pub(crate) fn run(_ctx: &PaperCtx, _args: TradeCommand) -> Result<Value, SaiError> {
     not_built("trade")
 }
+
+#[cfg(test)]
+mod flag_tests;
