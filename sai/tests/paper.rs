@@ -56,7 +56,15 @@ fn success(output: &Output) -> Value {
 fn oracle() -> Vec<PriceWrite> {
     ORACLE_WRITES
         .lines()
-        .map(|line| serde_json::from_str(line).unwrap())
+        .map(|line| {
+            let write: Value = serde_json::from_str(line).unwrap();
+            PriceWrite {
+                market: write["symbol"].as_str().unwrap().into(),
+                price: write["price"].as_f64().unwrap(),
+                block: write["block"].as_u64().unwrap(),
+                ts: write["blockTs"].as_str().unwrap().into(),
+            }
+        })
         .collect()
 }
 
@@ -361,6 +369,54 @@ fn paper_reset_uses_latest_recorded_marks_and_releases_margin() {
             .len(),
         2
     );
+}
+
+#[test]
+fn paper_reset_breaks_tape_ties_by_file_order() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path();
+    let initial = json(path, &["paper", "init"]);
+    let run_id = initial["runId"].as_str().unwrap();
+    let paths = PaperPaths::new(path);
+    fs::create_dir(&paths.prices).unwrap();
+    fs::write(
+        paths.prices.join("2026-12-10.jsonl"),
+        concat!(
+            r#"{"token":3,"symbol":"BTC","price":99,"block":15,"blockTs":null,"seenAt":"2026-12-10T08:36:42.5Z"}"#, "\n",
+            r#"{"token":3,"symbol":"BTC","price":100,"block":15,"blockTs":"2026-12-10T08:36:42Z","seenAt":"2026-12-10T08:36:43Z"}"#, "\n",
+            r#"{"token":3,"symbol":"BTC","price":110,"block":15,"blockTs":"2026-12-10T03:36:42-05:00","seenAt":"2026-12-10T08:36:44Z"}"#, "\n",
+            r#"{"token":3,"symbol":"BTC","price":90,"block":15,"blockTs":"2026-12-10T09:36:41+01:00","seenAt":"2026-12-10T08:36:45Z"}"#, "\n",
+        ),
+    )
+    .unwrap();
+    let entry = PriceWrite {
+        market: "3".into(),
+        price: 100.0,
+        block: 14,
+        ts: "2026-12-10T08:36:40Z".into(),
+    };
+    let event = |kind| Event::new("local", run_id, Origin::Cli, kind);
+    append(
+        &paths,
+        &[
+            event(placed(&entry, "btc", 100.0, Side::Long)),
+            event(EventKind::OrderFilled {
+                order_id: "btc".into(),
+                position_id: "btc".into(),
+                price: entry.price,
+                block: entry.block,
+                fee_usd: 0.0,
+                fill_slippage_usd: 0.0,
+            }),
+        ],
+    )
+    .unwrap();
+
+    json(path, &["paper", "reset"]);
+    let book = fold(&read(&paths).unwrap());
+    let closed = &book.accounts["local"].runs[run_id].closed_positions[0].close;
+    assert_eq!(closed.price, 110.0);
+    assert_eq!(closed.pnl_usd, 20.0);
 }
 
 #[test]
