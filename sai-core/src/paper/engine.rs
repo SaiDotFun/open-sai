@@ -1,6 +1,13 @@
+mod prices;
+mod process;
+
+use std::io;
+
+pub use prices::{TapeDay, TapeWrite, list_prices, read_prices};
+pub use process::{EngineStatus, ensure_running, is_running, read_status, stop};
 use serde::{Deserialize, Serialize};
 
-use crate::{errors::{Code, SaiError}, settings::Settings};
+use crate::errors::{Code, SaiError};
 
 use super::journal::PaperPaths;
 
@@ -12,6 +19,436 @@ pub struct PriceWrite {
     pub ts: String,
 }
 
-pub fn ensure_running(_paths: &PaperPaths, _settings: &Settings) -> Result<(), SaiError> {
-    Err(SaiError::new(Code::InvalidRequest, "Paper engine is not built yet"))
+pub fn engine_error(error: io::Error) -> SaiError {
+    SaiError::new(Code::InvalidRequest, format!("Paper engine: {error}"))
+}
+
+fn timestamp(now: chrono::DateTime<chrono::Utc>) -> String {
+    now.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
+use std::{
+    collections::BTreeMap,
+    fs::{self, File},
+    future::{Future, pending},
+    time::Duration,
+};
+
+use chrono::Utc;
+use serde_json::{Map, Value};
+use tokio::{
+    sync::mpsc,
+    time::{self, Instant, MissedTickBehavior},
+};
+
+use crate::{
+    keeper::{
+        Keeper, MARKETS, TIMEOUT,
+        stream::{self, Connection, Failure, Subscription},
+        usdc_markets,
+    },
+    log::EventContext,
+    settings::Settings,
+};
+
+use super::{
+    events::{Event, EventKind, Origin},
+    journal,
+    rules::{self, RuleParams},
+    state::{PaperBook, fold},
+};
+use prices::PriceStore;
+use process::try_lock;
+
+const TICK: Duration = Duration::from_secs(1);
+const MAX_BACKOFF: Duration = Duration::from_secs(30);
+
+/// Run the engine until asked to stop or until it has been idle past its timeout.
+/// A recording watches the selected markets plus any with orders or positions.
+pub async fn run(
+    paths: &PaperPaths,
+    settings: &Settings,
+    recording: Option<&[String]>,
+    interrupt: impl Future<Output = ()>,
+) -> Result<bool, SaiError> {
+    stream::check_endpoint(settings.ws_endpoint())?;
+    let Some(lock) = try_lock(paths).map_err(engine_error)? else {
+        return Ok(false);
+    };
+    lock.set_len(0).map_err(engine_error)?;
+
+    let now = Utc::now();
+    let previous = read_status(paths).map_err(engine_error)?;
+    let mut engine = Engine {
+        paths,
+        lock,
+        status: EngineStatus::new(now, previous.as_ref()),
+        gap: previous.map(|status| Gap {
+            block: status.last_write_block.unwrap_or_default(),
+            at: status.heartbeat_at,
+        }),
+        book: PaperBook::default(),
+        journal_len: None,
+        prices: PriceStore::default(),
+        params: RuleParams {
+            relay_delay_blocks: 2,
+        },
+        idle_since: Instant::now(),
+        idle_timeout: Duration::from_secs(30 * 60),
+        recording,
+        markets: BTreeMap::new(),
+    };
+    engine.refresh().map_err(engine_error)?;
+    engine
+        .append(&[engine_event(EventKind::EngineStarted)])
+        .map_err(engine_error)?;
+    engine.status.save(paths).map_err(engine_error)?;
+    eprintln!("Paper engine started (PID {})", engine.status.pid);
+
+    let result = engine.watch(settings, interrupt).await;
+    let mut events = engine
+        .take_gap(&timestamp(Utc::now()))
+        .into_iter()
+        .collect::<Vec<_>>();
+    events.push(engine_event(EventKind::EngineStopped));
+    let stopped = engine.append(&events).and_then(|()| engine.heartbeat());
+    eprintln!("Paper engine stopped");
+    result?;
+    stopped.map_err(engine_error)?;
+    Ok(true)
+}
+
+struct Engine<'a> {
+    paths: &'a PaperPaths,
+    lock: File,
+    status: EngineStatus,
+    gap: Option<Gap>,
+    book: PaperBook,
+    journal_len: Option<u64>,
+    prices: PriceStore,
+    params: RuleParams,
+    idle_since: Instant,
+    idle_timeout: Duration,
+    recording: Option<&'a [String]>,
+    markets: BTreeMap<u64, Market>,
+}
+
+struct Gap {
+    block: u64,
+    at: String,
+}
+
+struct Market {
+    id: u64,
+    symbol: String,
+}
+
+impl Market {
+    fn matches(&self, name: &str) -> bool {
+        self.symbol.eq_ignore_ascii_case(name) || name.parse() == Ok(self.id)
+    }
+}
+
+enum Update {
+    Markets(BTreeMap<u64, Market>),
+    Prices(Value),
+    Disconnected,
+}
+
+impl Engine<'_> {
+    async fn watch(
+        &mut self,
+        settings: &Settings,
+        interrupt: impl Future<Output = ()>,
+    ) -> Result<(), SaiError> {
+        let (send, mut updates) = mpsc::channel(1);
+        let stream =
+            oracle_stream(settings.endpoint(), settings.ws_endpoint(), send);
+        tokio::pin!(stream, interrupt);
+        let mut tick = time::interval(TICK);
+        tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        loop {
+            tokio::select! {
+                biased;
+                () = &mut interrupt => return Ok(()),
+                _ = tick.tick() => {
+                    self.refresh().map_err(engine_error)?;
+                    if self.lock.metadata().map_err(engine_error)?.len() > 0
+                        || (self.recording.is_none()
+                            && self.idle_since.elapsed() >= self.idle_timeout)
+                    {
+                        return Ok(());
+                    }
+                    self.heartbeat().map_err(engine_error)?;
+                }
+                Some(update) = updates.recv() => match update {
+                    Update::Markets(markets) => {
+                        self.markets = markets;
+                        if let Some(names) = self.recording {
+                            for name in names {
+                                if !self.markets.values().any(|market| market.matches(name)) {
+                                    return Err(SaiError::usage(format!("Unknown paper market {name:?}")));
+                                }
+                            }
+                        }
+                        self.update_markets();
+                        self.heartbeat().map_err(engine_error)?;
+                    }
+                    Update::Prices(payload) => self.record(&payload).map_err(engine_error)?,
+                    Update::Disconnected => {
+                        self.gap.get_or_insert_with(|| Gap {
+                            block: self.status.last_write_block.unwrap_or_default(),
+                            at: timestamp(Utc::now()),
+                        });
+                    }
+                },
+                () = &mut stream => return Err(SaiError::internal()),
+            }
+        }
+    }
+
+    fn heartbeat(&mut self) -> io::Result<()> {
+        self.status.heartbeat_at = timestamp(Utc::now());
+        self.status.save(self.paths)
+    }
+
+    fn refresh(&mut self) -> io::Result<()> {
+        let len = match fs::metadata(&self.paths.journal) {
+            Ok(metadata) => metadata.len(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => 0,
+            Err(error) => return Err(error),
+        };
+        if self.journal_len != Some(len) {
+            self.book = fold(&journal::read(self.paths)?);
+            self.journal_len = Some(len);
+            let mut orders = 0;
+            let mut positions = 0;
+            for account in self.book.accounts.keys() {
+                if let Some(run) = self.book.current_run(account) {
+                    orders += run.orders.len();
+                    positions += run.positions.len();
+                }
+            }
+            self.status.open_orders = orders;
+            self.status.open_positions = positions;
+            self.update_markets();
+        }
+        if self.status.open_orders > 0 || self.status.open_positions > 0 {
+            self.idle_since = Instant::now();
+        }
+        Ok(())
+    }
+
+    fn watches(&self, market: &Market) -> bool {
+        self.recording.is_none_or(|names| {
+            names.is_empty()
+                || names.iter().any(|name| market.matches(name))
+                || self.book.accounts.keys().any(|account| {
+                    self.book.current_run(account).is_some_and(|run| {
+                        run.orders
+                            .values()
+                            .any(|order| market.matches(&order.market))
+                            || run
+                                .positions
+                                .values()
+                                .any(|pos| market.matches(&pos.order.market))
+                    })
+                })
+        })
+    }
+
+    fn update_markets(&mut self) {
+        self.status.markets_watched = self
+            .markets
+            .values()
+            .filter(|market| self.watches(market))
+            .map(|market| market.symbol.clone())
+            .collect();
+        self.status.markets_watched.sort();
+        self.status.markets_watched.dedup();
+    }
+
+    fn append(&mut self, events: &[Event]) -> io::Result<()> {
+        if !events.is_empty() {
+            journal::append(self.paths, events)?;
+            self.refresh()?;
+        }
+        Ok(())
+    }
+
+    fn record(&mut self, payload: &Value) -> io::Result<()> {
+        self.refresh()?;
+        let now = Utc::now();
+        let seen_at = timestamp(now);
+        let writes = payload["data"]["tokenPricesUsd"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|row| {
+                let token = row["token"]["id"].as_u64()?;
+                let market = self
+                    .markets
+                    .get(&token)
+                    .filter(|market| self.watches(market))?;
+                let price = row["priceUsd"]
+                    .as_f64()
+                    .or_else(|| row["priceUsd"].as_str()?.parse().ok())?;
+                let block = row["lastUpdatedBlock"]["block"].as_u64()?;
+                if !price.is_finite() || price <= 0.0 || block == 0 {
+                    return None;
+                }
+                Some(TapeWrite {
+                    token,
+                    symbol: market.symbol.clone(),
+                    price,
+                    block,
+                    block_ts: row["lastUpdatedBlock"]["block_ts"]
+                        .as_str()
+                        .map(str::to_owned),
+                    seen_at: seen_at.clone(),
+                })
+            })
+            .collect();
+        let writes = self.prices.record(self.paths, now.date_naive(), writes)?;
+        if let Some(block) = writes.iter().map(|write| write.block).max() {
+            self.status.last_write_block = Some(
+                self.status.last_write_block.unwrap_or_default().max(block),
+            );
+            self.status.last_write_at = Some(seen_at.clone());
+        }
+        if let Some(gap) = self.take_gap(&seen_at) {
+            self.append(&[gap])?;
+        }
+        for write in writes {
+            let events =
+                rules::on_price(&self.book, &write.into(), &self.params);
+            self.append(&events)?;
+        }
+        self.heartbeat()
+    }
+
+    fn take_gap(&mut self, to_ts: &str) -> Option<Event> {
+        self.gap.take().map(|gap| {
+            engine_event(EventKind::Gap {
+                from_block: gap.block,
+                to_block: self.status.last_write_block.unwrap_or(gap.block),
+                from_ts: gap.at,
+                to_ts: to_ts.into(),
+            })
+        })
+    }
+}
+
+impl From<TapeWrite> for PriceWrite {
+    fn from(write: TapeWrite) -> Self {
+        let ts = write
+            .block_ts
+            .filter(|value| {
+                chrono::DateTime::parse_from_rfc3339(value)
+                    .is_ok_and(|time| time.timestamp() > 0)
+            })
+            .unwrap_or(write.seen_at);
+        Self {
+            market: write.symbol,
+            price: write.price,
+            block: write.block,
+            ts,
+        }
+    }
+}
+
+fn engine_event(kind: EventKind) -> Event {
+    Event::new("local", "engine", Origin::Engine, kind)
+}
+
+async fn oracle_stream(http: &str, ws: &str, send: mpsc::Sender<Update>) {
+    let keeper = Keeper::new(http, EventContext::quiet());
+    let mut backoff = Duration::from_secs(1);
+    loop {
+        match keeper
+            .read_until(MARKETS, Map::new(), TIMEOUT, pending())
+            .await
+            .and_then(parse_markets)
+        {
+            Ok(markets) => {
+                if send.send(Update::Markets(markets)).await.is_err() {
+                    return;
+                }
+                break;
+            }
+            Err(_) => eprintln!(
+                "Paper engine could not load Keeper markets. Retrying in {}s",
+                backoff.as_secs()
+            ),
+        }
+        time::sleep(backoff).await;
+        backoff = (backoff * 2).min(MAX_BACKOFF);
+    }
+    backoff = Duration::from_secs(1);
+    let mut interrupt = std::pin::pin!(pending());
+    loop {
+        let failure = match Connection::open(
+            ws,
+            &Subscription::Prices,
+            interrupt.as_mut(),
+        )
+        .await
+        {
+            Ok(mut connection) => loop {
+                match connection.next(None).await {
+                    Ok(payload) => {
+                        backoff = Duration::from_secs(1);
+                        if send.send(Update::Prices(payload)).await.is_err() {
+                            return;
+                        }
+                    }
+                    Err(failure) => break failure,
+                }
+            },
+            Err(failure) => failure,
+        };
+        let reason = match failure {
+            Failure::Disconnected(reason) => reason,
+            Failure::Protocol(_) => "Keeper rejected the price stream",
+        };
+        eprintln!(
+            "Paper engine stream disconnected ({reason}). Retrying in {}s",
+            backoff.as_secs()
+        );
+        if send.send(Update::Disconnected).await.is_err() {
+            return;
+        }
+        time::sleep(backoff).await;
+        backoff = (backoff * 2).min(MAX_BACKOFF);
+    }
+}
+
+fn parse_markets(
+    data: Map<String, Value>,
+) -> Result<BTreeMap<u64, Market>, SaiError> {
+    let markets = usdc_markets(&data)?
+        .map(|row| {
+            let id = row["marketId"].as_u64().ok_or_else(SaiError::internal)?;
+            let token = row["baseToken"]["id"]
+                .as_u64()
+                .ok_or_else(SaiError::internal)?;
+            let symbol = row["baseToken"]["symbol"]
+                .as_str()
+                .ok_or_else(SaiError::internal)?;
+            Ok((
+                token,
+                Market {
+                    id,
+                    symbol: symbol.into(),
+                },
+            ))
+        })
+        .collect::<Result<BTreeMap<_, _>, SaiError>>()?;
+    if markets.is_empty() {
+        return Err(SaiError::new(
+            Code::IncompleteData,
+            "Keeper returned no paper markets",
+        ));
+    }
+    Ok(markets)
 }
