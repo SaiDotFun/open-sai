@@ -10,7 +10,7 @@ use super::{
     engine::PriceWrite,
     events::{Close, CloseType, Event, EventKind, Origin, Side},
     rules::{MAX_PROFIT_MULTIPLE, remaining_collateral, unrealized_pnl_usd},
-    state::{PaperBook, Position, Run, fold_into},
+    state::{PaperBook, Position, Run, fold_into, usd, usd_display},
 };
 
 type Time = DateTime<Utc>;
@@ -846,15 +846,15 @@ impl Report<'_> {
         };
         let mut orders = BTreeMap::new();
         let mut positions = BTreeMap::new();
-        let mut balance = 0.0;
+        let mut balance = usd(0.0);
         let mut fees = 0.0;
         let mut realized = 0.0;
         for &(ts, event) in &self.events[..self.index(until, true)] {
             audits.event = (ts >= since).then_some(event);
             match &event.kind {
-                EventKind::RunStarted { capital_usd, .. } => balance = *capital_usd,
-                EventKind::Funded { amount_usd } => balance += amount_usd,
-                EventKind::Withdrawn { amount_usd } => balance -= amount_usd,
+                EventKind::RunStarted { capital_usd, .. } => balance = usd(*capital_usd),
+                EventKind::Funded { amount_usd } => balance += usd(*amount_usd),
+                EventKind::Withdrawn { amount_usd } => balance -= usd(*amount_usd),
                 EventKind::OrderPlaced(order) => {
                     orders.insert(&order.order_id, order);
                 }
@@ -877,7 +877,7 @@ impl Report<'_> {
                         continue;
                     };
                     audits.fee(*fee_usd);
-                    balance -= fee_usd;
+                    balance -= usd(*fee_usd);
                     if ts >= since {
                         fees += fee_usd;
                     }
@@ -944,7 +944,7 @@ impl Report<'_> {
                     if fee == close.fee_usd {
                         audits.fee(close.fee_usd);
                     }
-                    balance += pnl - fee;
+                    balance += usd(pnl) - usd(fee);
                     if ts >= since {
                         fees += fee;
                         realized += pnl;
@@ -992,6 +992,7 @@ impl Report<'_> {
             }
         }
         audits.event = None;
+        let balance = usd_display(&balance);
         if let Some(run) = self.snapshot(until, true) {
             audits.number("balanceUsd", balance, run.balance_usd);
             for (id, position) in positions {

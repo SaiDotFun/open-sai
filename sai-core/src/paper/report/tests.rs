@@ -330,6 +330,43 @@ fn liquidation_loses_remaining_margin_and_checks_both_fee_components() {
 }
 
 #[test]
+fn report_uses_the_fill_timestamp_when_a_later_deposit_was_appended_first() {
+    let (journal, book) = load_journal(&[
+        start(),
+        event("11:59:58", order("order,1", 100.0, 100.0, 2.0)),
+        event("12:00:00.100", EventKind::Funded { amount_usd: 100.0 }),
+        event("11:59:59.800", fill(100.0)),
+    ]);
+    let tape = PriceTape::default();
+    let window = Window::parse(None, Some("2026-12-10T11:59:59.999Z")).unwrap();
+    let run = report(&journal, &book, &tape, window, "13:00:00");
+    assert_eq!(run.stats()["fills"], 1);
+    assert_eq!(run.pnl(None)["fundedUsd"], 0.0);
+    assert_eq!(run.pnl(None)["feesUsd"], 1.0);
+    assert_eq!(run.pnl(None)["balanceUsd"], 999.0);
+    assert_eq!(run.export().fills[0]["ts"], "2026-12-10T11:59:59.800Z");
+    assert_eq!(run.verify()["ok"], true);
+}
+
+#[test]
+fn verify_preserves_cents_across_a_large_deposit_and_withdrawal() {
+    let mut start = start();
+    let EventKind::RunStarted { capital_usd, .. } = &mut start.kind else {
+        unreachable!();
+    };
+    *capital_usd = 1000.01;
+    let (journal, book) = load_journal(&[
+        start,
+        event("08:01:00", EventKind::Funded { amount_usd: 1e16 }),
+        event("08:02:00", EventKind::Withdrawn { amount_usd: 1e16 }),
+    ]);
+    let tape = PriceTape::default();
+    let verify = report(&journal, &book, &tape, Window::default(), "09:00:00").verify();
+    assert_eq!(verify["ok"], true, "{verify:#}");
+    assert_eq!(verify["computed"]["balanceUsd"], 1000.01);
+}
+
+#[test]
 fn late_block_99_does_not_displace_block_101_for_a_position_opened_at_100() {
     let mut opening_order = order("order,1", 48000.0, 480.0, 10.0);
     if let EventKind::OrderPlaced(order) = &mut opening_order {
