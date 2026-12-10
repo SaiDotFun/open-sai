@@ -2,7 +2,12 @@ use std::borrow::Cow;
 
 use clap::ValueEnum;
 use rmcp::model::Tool;
-use sai_core::{errors::SaiError, log, paper::events::Origin, wait};
+use sai_core::{
+    errors::SaiError,
+    log,
+    paper::{engine::engine_error, events::Origin},
+    wait,
+};
 use serde_json::{Map, Value, json};
 
 use super::{MCP_WAIT_DEFAULT, MCP_WAIT_LIMIT, SaiMcp, validation};
@@ -269,7 +274,11 @@ impl SaiMcp {
         Self::blocking_work(&self.local_ledger_slots, move || {
             let ctx =
                 PaperCtx::from_settings(&home, settings, None, &PaperCommand::Runs, Origin::Mcp)?;
-            let engine = engine::status(&ctx.paths)?;
+            let engine = if ctx.paths.engine_lock.try_exists().map_err(engine_error)? {
+                engine::status(&ctx.paths)?
+            } else {
+                json!({"running": false, "status": null})
+            };
             Ok(ctx.output(json!({"available": true, "engine": engine})))
         })
         .await

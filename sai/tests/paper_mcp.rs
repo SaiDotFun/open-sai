@@ -119,6 +119,7 @@ fn paper_stdio_lifecycle_and_cli_share_the_journal() {
     assert_eq!(before["paper"]["available"], true);
     assert_eq!(before["paper"]["engine"]["running"], false);
     assert_eq!(before["paper"]["runId"], Value::Null);
+    assert!(!PaperPaths::new(home.path()).root.exists());
 
     let started = mcp.value(
         "paper_init",
