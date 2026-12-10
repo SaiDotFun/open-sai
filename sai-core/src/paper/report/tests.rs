@@ -330,21 +330,21 @@ fn liquidation_loses_remaining_margin_and_checks_both_fee_components() {
 }
 
 #[test]
-fn report_preserves_journal_order_when_cash_and_oracle_times_move_backward() {
-    let mut liquidation = close(59.0, 100.0, -89.1, 9.9);
-    liquidation.close_type = CloseType::Liquidation;
+fn report_uses_the_fill_timestamp_when_a_later_deposit_was_appended_first() {
     let (journal, book) = load_journal(&[
         start(),
-        event("07:59:59", EventKind::Funded { amount_usd: 100.0 }),
-        event("08:04:00", order("order,1", 100.0, 100.0, 2.0)),
-        event("08:05:00", fill(100.0)),
-        event("08:04:59", EventKind::PositionClosed(liquidation)),
+        event("11:59:58", order("order,1", 100.0, 100.0, 2.0)),
+        event("12:00:00.100", EventKind::Funded { amount_usd: 100.0 }),
+        event("11:59:59.800", fill(100.0)),
     ]);
     let tape = PriceTape::default();
-    let run = report(&journal, &book, &tape, Window::default(), "09:00:00");
-    assert_eq!(run.pnl(None)["fundedUsd"], 100.0);
-    assert_eq!(run.pnl(None)["balanceUsd"], 1000.0);
-    assert_eq!(run.stats()["closedPositions"], 1);
+    let window = Window::parse(None, Some("2026-12-10T11:59:59.999Z")).unwrap();
+    let run = report(&journal, &book, &tape, window, "13:00:00");
+    assert_eq!(run.stats()["fills"], 1);
+    assert_eq!(run.pnl(None)["fundedUsd"], 0.0);
+    assert_eq!(run.pnl(None)["feesUsd"], 1.0);
+    assert_eq!(run.pnl(None)["balanceUsd"], 999.0);
+    assert_eq!(run.export().fills[0]["ts"], "2026-12-10T11:59:59.800Z");
     assert_eq!(run.verify()["ok"], true);
 }
 

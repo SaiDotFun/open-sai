@@ -202,31 +202,19 @@ impl<'a> Report<'a> {
     ) -> Result<Self, String> {
         let started = timestamp(&run.started_at)?;
         let since = window.since.map_or(started, |time| time.max(started));
-        let mut run_events = Vec::new();
-        let mut ledger_time = started;
-        let mut ended = run.ended_at.as_deref().map(timestamp).transpose()?;
-        for event in events
-            .iter()
-            .filter(|event| event.account == account && event.run_id == run.id)
-        {
-            // Oracle and wall-clock times can run backward. Preserve ledger order in report windows.
-            ledger_time = ledger_time.max(timestamp(&event.ts)?);
-            run_events.push((ledger_time, event));
-            if matches!(event.kind, EventKind::RunEnded) {
-                ended = Some(ledger_time);
-                break;
-            }
-        }
+        let ended = run.ended_at.as_deref().map(timestamp).transpose()?;
         let until = window.until.unwrap_or(as_of).min(ended.unwrap_or(as_of));
+        let mut run_events = Vec::new();
         for event in events {
             if let (Origin::Engine, EventKind::Gap { from_ts, to_ts, .. }) =
                 (&event.origin, &event.kind)
-                && since <= until
-                && timestamp(from_ts)? <= until
-                && since <= timestamp(to_ts)?
             {
-                // A gap can be recorded after an overlapping run or window ended.
-                run_events.push((timestamp(&event.ts)?.clamp(since, until), event));
+                if since <= until && timestamp(from_ts)? <= until && since <= timestamp(to_ts)? {
+                    // A gap can be recorded after an overlapping run or window ended.
+                    run_events.push((timestamp(&event.ts)?.clamp(since, until), event));
+                }
+            } else if event.account == account && event.run_id == run.id {
+                run_events.push((timestamp(&event.ts)?, event));
             }
         }
         run_events.sort_by_key(|&(time, _)| time);
