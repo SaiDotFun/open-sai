@@ -5,6 +5,7 @@ mod local;
 mod logs;
 mod mcp;
 mod mcp_registration;
+mod paper;
 mod reads;
 mod repl;
 mod skill;
@@ -123,6 +124,13 @@ enum Command {
         #[command(subcommand)]
         command: trade::TradeCommand,
     },
+    /// Simulate trades using a local paper account.
+    Paper {
+        #[arg(long, global = true, help = "Print machine-readable JSON")]
+        json: bool,
+        #[command(subcommand)]
+        command: paper::PaperCommand,
+    },
 }
 
 impl Cli {
@@ -170,6 +178,10 @@ impl Cli {
             Some(Command::Trade { command }) => {
                 return trade::run(command, self.account.as_deref(), &flags, env, json, events);
             }
+            Some(Command::Paper { command, .. }) => {
+                let mut ctx = paper::PaperCtx::load(env, &flags, self.account.as_deref())?;
+                command.run(&mut ctx, json)
+            }
             None if self.skill => skill::show(None),
             None if json => Err(SaiError::usage("Pass a command when using --json.")),
             None => {
@@ -205,7 +217,12 @@ fn execute(args: Vec<OsString>, environment: &Result<Environment, SettingsError>
     let (command, operands) = command_path(&argv);
     let command = command.as_str();
     let auth_attempt = is_auth_attempt(command, &argv);
-    let home = environment.as_ref().ok().map(|env| env.home.as_path());
+    let paper = command == "paper" || command.starts_with("paper ");
+    let home = environment
+        .as_ref()
+        .ok()
+        .filter(|_| !paper)
+        .map(|env| env.home.as_path());
     let requested_json = json_requested(&argv);
     if eager_skill(&argv) {
         let outcome = complete(skill::show(None), Some("skill show"), requested_json, home);
@@ -238,6 +255,7 @@ fn execute(args: Vec<OsString>, environment: &Result<Environment, SettingsError>
         let start = match command {
             "doctor" => doctor::start_log_writer,
             "mcp install" | "mcp list" | "mcp uninstall" => LogWriter::start_diagnostic_command,
+            _ if paper => LogWriter::start_paper_command,
             _ => LogWriter::start_command,
         };
         environment
@@ -254,7 +272,7 @@ fn execute(args: Vec<OsString>, environment: &Result<Environment, SettingsError>
         if let Some(writer) = &writer
             && !log_started.replace(true)
         {
-            let logged_argv = if auth_attempt {
+            let logged_argv = if auth_attempt || paper {
                 Field::argv(command.split_whitespace().map(str::to_owned))
             } else {
                 Field::argv(argv.iter().take(64).cloned())
@@ -274,7 +292,11 @@ fn execute(args: Vec<OsString>, environment: &Result<Environment, SettingsError>
     let dispatched = parsed.is_ok();
     let outcome = match parsed {
         Ok(cli) => {
-            let json = cli.json || matches!(&cli.command, Some(Command::Intent { json: true, .. }));
+            let json = cli.json
+                || matches!(
+                    &cli.command,
+                    Some(Command::Intent { json: true, .. } | Command::Paper { json: true, .. })
+                );
             let usage_command =
                 (!matches!(&cli.command, Some(Command::Doctor(_)))).then_some(command);
             let result = environment
@@ -282,7 +304,9 @@ fn execute(args: Vec<OsString>, environment: &Result<Environment, SettingsError>
                 .map_err(|error| SaiError::from(error.clone()))
                 .and_then(|env| {
                     #[cfg(unix)]
-                    update::tick(command, json, &env.home, events);
+                    if !paper {
+                        update::tick(command, json, &env.home, events);
+                    }
                     cli.run(env, json, events, operands, start_log, writer.as_ref())
                 });
             match result {
@@ -341,7 +365,7 @@ fn json_requested(args: &[String]) -> bool {
                 args.next();
             }
             "--" => break,
-            "intent" => {
+            "intent" | "paper" => {
                 return args
                     .take_while(|arg| *arg != "--")
                     .any(|arg| arg == "--json");
@@ -379,7 +403,8 @@ fn complete(
         eprintln!("Interrupted");
         return (error.exit_code, Some(error));
     }
-    let redact = |text: &str| home.map_or_else(|| text.to_owned(), |home| log::redact(home, text));
+    let redact =
+        |text: &str| home.map_or_else(|| log::redact_known(text), |home| log::redact(home, text));
     let message = redact(&error.message);
     let interrupted = error.code == Code::InvalidRequest && error.message == "Aborted";
     // Auth import emits its own newline on cancellation.
@@ -440,6 +465,8 @@ fn usage(command: &str) -> String {
         | "trade margin"
         | "trade partial-close" => " TRADE_ID",
         "intent wait" => " KEY",
+        "paper fund" | "paper withdraw" => " AMOUNT",
+        "paper init" | "paper reset" | "paper runs" | "paper journal" => "",
         "auth logout" | "auth renew" => " [ADDR]",
         "" => " [COMMAND] [ARGS]...",
         _ => " COMMAND [ARGS]...",

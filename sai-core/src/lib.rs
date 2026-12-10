@@ -7,6 +7,7 @@ pub mod keeper;
 mod lcd;
 pub mod log;
 pub mod overview;
+pub mod paper;
 mod paths;
 mod receipt;
 pub mod reconcile;

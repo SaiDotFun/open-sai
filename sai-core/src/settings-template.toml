@@ -40,3 +40,14 @@
 # once a day.
 # Environment: SAI_LOG_KEEP_DAYS.
 # keep_days = 14
+
+[paper]
+# `sai config list --paper` shows paper settings and where each value came from.
+# Starting capital in USD for each paper run.
+# capital_usd = 10000
+
+# Simulate a two-block relay delay until a measured default is available.
+# relay_delay_blocks = 2
+
+# Stop the paper engine after this many idle minutes.
+# engine_idle_minutes = 30

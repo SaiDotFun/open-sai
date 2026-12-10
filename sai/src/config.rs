@@ -3,7 +3,7 @@ use std::{fmt::Write as _, io, path::Path};
 use clap::Subcommand;
 use sai_core::{
     errors::SaiError,
-    settings::{self, Environment, Flags, KEYS, Key},
+    settings::{self, Environment, Flags, Key},
 };
 use serde::Serialize;
 use serde_json::{Map, Value, json, ser::Formatter};
@@ -13,7 +13,11 @@ use crate::{load_settings, usage};
 #[derive(Subcommand)]
 pub enum ConfigCommand {
     /// Show every setting with its value and source.
-    List,
+    List {
+        /// List paper trading settings.
+        #[arg(long)]
+        paper: bool,
+    },
     /// Print the exact value of KEY as resolved now.
     Get { key: String },
     /// Set KEY to VALUE in the config file, keeping its comments.
@@ -28,11 +32,11 @@ impl ConfigCommand {
         let path = path.as_path();
         let json_path = json.then(|| format_path_json(path));
         match self {
-            Self::List => {
+            Self::List { paper } => {
                 let resolved = load_settings(flags, env)?;
+                let keys = settings::config_keys(paper);
                 if let Some(path) = json_path {
-                    let entries: Map<String, Value> = KEYS
-                        .into_iter()
+                    let entries: Map<String, Value> = keys
                         .map(|key| {
                             let spec = key.spec();
                             (
@@ -52,17 +56,22 @@ impl ConfigCommand {
                     );
                 } else {
                     println!("# {}", path.display());
-                    for key in KEYS {
+                    for key in keys {
                         let spec = key.spec();
                         let value = format_json(&key.public_value(resolved.value(key)));
                         let source = resolved.source(key).as_str();
-                        println!("{} = {value}  # {source}, {}", spec.name, spec.env);
+                        if let Some(env) = spec.env {
+                            println!("{} = {value}  # {source}, {env}", spec.name);
+                        } else {
+                            println!("{} = {value}  # {source}", spec.name);
+                        }
                     }
                 }
             }
             Self::Get { key } => {
                 let key = parse_key(&key)?;
                 let resolved = load_settings(flags, env)?;
+                resolved.validate(key)?;
                 let value = resolved.value(key);
                 if json {
                     println!(
@@ -82,7 +91,8 @@ impl ConfigCommand {
             Self::Set { key, value } => {
                 let key = parse_key(&key)?;
                 let value = key.parse_value(&value).map_err(|error| {
-                    SaiError::usage(format!("{error}. Valid keys: {}", settings::valid_keys()))
+                    let keys = settings::valid_keys_for(key.is_paper());
+                    SaiError::usage(format!("{error}. Valid keys: {keys}"))
                 })?;
                 settings::edit_setting(
                     path,
@@ -130,11 +140,13 @@ fn parse_key(name: &str) -> Result<Key, SaiError> {
 }
 
 fn warn_override(env: &Environment, key: Key) {
-    if env.is_set(key) {
-        let spec = key.spec();
+    let spec = key.spec();
+    if let Some(variable) = spec.env
+        && env.is_set(key)
+    {
         eprintln!(
-            "Warning: {} is set and overrides {} in the file",
-            spec.env, spec.name
+            "Warning: {variable} is set and overrides {} in the file",
+            spec.name
         );
     }
 }

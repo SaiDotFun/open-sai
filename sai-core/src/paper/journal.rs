@@ -1,0 +1,220 @@
+use std::{
+    fs::File,
+    io::{self, BufRead, BufReader, Write},
+    path::{Path, PathBuf},
+};
+
+use rustix::fs::{Mode, OFlags, open};
+use serde::Serialize;
+
+use super::events::{self, Event, EventKind, VERSION};
+use crate::{paths, settings::repr};
+
+#[derive(Clone, Debug)]
+pub struct PaperPaths {
+    pub root: PathBuf,
+    pub journal: PathBuf,
+    pub journal_lock: PathBuf,
+    pub prices: PathBuf,
+    pub engine: PathBuf,
+    pub engine_lock: PathBuf,
+    pub engine_status: PathBuf,
+    pub engine_log: PathBuf,
+}
+
+impl PaperPaths {
+    pub fn new(home: &Path) -> Self {
+        let root = home.join("paper");
+        let engine = root.join("engine");
+        Self {
+            journal: root.join("journal.jsonl"),
+            journal_lock: root.join("journal.lock"),
+            prices: root.join("prices"),
+            engine_lock: engine.join("engine.lock"),
+            engine_status: engine.join("status.json"),
+            engine_log: engine.join("engine.log"),
+            root,
+            engine,
+        }
+    }
+}
+
+pub fn read(paths: &PaperPaths) -> io::Result<Vec<Event>> {
+    let lock = open_if_present(&paths.journal_lock)?;
+    if let Some(lock) = &lock {
+        lock.lock_shared()?;
+    }
+    let Some(file) = open_if_present(&paths.journal)? else {
+        return Ok(Vec::new());
+    };
+    Ok(read_lines(&file)?.0)
+}
+
+pub fn append(paths: &PaperPaths, events: &[Event]) -> io::Result<()> {
+    update(paths, |_| Ok((events.to_vec(), ())))
+}
+
+/// Hold the journal lock from the state read through validation and append.
+pub fn update<T>(
+    paths: &PaperPaths,
+    change: impl FnOnce(&[Event]) -> io::Result<(Vec<Event>, T)>,
+) -> io::Result<T> {
+    paths::managed_durable(&paths.root)?;
+    let lock = open_for_append(&paths.journal_lock)?;
+    lock.lock()?;
+
+    let existing = open_if_present(&paths.journal)?;
+    let (events, complete_len) = existing
+        .as_ref()
+        .map(read_lines)
+        .transpose()?
+        .unwrap_or_default();
+    let (new_events, result) = change(&events)?;
+    if new_events.is_empty() {
+        return Ok(result);
+    }
+
+    let mut bytes = Vec::new();
+    let batch_size = new_events.len();
+    for (index, event) in new_events.iter().enumerate() {
+        if event.v != VERSION || matches!(event.kind, EventKind::Unknown) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "cannot append an unsupported event",
+            ));
+        }
+        let start = bytes.len();
+        if index == 0 && batch_size > 1 {
+            #[derive(Serialize)]
+            struct BatchHead<'a> {
+                #[serde(flatten)]
+                event: &'a Event,
+                #[serde(rename = "batchSize")]
+                size: usize,
+            }
+            serde_json::to_writer(
+                &mut bytes,
+                &BatchHead {
+                    event,
+                    size: batch_size,
+                },
+            )?;
+        } else {
+            serde_json::to_writer(&mut bytes, event)?;
+        }
+        events::decode(&bytes[start..], |_| {})?;
+        bytes.push(b'\n');
+    }
+
+    let mut file = open_for_append(&paths.journal)?;
+    if file.metadata()?.len() != complete_len {
+        // Discard any trailing line or batch that was never committed.
+        file.set_len(complete_len)?;
+    }
+    let written = file
+        .write(&bytes)
+        .and_then(|len| {
+            if len != bytes.len() {
+                return Err(io::Error::new(
+                    io::ErrorKind::WriteZero,
+                    "short paper journal append",
+                ));
+            }
+            file.sync_all()
+        })
+        .and_then(|()| {
+            if complete_len == 0 {
+                paths::sync_parent(&paths.journal)?;
+                paths::sync_parent(&paths.root)?;
+                // The log thread can create the profile before the journal opens it.
+                if let Some(profile) = paths
+                    .root
+                    .parent()
+                    .filter(|path| !path.as_os_str().is_empty())
+                {
+                    paths::sync_parent(profile)?;
+                }
+            }
+            Ok(())
+        });
+    if let Err(error) = written {
+        file.set_len(complete_len)?;
+        file.sync_all()?;
+        return Err(error);
+    }
+    Ok(result)
+}
+
+fn open_for_append(path: &Path) -> io::Result<File> {
+    open_file(path, OFlags::RDWR | OFlags::APPEND | OFlags::CREATE)
+}
+
+fn open_file(path: &Path, flags: OFlags) -> io::Result<File> {
+    let file = File::from(open(
+        path,
+        flags | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK,
+        Mode::RUSR | Mode::WUSR,
+    )?);
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "not a regular file",
+        ));
+    }
+    Ok(file)
+}
+
+fn open_if_present(path: &Path) -> io::Result<Option<File>> {
+    match open_file(path, OFlags::RDONLY) {
+        Ok(file) => Ok(Some(file)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn read_lines(file: &File) -> io::Result<(Vec<Event>, u64)> {
+    let mut reader = BufReader::new(file);
+    let mut events = Vec::new();
+    let mut bytes = Vec::new();
+    let mut complete_len = 0;
+    let mut offset = 0;
+    let mut committed_events = 0;
+    let mut remaining = 0;
+    let mut line = 0;
+    loop {
+        bytes.clear();
+        let len = reader.read_until(b'\n', &mut bytes)?;
+        if bytes.last() != Some(&b'\n') {
+            events.truncate(committed_events);
+            return Ok((events, complete_len));
+        }
+        offset += len as u64;
+        line += 1;
+        let (event, batch_size) = events::decode(&bytes, |kind| {
+            eprintln!(
+                "Warning: skipping unknown paper journal event {} on line {line}.",
+                repr(kind)
+            );
+        })
+        .map_err(|error| {
+            io::Error::new(io::ErrorKind::InvalidData, format!("line {line}: {error}"))
+        })?;
+        if let Some(event) = event {
+            events.push(event);
+        }
+        if let Some(size) = batch_size {
+            if remaining != 0 || size < 2 {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("line {line}: invalid paper journal batch size"),
+                ));
+            }
+            remaining = size;
+        }
+        remaining = remaining.saturating_sub(1);
+        if remaining == 0 {
+            complete_len = offset;
+            committed_events = events.len();
+        }
+    }
+}

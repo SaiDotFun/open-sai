@@ -119,6 +119,45 @@ fn update_override_wins_for_runtime_but_doctor_checks_the_stored_value() {
 }
 
 #[test]
+fn paper_integer_settings_reject_overflow_and_negative_values() {
+    let home = tempdir().unwrap();
+    let env = fixture(home.path(), &[]);
+    for key in [
+        Key::PaperCapitalUsd,
+        Key::PaperRelayDelayBlocks,
+        Key::PaperEngineIdleMinutes,
+    ] {
+        let (_, name) = key.spec().name.split_once('.').unwrap();
+        for input in ["9223372036854775808", "-9223372036854775809", "-1"] {
+            fs::write(env.path(), format!("[paper]\n{name} = {input}\n")).unwrap();
+            let settings = Settings::load(&Flags::default(), &env).unwrap();
+            let error = settings.validate_paper().unwrap_err();
+            assert!(error.to_string().contains(key.spec().name), "{error}");
+            assert_eq!(settings.source(key), Source::Invalid);
+            assert!(key.parse_value(input).is_err());
+        }
+        fs::write(
+            env.path(),
+            format!("[paper]\n{name} = 0x8000000000000000\n"),
+        )
+        .unwrap();
+        let settings = Settings::load(&Flags::default(), &env).unwrap();
+        assert!(
+            settings
+                .validate(key)
+                .unwrap_err()
+                .to_string()
+                .contains(key.spec().name)
+        );
+
+        fs::write(env.path(), format!("[paper]\n{name} = {}\n", i64::MAX)).unwrap();
+        let settings = Settings::load(&Flags::default(), &env).unwrap();
+        settings.validate_paper().unwrap();
+        assert_eq!(settings.value(key), &json!(i64::MAX));
+    }
+}
+
+#[test]
 fn disabled_logging_ignores_bad_retention_from_env() {
     let home = tempdir().unwrap();
     let env = fixture(
@@ -143,6 +182,8 @@ fn new_config_round_trips_all_placeholders() {
             Key::KeeperWsEndpoint => "wss://staging.example",
             Key::UpdateAuto | Key::LogsEnabled => "no",
             Key::LogsKeepDays => "4",
+            Key::PaperCapitalUsd => "1500.125",
+            Key::PaperRelayDelayBlocks | Key::PaperEngineIdleMinutes => "4",
         };
         settings::set(&config, key, &key.parse_value(raw).unwrap()).unwrap();
         let env = fixture(home.path(), &[]);
@@ -363,6 +404,8 @@ fn editing_any_registry_key_preserves_other_tables_byte_for_byte() {
             Key::KeeperWsEndpoint => "wss://new.example",
             Key::UpdateAuto | Key::LogsEnabled => "false",
             Key::LogsKeepDays => "7",
+            Key::PaperCapitalUsd => "1500.25",
+            Key::PaperRelayDelayBlocks | Key::PaperEngineIdleMinutes => "7",
         };
         let value = key.parse_value(raw).unwrap();
         for shape in [
