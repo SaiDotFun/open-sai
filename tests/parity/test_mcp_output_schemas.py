@@ -103,7 +103,8 @@ def test_native_results_match_their_output_schemas(
     home = iter(tmp_path / str(index) for index in range(100))
 
     with checked(native, next(home), covered, "normal", "empty") as call:
-        tools = set(call.validators)
+        # The native paper tools have their own Rust stdio tests.
+        tools = {name for name in call.validators if not name.startswith("paper_")}
         assert call("mcp_info")["latestVersion"] is None
         assert call("auth_status")["code"] == "SIGNED_OUT"
         assert call("auth_list") == {"accounts": []}

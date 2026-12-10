@@ -165,6 +165,7 @@ struct Event {
     chars: usize,
     endpoint_digest: Option<[u8; 32]>,
     command_bound: bool,
+    refresh_tokens: bool,
 }
 
 pub struct LogWriter {
@@ -207,6 +208,7 @@ pub struct EventContext<'a> {
     surface: Surface,
     command: Option<&'a str>,
     tool_call: Option<(&'a str, &'a str)>,
+    refresh_tokens: bool,
 }
 
 impl<'a> EventContext<'a> {
@@ -224,6 +226,7 @@ impl<'a> EventContext<'a> {
             surface,
             command,
             tool_call: None,
+            refresh_tokens: true,
         }
     }
 
@@ -234,6 +237,11 @@ impl<'a> EventContext<'a> {
 
     pub fn with_tool(mut self, tool: &'a str, call_id: &'a str) -> Self {
         self.tool_call = Some((tool, call_id));
+        self
+    }
+
+    pub fn without_token_refresh(mut self) -> Self {
+        self.refresh_tokens = false;
         self
     }
 
@@ -253,11 +261,12 @@ impl<'a> EventContext<'a> {
                 ("callId", Field::Text(call_id.into())),
             ]
         });
-        writer.event(
+        writer.queue_event(
             self.surface,
             name,
             level,
             command.into_iter().chain(call).chain(fields),
+            self.refresh_tokens,
         );
     }
 }
@@ -365,6 +374,17 @@ impl LogWriter {
         level: Level,
         fields: impl IntoIterator<Item = (&'a str, Field)>,
     ) {
+        self.queue_event(surface, name, level, fields, true);
+    }
+
+    fn queue_event<'a>(
+        &self,
+        surface: Surface,
+        name: &str,
+        level: Level,
+        fields: impl IntoIterator<Item = (&'a str, Field)>,
+        refresh_tokens: bool,
+    ) {
         let timestamp = Utc::now();
         let sequence = SEQUENCE.fetch_add(1, Relaxed);
         let known = KNOWN.try_lock().ok().map(|value| Arc::clone(&value));
@@ -419,6 +439,7 @@ impl LogWriter {
             chars,
             endpoint_digest,
             command_bound,
+            refresh_tokens,
         };
         let sent = self.events.lock().is_ok_and(|events| {
             events
@@ -498,7 +519,7 @@ fn drain(
         let Ok(directory) = open_directory(&log_path) else {
             continue;
         };
-        if refresh_tokens {
+        if refresh_tokens && event.refresh_tokens {
             tokens.refresh(&env.home);
         }
         let known = KNOWN.lock().ok().map(|value| Arc::clone(&value));

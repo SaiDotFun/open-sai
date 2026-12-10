@@ -65,6 +65,7 @@ logs tail --surface mcp` in a terminal reads them ([cli.md](cli.md#logs)).
 | `logs_intent` | Read local events for one intent and optionally query Keeper |
 | `preview_open`, `preview_close`, `preview_partial_close`, `preview_tpsl`, `preview_leverage`, `preview_margin` | What a trade would do. Submits nothing. |
 | `trade_open`, `trade_close`, `trade_partial_close`, `trade_tpsl`, `trade_leverage`, `trade_margin` | Submit the previewed trade |
+| `paper_*` | Simulate trades on Keeper prices. See [Paper Trading](SKILL.md#paper-trading). |
 
 Account reads take an optional `addr`. Pass a public address to read that
 account without a session. With no address, the tools use the active account
