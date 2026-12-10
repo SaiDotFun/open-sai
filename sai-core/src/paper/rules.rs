@@ -17,16 +17,23 @@ pub use crate::trade::estimates::RuleParams;
 use super::{
     engine::PriceWrite,
     events::{
-        Close, CloseType, Event, EventKind, NonFillReason, Order, OrderType, Origin, Side, VERSION,
+        Close, CloseType, Event, EventKind, NonFillReason, Order, OrderType,
+        Origin, Side, VERSION,
     },
     state::{PaperBook, Position, Run, usd, usd_display},
 };
 
-pub fn validate_order(run: &Run, order: &Order, params: &RuleParams) -> Result<(), SaiError> {
+pub fn validate_order(
+    run: &Run,
+    order: &Order,
+    params: &RuleParams,
+) -> Result<(), SaiError> {
     if !(params.min_leverage..=params.max_leverage).contains(&order.leverage) {
         return Err(invalid("Leverage is outside the market limits"));
     }
-    if !positive(order.collateral_usd) || order.collateral_usd < params.min_collateral_usd {
+    if !positive(order.collateral_usd)
+        || order.collateral_usd < params.min_collateral_usd
+    {
         return Err(invalid("Collateral is below the market minimum"));
     }
     if order.collateral_usd > run.available_usd() {
@@ -43,7 +50,9 @@ pub fn validate_order(run: &Run, order: &Order, params: &RuleParams) -> Result<(
         OrderType::Limit | OrderType::Stop => order
             .trigger_price
             .filter(|price| positive(*price))
-            .ok_or_else(|| invalid("Limit and stop orders require a positive trigger price"))?,
+            .ok_or_else(|| {
+                invalid("Limit and stop orders require a positive trigger price")
+            })?,
     };
     validate_tpsl(order.side, entry, order.tp, order.sl)?;
     open_fee(order, params)
@@ -187,12 +196,19 @@ pub fn on_price(
             kind,
         };
         for position in run.positions.values().filter(|position| {
-            position.order.market == write.market && write.block >= position.opened_block
+            position.order.market == write.market
+                && write.block >= position.opened_block
         }) {
             let short = position.order.side == Side::Short;
-            if liquidation_price(position).is_some_and(|price| crossed(write.price, price, short)) {
-                if let Some(close) = close_position(position, write, CloseType::Liquidation, params)
-                {
+            if liquidation_price(position)
+                .is_some_and(|price| crossed(write.price, price, short))
+            {
+                if let Some(close) = close_position(
+                    position,
+                    write,
+                    CloseType::Liquidation,
+                    params,
+                ) {
                     liquidations.push(event(EventKind::PositionClosed(close)));
                 }
                 continue;
@@ -208,7 +224,13 @@ pub fn on_price(
                     armed_block: position.armed_block,
                 };
                 if step.confirmed(account, run, &position.id, kind, trigger)
-                    && let Some(close) = close_at(position, price, write.block, close_type, params)
+                    && let Some(close) = close_at(
+                        position,
+                        price,
+                        write.block,
+                        close_type,
+                        params,
+                    )
                 {
                     exits.push(event(EventKind::PositionClosed(close)));
                     break;
@@ -221,33 +243,60 @@ pub fn on_price(
             .filter(|order| order.market == write.market)
         {
             let long = order.side == Side::Long;
+            let valid_tpsl = || {
+                validate_tpsl(order.side, write.price, order.tp, order.sl)
+                    .is_ok()
+            };
             match order.order_type {
                 OrderType::Market => {
-                    if write.block <= order.placed_block.saturating_add(run.relay_delay_blocks) {
+                    if write.block
+                        <= order
+                            .placed_block
+                            .saturating_add(run.relay_delay_blocks)
+                    {
                         continue;
                     }
-                    if exceeds_slippage(order, write.price) {
+                    let reason = if exceeds_slippage(order, write.price) {
+                        Some(NonFillReason::Slippage)
+                    } else if !valid_tpsl() {
+                        Some(NonFillReason::InvalidTpSl)
+                    } else {
+                        None
+                    };
+                    if let Some(reason) = reason {
                         markets.push(event(EventKind::OrderNotFilled {
                             order_id: order.order_id.clone(),
-                            reason: NonFillReason::Slippage,
+                            reason,
                         }));
-                    } else if let Some(outcome) = entry_outcome(order, write.price, write, params) {
-                        markets.push(event(outcome));
+                    } else if let Some(fill) =
+                        fill(order, write.price, write.block, params)
+                    {
+                        markets.push(event(fill));
                     }
                 }
                 OrderType::Limit | OrderType::Stop => {
                     let Some(price) = order.trigger_price else {
                         continue;
                     };
+                    // Omit the crossing from the next step while the order stays resting.
+                    if !valid_tpsl() {
+                        continue;
+                    }
                     let trigger = Trigger {
                         price,
                         above: (order.order_type == OrderType::Stop) == long,
                         armed_block: order.placed_block,
                     };
-                    if step.confirmed(account, run, &order.order_id, TriggerKind::Entry, trigger)
-                        && let Some(outcome) = entry_outcome(order, price, write, params)
+                    if step.confirmed(
+                        account,
+                        run,
+                        &order.order_id,
+                        TriggerKind::Entry,
+                        trigger,
+                    ) && let Some(fill) =
+                        fill(order, price, write.block, params)
                     {
-                        entries.push(event(outcome));
+                        entries.push(event(fill));
                     }
                 }
             }
@@ -295,18 +344,12 @@ fn open_fee(order: &Order, params: &RuleParams) -> Option<f64> {
     (fee < order.collateral_usd).then_some(fee)
 }
 
-fn entry_outcome(
+fn fill(
     order: &Order,
     price: f64,
-    write: &PriceWrite,
+    block: u64,
     params: &RuleParams,
 ) -> Option<EventKind> {
-    if validate_tpsl(order.side, write.price, order.tp, order.sl).is_err() {
-        return Some(EventKind::OrderNotFilled {
-            order_id: order.order_id.clone(),
-            reason: NonFillReason::InvalidTpSl,
-        });
-    }
     let fill_slippage_usd = if order.order_type == OrderType::Market {
         let direction = if order.side == Side::Long { 1.0 } else { -1.0 };
         direction * (price - order.reference_price) / order.reference_price
@@ -319,7 +362,7 @@ fn entry_outcome(
         order_id: order.order_id.clone(),
         position_id: order.order_id.clone(),
         price,
-        block: write.block,
+        block,
         fee_usd: open_fee(order, params)?,
         fill_slippage_usd,
     })

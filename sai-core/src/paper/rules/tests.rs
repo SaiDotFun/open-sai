@@ -545,24 +545,43 @@ fn resting_entry_rechecks_tpsl_on_confirmation() {
             ..write(48)
         };
         let events = on_price(&book, &confirmation, &params, &mut triggers);
-        assert!(
-            matches!(&events[..], [Event {
-            kind: EventKind::OrderNotFilled { order_id, reason: NonFillReason::InvalidTpSl },
-            ..
-        }] if order_id == "resting"),
-            "{events:?}"
-        );
+        assert!(events.is_empty(), "{events:?}");
         append(&paths, &events).unwrap();
 
         let book = fold(&read(&paths).unwrap());
         let run = book.current_run("local").unwrap();
-        assert!(run.orders.is_empty() && run.positions.is_empty());
-        assert_eq!(run.available_usd(), 100.0);
-        let next = PriceWrite {
+        assert!(run.orders.contains_key("resting") && run.positions.is_empty());
+        assert_eq!(run.balance_usd, 100.0);
+        assert_eq!(run.available_usd(), 0.0);
+        let recovery = PriceWrite {
+            price: crossing_price,
             block: confirmation.block + 1,
             ..confirmation
         };
-        assert!(on_price(&book, &next, &params, &mut triggers).is_empty());
+        assert!(on_price(&book, &recovery, &params, &mut triggers).is_empty());
+        let before_delay = PriceWrite {
+            block: recovery.block + 1,
+            ..recovery.clone()
+        };
+        assert!(
+            on_price(&book, &before_delay, &params, &mut triggers).is_empty()
+        );
+        let after_delay = PriceWrite {
+            block: recovery.block + 2,
+            ..recovery
+        };
+        let events = on_price(&book, &after_delay, &params, &mut triggers);
+        assert!(
+            matches!(&events[..], [Event {
+            kind: EventKind::OrderFilled { order_id, price: 100.0, .. }, ..
+        }] if order_id == "resting"),
+            "{events:?}"
+        );
+        append(&paths, &events).unwrap();
+        let book = fold(&read(&paths).unwrap());
+        let run = book.current_run("local").unwrap();
+        assert!(run.orders.is_empty());
+        assert_eq!(run.positions["resting"].entry_price, 100.0);
     }
 }
 
