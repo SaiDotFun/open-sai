@@ -38,7 +38,7 @@ pub struct Position {
     pub entry_price: f64,
     pub opened_block: u64,
     pub opened_at: String,
-    /// Opening fee allocated to the remaining position.
+    /// Opening fee allocated to the remaining position collateral.
     pub open_fee_usd: f64,
     original_open_fee_usd: f64,
     partial_pnl: BigDecimal,
@@ -59,10 +59,10 @@ pub struct ClosedPosition {
 
 impl Position {
     pub fn collateral_usd(&self) -> f64 {
-        usd_display(&self.collateral())
+        usd_display(&self.remaining_collateral())
     }
 
-    fn collateral(&self) -> BigDecimal {
+    pub(super) fn remaining_collateral(&self) -> BigDecimal {
         (usd(self.order.collateral_usd) - usd(self.open_fee_usd)).max(BigDecimal::from(0))
     }
 
@@ -70,8 +70,10 @@ impl Position {
         let previous = usd(self.order.collateral_usd);
         let remaining = &previous - usd(close.collateral_usd);
         if previous > 0 {
-            let fee =
-                usd(self.open_fee_usd) * remaining.clone().max(BigDecimal::from(0)) / previous;
+            let remaining_for_fee = remaining
+                .clone()
+                .clamp(BigDecimal::from(0), previous.clone());
+            let fee = usd(self.open_fee_usd) * remaining_for_fee / previous;
             self.open_fee_usd = usd_display(&fee);
         }
         self.order.collateral_usd = usd_display(&remaining);
@@ -108,7 +110,7 @@ impl Run {
     fn margin_in_use(&self) -> BigDecimal {
         self.positions
             .values()
-            .map(Position::collateral)
+            .map(Position::remaining_collateral)
             .chain(self.orders.values().map(|order| usd(order.collateral_usd)))
             .sum()
     }
@@ -119,12 +121,12 @@ impl Run {
     }
 }
 
-fn usd(value: f64) -> BigDecimal {
+pub(super) fn usd(value: f64) -> BigDecimal {
     // Use the decimal amount stored in JSON for ledger arithmetic.
     value.to_string().parse().expect("finite USD amount")
 }
 
-fn usd_display(value: &BigDecimal) -> f64 {
+pub(super) fn usd_display(value: &BigDecimal) -> f64 {
     value
         .to_f64()
         .expect("decimal can be represented as a float")
@@ -132,6 +134,11 @@ fn usd_display(value: &BigDecimal) -> f64 {
 
 pub fn fold(events: &[Event]) -> PaperBook {
     let mut book = PaperBook::default();
+    fold_into(&mut book, events);
+    book
+}
+
+pub(super) fn fold_into<'a>(book: &mut PaperBook, events: impl IntoIterator<Item = &'a Event>) {
     for event in events {
         if let EventKind::RunStarted {
             capital_usd,
@@ -180,7 +187,6 @@ pub fn fold(events: &[Event]) -> PaperBook {
             run.apply(event);
         }
     }
-    book
 }
 
 impl Run {
