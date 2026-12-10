@@ -631,11 +631,13 @@ else:
     assert_eq!(rows[0]["status"], "unknown");
     assert_eq!(rows[1]["intentKey"], "from-python");
     assert_eq!(rows[1]["status"], "terminal");
-    parity(
-        home.path(),
-        &["--endpoint", ENDPOINT, "intent", "local", ADDR],
-        0,
-    );
+    let default = rust(home.path())
+        .args(["--endpoint", ENDPOINT, "intent", "local", ADDR])
+        .output()
+        .unwrap();
+    assert!(default.status.success());
+    assert!(default.stderr.is_empty());
+    assert_eq!(default.stdout, output.stdout);
 }
 
 #[test]
