@@ -118,7 +118,11 @@ npx skills add SaiDotFun/open-sai --skill sai   # without the CLI installed
 
 `sai skill install` requires `--force` to replace a symlink or a modified
 copy of the skill. When replacing a symlink, it leaves the target intact.
-`sai skill source` prints the packaged path and source commit.
+`sai skill source --json` includes GitHub links to the folder and each
+packaged page at the synced commit and at `main`. Use
+`sai skill show --page cli --ref main` to read the latest CLI page or
+`sai skill install --ref REF` to install from a branch, tag, or commit.
+Omit `--ref` to use the packaged copy offline.
 
 To work from a checkout, run `uv sync`, then `uv run sai --help`.
 
