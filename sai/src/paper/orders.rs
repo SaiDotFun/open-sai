@@ -88,7 +88,7 @@ pub(crate) fn orders(ctx: &PaperCtx, args: OrdersArgs) -> Result<Value, SaiError
         }
         orders.extend(statuses.into_values().map(|(order, status, reason)| {
             let mark = (status == "resting")
-                .then(|| snapshot.get_order(&order).map(|mark| mark.price))
+                .then(|| snapshot.get_order(order).map(|mark| mark.price))
                 .flatten();
             let mut row = entry_order(order, mark);
             row["status"] = json!(status);
