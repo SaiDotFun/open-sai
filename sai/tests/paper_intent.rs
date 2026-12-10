@@ -97,6 +97,7 @@ fn local_status_and_wait_read_the_same_paper_fill() {
                 EventKind::OrderNotFilled {
                     order_id: "slippage".into(),
                     reason: NonFillReason::Slippage,
+                    block: Some(51882972),
                 },
             ),
             write(Origin::Cli, order("resting")),

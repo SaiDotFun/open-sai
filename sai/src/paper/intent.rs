@@ -290,6 +290,8 @@ impl Record<'_> {
         let event = self.terminal?;
         match &event.kind {
             EventKind::OrderFilled { block, .. } => Some(*block),
+            EventKind::OrderNotFilled { block, .. } => *block,
+            EventKind::TpslChanged { armed_block, .. } => Some(*armed_block),
             EventKind::PositionClosed(close) | EventKind::PositionPartiallyClosed(close) => {
                 Some(close.block)
             }
@@ -320,6 +322,7 @@ impl Record<'_> {
         match self.terminal.map(|event| &event.kind) {
             Some(EventKind::OrderNotFilled { reason, .. }) => Some(match reason {
                 NonFillReason::Slippage => "slippage",
+                NonFillReason::InvalidTpSl => "invalid_tp_sl",
                 NonFillReason::Expired => "expired",
                 NonFillReason::Liquidated => "liquidated",
                 NonFillReason::Cancelled => "cancelled",
@@ -372,7 +375,7 @@ impl Record<'_> {
                 let EventKind::OrderPlaced(order) = &self.event.kind else {
                     unreachable!()
                 };
-                let size = order.collateral_usd * order.leverage;
+                let size = (order.collateral_usd - fee_usd) * order.leverage;
                 fill = fill_json(*price, size, Some(order.collateral_usd));
                 fees = json!({"opening": fee_usd.to_string(), "closing": null, "borrowing": null});
             }

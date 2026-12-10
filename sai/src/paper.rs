@@ -182,8 +182,12 @@ impl PaperCommand {
             Self::Compare(args) => (report::compare(ctx, args), pretty),
             Self::Export(args) => (report::export(ctx, args), pretty),
             Self::Verify(args) => (report::verify(ctx, args), pretty),
-            Self::Engine(args) => return engine::dispatch_engine(ctx, args, json),
-            Self::Tape(args) => return engine::dispatch_tape(ctx, args, json),
+            Self::Engine(args) => {
+                return engine::dispatch_engine(ctx, args, json).map(|()| ExitCode::Ok);
+            }
+            Self::Tape(args) => {
+                return engine::dispatch_tape(ctx, args, json).map(|()| ExitCode::Ok);
+            }
             Self::Watch(args) => (watch::run(ctx, args), pretty),
             Self::Replay(args) => (replay::run(ctx, args), pretty),
             Self::View(args) => (view::run(ctx, args), pretty),

@@ -7,12 +7,13 @@ use sai_core::{
     log::EventContext,
     paper::{
         engine,
-        events::{self, Close, CloseType, Event, EventKind, MutationIntent, Order},
+        events::{self, CloseType, Event, EventKind, MutationIntent, Order},
         journal::update,
         rules::{self, RuleParams},
         state::{PaperBook, Position, Run, fold},
     },
-    trade::{self, OpenTrade},
+    storage::Storage,
+    trade::{self, OpenTrade, Trading},
     wait,
 };
 use serde_json::{Map, Value, json};
@@ -149,8 +150,20 @@ pub(crate) struct MarginArgs {
 
 pub(crate) fn run(ctx: &PaperCtx, args: TradeCommand) -> Result<Value, SaiError> {
     let run_id = ctx.run_id.as_deref().ok_or_else(no_run)?;
+    let lcd_endpoint = match &args {
+        TradeCommand::Margin(args) => args.lcd_endpoint.clone(),
+        TradeCommand::PartialClose(args) => args.lcd_endpoint.clone(),
+        _ => None,
+    };
     let (action, market, options) = prepare(ctx, args)?;
-    let snapshot = snapshot(ctx, &market)?;
+    let needs_params = !matches!(
+        action,
+        Action::Change {
+            change: Change::Cancel | Change::Tpsl { .. },
+            ..
+        }
+    );
+    let (mut snapshot, params) = snapshot(ctx, &market, needs_params, lcd_endpoint.as_deref())?;
     let intent_key = Uuid::new_v4().simple().to_string();
     let wait = options.wait;
     update(&ctx.paths, |events| {
@@ -164,11 +177,18 @@ pub(crate) fn run(ctx: &PaperCtx, args: TradeCommand) -> Result<Value, SaiError>
                     order.reference_price = snapshot.price;
                     order.placed_block = snapshot.block;
                     order.reason = options.reason;
-                    validate_open(&book, run, &order, &snapshot)?;
+                    validate_open(run, &order, &snapshot, required_params(params.as_ref())?)?;
                     (EventKind::OrderPlaced(order), None)
                 }
                 Action::Change { id, change } => {
-                    let kind = change.apply(&book, run, &id, &snapshot)?;
+                    if matches!(change, Change::Tpsl { .. })
+                        && let Some((price, block)) = super::run::latest_market_mark(ctx, &market)?
+                        && block > snapshot.block
+                    {
+                        snapshot.price = price;
+                        snapshot.block = block;
+                    }
+                    let kind = change.apply(run, &id, &snapshot, params.as_ref())?;
                     let mutation = MutationIntent {
                         intent_key: intent_key.clone(),
                         reference_price: snapshot.price,
@@ -393,10 +413,10 @@ impl Change {
 
     fn apply(
         self,
-        book: &PaperBook,
         run: &Run,
         id: &str,
         snapshot: &Snapshot,
+        params: Option<&RuleParams>,
     ) -> Result<EventKind, SaiError> {
         let mut order = self.order(run, id)?.clone();
         order.reference_price = snapshot.price;
@@ -407,26 +427,24 @@ impl Change {
                 order_id: position_id,
             },
             Self::Close(fraction) => {
-                let position = position(run, id)?;
-                let collateral_usd = order.collateral_usd * fraction;
-                let net_collateral = (order.collateral_usd - position.open_fee_usd) * fraction;
-                let size = net_collateral * order.leverage;
-                let direction = match order.side {
-                    events::Side::Long => 1.0,
-                    events::Side::Short => -1.0,
-                };
-                let fee_usd = size * snapshot.close_fee;
-                let pnl_usd = ((snapshot.price / position.entry_price - 1.0) * size * direction)
-                    .max(fee_usd - net_collateral);
-                let close = Close {
-                    position_id,
+                let mut position = position(run, id)?.clone();
+                position.order.collateral_usd *= fraction;
+                position.open_fee_usd *= fraction;
+                let write = engine::PriceWrite {
+                    market: snapshot.market.clone(),
                     price: snapshot.price,
                     block: snapshot.block,
-                    close_type: CloseType::User,
-                    collateral_usd,
-                    pnl_usd,
-                    fee_usd,
+                    ts: snapshot.ts.clone(),
                 };
+                let close = rules::close_position(
+                    &position,
+                    &write,
+                    CloseType::User,
+                    required_params(params)?,
+                )
+                .ok_or_else(|| {
+                    invalid("Cannot settle the paper close with the current market parameters")
+                })?;
                 if fraction == 1.0 {
                     EventKind::PositionClosed(close)
                 } else {
@@ -434,23 +452,35 @@ impl Change {
                 }
             }
             Self::Tpsl { tp, sl } => {
+                let position = position(run, id)?;
+                let changed_price = |patch: &PricePatch| match patch {
+                    PricePatch::Set(price) => Some(*price),
+                    _ => None,
+                };
+                rules::validate_tpsl(
+                    order.side,
+                    snapshot.price,
+                    changed_price(&tp),
+                    changed_price(&sl),
+                )?;
                 order.tp = tp.apply(order.tp);
                 order.sl = sl.apply(order.sl);
                 EventKind::TpslChanged {
                     position_id,
                     tp: order.tp,
                     sl: order.sl,
-                    armed_block: snapshot.block,
+                    armed_block: snapshot
+                        .block
+                        .max(position.armed_block)
+                        .max(position.opened_block),
                 }
             }
             Self::Leverage(leverage) => {
-                snapshot.check_leverage(leverage)?;
+                check_leverage(leverage, required_params(params)?)?;
                 let collateral_usd = position(run, id)?.collateral_at_leverage(leverage);
                 if collateral_usd - order.collateral_usd > run.available_usd() {
                     return Err(invalid("Insufficient available paper balance"));
                 }
-                order.collateral_usd = collateral_usd;
-                order.leverage = leverage;
                 EventKind::LeverageChanged {
                     position_id,
                     leverage,
@@ -476,27 +506,15 @@ impl Change {
                 if delta > run.available_usd() {
                     return Err(invalid("Insufficient available paper balance"));
                 }
-                order.leverage = position.leverage_at_collateral(collateral_usd);
-                order.collateral_usd = collateral_usd;
-                snapshot.check_leverage(order.leverage)?;
+                let leverage = position.leverage_at_collateral(collateral_usd);
+                check_leverage(leverage, required_params(params)?)?;
                 EventKind::MarginChanged {
                     position_id,
                     collateral_usd,
-                    leverage: Some(order.leverage),
+                    leverage: Some(leverage),
                 }
             }
         };
-        // Opening-order constraints can change while an existing order or position
-        // is held. They must not prevent cancelling or reducing that exposure.
-        let validation = rules::validate_order(book, &order, &params(run));
-        if !matches!(
-            event,
-            EventKind::OrderCancelled { .. }
-                | EventKind::PositionClosed(_)
-                | EventKind::PositionPartiallyClosed(_)
-        ) {
-            validation?;
-        }
         Ok(event)
     }
 }
@@ -525,66 +543,71 @@ fn decimal(value: &str, field: &str) -> Result<f64, SaiError> {
     Ok(trade::positive_decimal(value, field)? as f64 / 1e18)
 }
 
-fn params(run: &Run) -> RuleParams {
-    RuleParams {
-        relay_delay_blocks: run.relay_delay_blocks,
-    }
+fn required_params(params: Option<&RuleParams>) -> Result<&RuleParams, SaiError> {
+    params.ok_or_else(SaiError::internal)
 }
 
 fn validate_open(
-    book: &PaperBook,
     run: &Run,
     order: &Order,
     snapshot: &Snapshot,
+    params: &RuleParams,
 ) -> Result<(), SaiError> {
     if !snapshot.is_open {
         return Err(invalid("Paper market is closed"));
     }
-    snapshot.check_leverage(order.leverage)?;
     let size = order.collateral_usd * order.leverage;
     if size < snapshot.min_size {
         return Err(invalid("Position size is below the market minimum"));
     }
-    if order.collateral_usd + size * snapshot.open_fee > run.available_usd() {
-        return Err(invalid("Insufficient available paper balance"));
-    }
-    rules::validate_order(book, order, &params(run))
+    rules::validate_order(run, order, params)
 }
 
 struct Snapshot {
+    market_id: u64,
     market: String,
     price: f64,
     block: u64,
+    ts: String,
     is_open: bool,
-    min_leverage: f64,
-    max_leverage: f64,
     min_size: f64,
-    open_fee: f64,
-    close_fee: f64,
 }
 
-impl Snapshot {
-    fn check_leverage(&self, leverage: f64) -> Result<(), SaiError> {
-        if !(self.min_leverage..=self.max_leverage).contains(&leverage) {
-            return Err(invalid("Leverage is outside the market limits"));
-        }
-        Ok(())
+fn check_leverage(leverage: f64, params: &RuleParams) -> Result<(), SaiError> {
+    if !(params.min_leverage..=params.max_leverage).contains(&leverage) {
+        return Err(invalid("Leverage is outside the market limits"));
     }
+    Ok(())
 }
 
-fn snapshot(ctx: &PaperCtx, market: &str) -> Result<Snapshot, SaiError> {
+fn snapshot(
+    ctx: &PaperCtx,
+    market: &str,
+    needs_params: bool,
+    lcd_endpoint: Option<&str>,
+) -> Result<(Snapshot, Option<RuleParams>), SaiError> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|_| SaiError::internal())?;
     let keeper = Keeper::new(ctx.settings.endpoint(), EventContext::quiet());
-    let (markets, prices) = runtime.block_on(crate::repl::interruptible(async {
-        tokio::try_join!(
+    runtime.block_on(crate::repl::interruptible(async {
+        let (markets, prices) = tokio::try_join!(
             keeper.request(keeper::MARKETS, Map::new(), None, keeper::TIMEOUT),
             keeper.request(keeper::PRICES, Map::new(), None, keeper::TIMEOUT),
-        )
-    }))?;
-    parse_snapshot(&markets, &prices, market)
+        )?;
+        let snapshot = parse_snapshot(&markets, &prices, market)?;
+        let params = if needs_params {
+            let home = ctx.paths.root.parent().ok_or_else(SaiError::internal)?;
+            let storage = Storage::new(home);
+            let trading = Trading::new(ctx.settings.endpoint(), &storage, EventContext::quiet())
+                .with_lcd_endpoint(lcd_endpoint.unwrap_or_else(|| ctx.settings.lcd_endpoint()));
+            Some(trading.load_paper_market_params(snapshot.market_id).await?)
+        } else {
+            None
+        };
+        Ok((snapshot, params))
+    }))
 }
 
 fn parse_snapshot(
@@ -634,18 +657,19 @@ fn parse_snapshot(
         return Err(incomplete());
     }
     Ok(Snapshot {
+        market_id: id,
         market: market["baseToken"]["symbol"]
             .as_str()
             .ok_or_else(incomplete)?
             .to_owned(),
         price,
         block,
+        ts: row["lastUpdatedBlock"]["block_ts"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
         is_open: market["isOpen"].as_bool().ok_or_else(incomplete)?,
-        min_leverage: number(&market["minLeverage"])?,
-        max_leverage: number(&market["maxLeverage"])?,
         min_size: number(&market["minPositionSizeUSD"])?,
-        open_fee: number(&market["openFeePct"])?,
-        close_fee: number(&market["closeFeePct"])?,
     })
 }
 

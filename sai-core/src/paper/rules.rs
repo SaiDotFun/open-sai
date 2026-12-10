@@ -193,6 +193,7 @@ pub fn on_price(
             account: account.clone(),
             run_id: run.id.clone(),
             origin: Origin::Engine,
+            intent: None,
             kind,
         };
         for position in run.positions.values().filter(|position| {
@@ -270,6 +271,7 @@ pub fn on_price(
                         markets.push(event(EventKind::OrderNotFilled {
                             order_id: order.order_id.clone(),
                             reason,
+                            block: Some(write.block),
                         }));
                     } else if let Some(fill) =
                         fill(order, write.price, write.block, params)

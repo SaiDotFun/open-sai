@@ -26,12 +26,14 @@ use crate::{
     },
     log::EventContext,
     settings::Settings,
+    storage::Storage,
+    trade::Trading,
 };
 
 use super::{
     events::{Event, EventKind, Origin},
     journal::{self, PaperPaths},
-    rules::{self, RuleParams},
+    rules::{self, RuleParams, TriggerState},
     state::{PaperBook, fold},
 };
 use prices::PriceStore;
@@ -87,9 +89,8 @@ pub async fn run(
         book: PaperBook::default(),
         journal_len: None,
         prices: PriceStore::default(),
-        params: RuleParams {
-            relay_delay_blocks: paper.relay_delay_blocks,
-        },
+        params: BTreeMap::new(),
+        triggers: TriggerState::default(),
         idle_since: Instant::now(),
         idle_timeout: Duration::from_secs(paper.engine_idle_minutes.saturating_mul(60)),
         recording,
@@ -120,7 +121,8 @@ struct Engine<'a> {
     book: PaperBook,
     journal_len: Option<u64>,
     prices: PriceStore,
-    params: RuleParams,
+    params: BTreeMap<u64, RuleParams>,
+    triggers: TriggerState,
     idle_since: Instant,
     idle_timeout: Duration,
     recording: Option<&'a [String]>,
@@ -156,6 +158,10 @@ impl Engine<'_> {
         interrupt: impl Future<Output = ()>,
     ) -> Result<(), SaiError> {
         let (send, mut updates) = mpsc::channel(1);
+        let home = self.paths.root.parent().ok_or_else(SaiError::internal)?;
+        let storage = Storage::new(home);
+        let trading = Trading::new(settings.endpoint(), &storage, EventContext::quiet())
+            .with_lcd_endpoint(settings.lcd_endpoint());
         let stream = oracle_stream(settings.endpoint(), settings.ws_endpoint(), send);
         tokio::pin!(stream, interrupt);
         let mut tick = time::interval(TICK);
@@ -186,12 +192,21 @@ impl Engine<'_> {
                         self.update_markets();
                         self.heartbeat().map_err(engine_error)?;
                     }
-                    Update::Prices(payload) => self.record(&payload).map_err(engine_error)?,
+                    Update::Prices(payload) => {
+                        loop {
+                            let missing = self.record(&payload, true).map_err(engine_error)?;
+                            if missing.is_empty() {
+                                break;
+                            }
+                            if !self.load_params(&trading, missing).await {
+                                self.note_gap();
+                                self.record(&payload, false).map_err(engine_error)?;
+                                break;
+                            }
+                        }
+                    }
                     Update::Disconnected => {
-                        self.gap.get_or_insert_with(|| Gap {
-                            block: self.status.last_write_block.unwrap_or_default(),
-                            at: timestamp(Utc::now()),
-                        });
+                        self.note_gap();
                     }
                 },
                 () = &mut stream => return Err(SaiError::internal()),
@@ -271,18 +286,38 @@ impl Engine<'_> {
         self.recording.is_none_or(|names| {
             names.is_empty()
                 || names.iter().any(|name| market.matches(name))
-                || self.book.accounts.keys().any(|account| {
-                    self.book.current_run(account).is_some_and(|run| {
-                        run.orders
-                            .values()
-                            .any(|order| market.matches(&order.market))
-                            || run
-                                .positions
-                                .values()
-                                .any(|pos| market.matches(&pos.order.market))
-                    })
-                })
+                || self.has_exposure(market)
         })
+    }
+
+    fn has_exposure(&self, market: &Market) -> bool {
+        self.book.accounts.keys().any(|account| {
+            self.book.current_run(account).is_some_and(|run| {
+                run.orders
+                    .values()
+                    .any(|order| market.matches(&order.market))
+                    || run
+                        .positions
+                        .values()
+                        .any(|position| market.matches(&position.order.market))
+            })
+        })
+    }
+
+    async fn load_params(&mut self, trading: &Trading<'_>, missing: Vec<u64>) -> bool {
+        let mut loaded = true;
+        for id in missing {
+            match trading.load_paper_market_params(id).await {
+                Ok(params) => {
+                    self.params.insert(id, params);
+                }
+                Err(error) => {
+                    loaded = false;
+                    eprintln!("Paper engine could not load fee rules for market {id}: {error}");
+                }
+            }
+        }
+        loaded
     }
 
     fn update_markets(&mut self) {
@@ -296,20 +331,40 @@ impl Engine<'_> {
         self.status.markets_watched.dedup();
     }
 
-    fn record(&mut self, payload: &Value) -> io::Result<()> {
-        self.refresh()?;
+    fn record(&mut self, payload: &Value, require_params: bool) -> io::Result<Vec<u64>> {
         let now = Utc::now();
-        if !self.active() && self.gap.is_none() {
-            self.store(payload, now)?;
-            return Ok(());
-        }
         journal::update(self.paths, |existing| {
             self.project(existing);
-            let writes = self.store(payload, now)?;
+            let writes = self.snapshot_writes(payload, now);
+            let missing: Vec<_> = writes
+                .iter()
+                .filter(|write| self.prices.is_new(write))
+                .filter_map(|write| self.markets.get(&write.token))
+                .filter(|market| self.has_exposure(market) && !self.params.contains_key(&market.id))
+                .map(|market| market.id)
+                .collect();
+            // Load fee rules outside the journal lock, then retry this same snapshot.
+            if require_params && !missing.is_empty() {
+                return Ok((Vec::new(), missing));
+            }
+            let writes = self.prices.record(self.paths, now.date_naive(), writes)?;
+            if let Some(block) = writes.iter().map(|write| write.block).max() {
+                self.status.last_write_block =
+                    Some(self.status.last_write_block.unwrap_or_default().max(block));
+                self.status.last_write_at = Some(timestamp(now));
+            }
             let mut events: Vec<_> = self.take_gap(&timestamp(now)).into_iter().collect();
             let mut projected = Vec::new();
             for write in writes {
-                let settled = rules::on_price(&self.book, &write.into(), &self.params);
+                let Some(params) = self
+                    .markets
+                    .get(&write.token)
+                    .and_then(|market| self.params.get(&market.id))
+                else {
+                    continue;
+                };
+                let settled =
+                    rules::on_price(&self.book, &write.into(), params, &mut self.triggers);
                 if !settled.is_empty() {
                     if projected.is_empty() {
                         projected.extend_from_slice(existing);
@@ -319,13 +374,20 @@ impl Engine<'_> {
                     self.project(&projected);
                 }
             }
-            Ok((events, ()))
+            Ok((events, Vec::new()))
         })
     }
 
-    fn store(&mut self, payload: &Value, now: DateTime<Utc>) -> io::Result<Vec<TapeWrite>> {
+    fn note_gap(&mut self) {
+        self.gap.get_or_insert_with(|| Gap {
+            block: self.status.last_write_block.unwrap_or_default(),
+            at: timestamp(Utc::now()),
+        });
+    }
+
+    fn snapshot_writes(&self, payload: &Value, now: DateTime<Utc>) -> Vec<TapeWrite> {
         let seen_at = timestamp(now);
-        let writes = payload["data"]["tokenPricesUsd"]
+        payload["data"]["tokenPricesUsd"]
             .as_array()
             .into_iter()
             .flatten()
@@ -353,14 +415,7 @@ impl Engine<'_> {
                     seen_at: seen_at.clone(),
                 })
             })
-            .collect();
-        let writes = self.prices.record(self.paths, now.date_naive(), writes)?;
-        if let Some(block) = writes.iter().map(|write| write.block).max() {
-            self.status.last_write_block =
-                Some(self.status.last_write_block.unwrap_or_default().max(block));
-            self.status.last_write_at = Some(seen_at);
-        }
-        Ok(writes)
+            .collect()
     }
 
     fn take_gap(&mut self, to_ts: &str) -> Option<Event> {

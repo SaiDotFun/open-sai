@@ -149,11 +149,17 @@ impl PriceStore {
         Ok(writes)
     }
 
+    pub fn is_new(&self, write: &TapeWrite) -> bool {
+        self.latest.get(&write.token).is_none_or(|(block, prices)| {
+            write.block > *block || (write.block == *block && !prices.contains(&write.price))
+        })
+    }
+
     fn remember(&mut self, write: &TapeWrite) -> bool {
-        let (block, prices) = self.latest.entry(write.token).or_default();
-        if write.block < *block || (write.block == *block && prices.contains(&write.price)) {
+        if !self.is_new(write) {
             return false;
         }
+        let (block, prices) = self.latest.entry(write.token).or_default();
         if write.block > *block {
             *block = write.block;
             prices.clear();

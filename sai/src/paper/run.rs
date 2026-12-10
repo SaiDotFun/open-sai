@@ -171,6 +171,15 @@ impl TapeWrite {
     }
 }
 
+pub(super) fn latest_market_mark(
+    ctx: &PaperCtx,
+    market: &str,
+) -> Result<Option<(f64, u64)>, SaiError> {
+    let marks =
+        latest_writes(&ctx.paths.prices, &BTreeSet::from([market])).map_err(journal_error)?;
+    Ok(marks.get(market).map(|write| (write.price, write.block)))
+}
+
 fn latest_writes<'a>(
     prices: &Path,
     markets: &BTreeSet<&'a str>,

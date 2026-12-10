@@ -14,6 +14,6 @@ fn paper_snapshot_resolves_btc_by_symbol_and_usdc_market_id() {
         assert_eq!(snapshot.market, "BTC");
         assert_eq!(snapshot.price, 47959.3);
         assert_eq!(snapshot.block, 51882248);
-        assert_eq!(snapshot.close_fee, 0.0005);
+        assert_eq!(snapshot.market_id, 0);
     }
 }
