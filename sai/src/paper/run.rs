@@ -196,8 +196,7 @@ pub(super) fn latest_market_mark(
     market: &str,
     token: u64,
 ) -> Result<Option<(f64, u64)>, SaiError> {
-    let marks = scan_latest(&ctx.paths.prices, &[(market, Some(token))])
-        .map_err(journal_error)?;
+    let marks = scan_latest(&ctx.paths.prices, &[(market, Some(token))]).map_err(journal_error)?;
     Ok(marks.get(market).map(|write| (write.price, write.block)))
 }
 

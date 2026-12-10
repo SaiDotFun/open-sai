@@ -26,10 +26,13 @@ pub struct TapeWrite {
 
 impl TapeWrite {
     pub fn at_least_as_recent_as(&self, last: &Self) -> bool {
-        self.block.cmp(&last.block).then_with(|| match (self.block_ts, last.block_ts) {
-            (Some(current), Some(previous)) => current.cmp(&previous),
-            _ => self.seen_at.cmp(&last.seen_at),
-        }).is_ge()
+        self.block
+            .cmp(&last.block)
+            .then_with(|| match (self.block_ts, last.block_ts) {
+                (Some(current), Some(previous)) => current.cmp(&previous),
+                _ => self.seen_at.cmp(&last.seen_at),
+            })
+            .is_ge()
     }
 }
 

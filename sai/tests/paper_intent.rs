@@ -492,7 +492,9 @@ fn review_round_2_cannot_cancel_a_market_open_queued_for_100_blocks() {
     let event = |kind| Event::new("local", "test-run", Origin::Cli, kind);
     let journal = [
         event(EventKind::RunStarted {
-            capital_usd: 1000.0, relay_delay_blocks: 100, source: RunSource::Init,
+            capital_usd: 1000.0,
+            relay_delay_blocks: 100,
+            source: RunSource::Init,
         }),
         event(order("queued-btc")),
     ];
@@ -506,10 +508,14 @@ fn review_round_2_cannot_cancel_a_market_open_queued_for_100_blocks() {
             .env("SAI_UPDATE_AUTO", "false")
             .args(["paper", "--json", "trade"])
             .args(args)
-            .output().unwrap();
+            .output()
+            .unwrap();
         assert_eq!(output.status.code(), Some(1));
         let body: Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(body["error"]["message"], "Only resting paper limit and stop orders can be cancelled");
+        assert_eq!(
+            body["error"]["message"],
+            "Only resting paper limit and stop orders can be cancelled"
+        );
         assert_eq!(read(&paths).unwrap(), journal);
     }
 }

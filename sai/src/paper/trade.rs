@@ -163,17 +163,24 @@ pub(crate) fn run(ctx: &PaperCtx, args: TradeCommand) -> Result<Value, SaiError>
             ..
         }
     ) || lcd_endpoint.is_some();
-    let lcd_endpoint = lcd_endpoint.as_deref().unwrap_or_else(|| ctx.settings.lcd_endpoint());
+    let lcd_endpoint = lcd_endpoint
+        .as_deref()
+        .unwrap_or_else(|| ctx.settings.lcd_endpoint());
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|_| SaiError::internal())?;
-    let (mut snapshot, params) = runtime.block_on(crate::repl::interruptible(
-        snapshot(ctx, &market, needs_params, lcd_endpoint),
-    ))?;
-    let chain_height = || runtime.block_on(crate::repl::interruptible(
-        engine::admission_height(lcd_endpoint),
-    ));
+    let (mut snapshot, params) = runtime.block_on(crate::repl::interruptible(snapshot(
+        ctx,
+        &market,
+        needs_params,
+        lcd_endpoint,
+    )))?;
+    let chain_height = || {
+        runtime.block_on(crate::repl::interruptible(engine::admission_height(
+            lcd_endpoint,
+        )))
+    };
     let intent_key = Uuid::new_v4().simple().to_string();
     let wait = options.wait;
     update(&ctx.paths, |events| {
@@ -189,7 +196,8 @@ pub(crate) fn run(ctx: &PaperCtx, args: TradeCommand) -> Result<Value, SaiError>
                     order.reason = options.reason;
                     validate_open(run, &order, &snapshot, required_params(params.as_ref())?)?;
                     // Sample the chain after acquiring the journal lock and validating.
-                    order.placed_block = placement_block(&ctx.paths, snapshot.block, Some(chain_height()?))?;
+                    order.placed_block =
+                        placement_block(&ctx.paths, snapshot.block, Some(chain_height()?))?;
                     (EventKind::OrderPlaced(order), None)
                 }
                 Action::Change { id, change } => {
@@ -426,10 +434,14 @@ impl Change {
     fn order<'a>(&self, run: &'a Run, id: &str) -> Result<&'a Order, SaiError> {
         match self {
             Self::Cancel => {
-                let order = run.orders.get(id)
+                let order = run
+                    .orders
+                    .get(id)
                     .ok_or_else(|| invalid("No resting paper order with that ID"))?;
                 if order.order_type == events::OrderType::Market {
-                    return Err(invalid("Only resting paper limit and stop orders can be cancelled"));
+                    return Err(invalid(
+                        "Only resting paper limit and stop orders can be cancelled",
+                    ));
                 }
                 Ok(order)
             }
@@ -589,7 +601,9 @@ fn placement_block(
     let seen = engine::read_status(paths)
         .map_err(engine::engine_error)?
         .and_then(|status| status.last_write_block);
-    Ok(quote_block.max(seen.unwrap_or_default()).max(chain_height.unwrap_or_default()))
+    Ok(quote_block
+        .max(seen.unwrap_or_default())
+        .max(chain_height.unwrap_or_default()))
 }
 
 fn validate_open(
@@ -642,21 +656,21 @@ async fn snapshot(
     lcd_endpoint: &str,
 ) -> Result<(Snapshot, Option<RuleParams>), SaiError> {
     let keeper = Keeper::new(ctx.settings.endpoint(), EventContext::quiet());
-        let (markets, prices) = tokio::try_join!(
-            keeper.request(keeper::MARKETS, Map::new(), None, keeper::TIMEOUT),
-            keeper.request(keeper::PRICES, Map::new(), None, keeper::TIMEOUT),
-        )?;
-        let snapshot = parse_snapshot(&markets, &prices, market)?;
-        let params = if needs_params {
-            let home = ctx.paths.root.parent().ok_or_else(SaiError::internal)?;
-            let storage = Storage::new(home);
-            let trading = Trading::new(ctx.settings.endpoint(), &storage, EventContext::quiet())
-                .with_lcd_endpoint(lcd_endpoint);
-            Some(trading.load_paper_market_params(snapshot.market_id).await?)
-        } else {
-            None
-        };
-        Ok((snapshot, params))
+    let (markets, prices) = tokio::try_join!(
+        keeper.request(keeper::MARKETS, Map::new(), None, keeper::TIMEOUT),
+        keeper.request(keeper::PRICES, Map::new(), None, keeper::TIMEOUT),
+    )?;
+    let snapshot = parse_snapshot(&markets, &prices, market)?;
+    let params = if needs_params {
+        let home = ctx.paths.root.parent().ok_or_else(SaiError::internal)?;
+        let storage = Storage::new(home);
+        let trading = Trading::new(ctx.settings.endpoint(), &storage, EventContext::quiet())
+            .with_lcd_endpoint(lcd_endpoint);
+        Some(trading.load_paper_market_params(snapshot.market_id).await?)
+    } else {
+        None
+    };
+    Ok((snapshot, params))
 }
 
 fn parse_snapshot(

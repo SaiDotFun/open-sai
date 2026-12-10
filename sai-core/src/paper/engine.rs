@@ -58,13 +58,17 @@ pub struct PriceWrite {
 
 /// Fetch the newest committed chain height for a queued market action.
 pub async fn admission_height(endpoint: &str) -> Result<u64, SaiError> {
-    let unavailable = || SaiError::new(
-        Code::IncompleteData, "Could not read the latest chain height for paper placement",
-    );
+    let unavailable = || {
+        SaiError::new(
+            Code::IncompleteData,
+            "Could not read the latest chain height for paper placement",
+        )
+    };
     let header = lcd::block(endpoint, "latest", Instant::now() + TIMEOUT)
         .await
         .map_err(|_| unavailable())?;
-    header["height"].as_u64()
+    header["height"]
+        .as_u64()
         .or_else(|| header["height"].as_str()?.parse().ok())
         .filter(|height| *height > 0)
         .ok_or_else(unavailable)
@@ -488,7 +492,9 @@ impl From<TapeWrite> for PriceWrite {
             market: write.symbol,
             price: write.price,
             block: write.block,
-            ts: oracle_time.unwrap_or(write.seen_at).to_rfc3339_opts(SecondsFormat::AutoSi, true),
+            ts: oracle_time
+                .unwrap_or(write.seen_at)
+                .to_rfc3339_opts(SecondsFormat::AutoSi, true),
             oracle_time_unknown: oracle_time.is_none(),
         }
     }

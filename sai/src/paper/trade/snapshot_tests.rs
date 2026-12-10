@@ -77,7 +77,10 @@ fn review_2_placement_uses_51885754_when_the_quote_is_at_51885748() {
     .unwrap();
     assert_eq!(placement_block(&paths, 51885748, None).unwrap(), 51885754);
     assert_eq!(placement_block(&paths, 51885755, None).unwrap(), 51885755);
-    assert_eq!(placement_block(&paths, 51887549, Some(51887555)).unwrap(), 51887555);
+    assert_eq!(
+        placement_block(&paths, 51887549, Some(51887555)).unwrap(),
+        51887555
+    );
 }
 
 fn position_book() -> PaperBook {
@@ -156,11 +159,18 @@ fn review_round_2_20x_to_50x_caps_btc_tp_at_56452_557_and_keeps_sl_armed() {
                 tp_update,
             }
         } else {
-            EventKind::LeverageChanged { position_id: "position".into(), leverage: 50.0, tp_update }
+            EventKind::LeverageChanged {
+                position_id: "position".into(),
+                leverage: 50.0,
+                tp_update,
+            }
         };
         let mut change = Event::new("local", "run", events::Origin::Cli, kind);
         change.intent = Some(MutationIntent {
-            intent_key: "edit".into(), reference_price: 47_841.15, placed_block: 16, reason: None,
+            intent_key: "edit".into(),
+            reference_price: 47_841.15,
+            placed_block: 16,
+            reason: None,
         });
         append(&paths, &[change]).unwrap();
         let book = fold(&read(&paths).unwrap());

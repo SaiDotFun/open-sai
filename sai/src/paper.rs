@@ -96,8 +96,13 @@ impl PaperCtx {
         settings.validate_paper()?;
         let paths = PaperPaths::new(&env.home);
         let account = match requested {
-            Some(addr) if matches!(command, PaperCommand::Intent(_)) => intent::journal_address(addr)?,
-            _ => resolve(&env.home, requested.or(command.key_only_intent().then_some("local")))?,
+            Some(addr) if matches!(command, PaperCommand::Intent(_)) => {
+                intent::journal_address(addr)?
+            }
+            _ => resolve(
+                &env.home,
+                requested.or(command.key_only_intent().then_some("local")),
+            )?,
         };
         let events = read(&paths).map_err(journal_error)?;
         let run_id = fold(&events)
