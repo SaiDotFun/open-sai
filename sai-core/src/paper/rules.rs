@@ -240,6 +240,7 @@ pub fn on_price(
                         markets.push(event(EventKind::OrderNotFilled {
                             order_id: order.order_id.clone(),
                             reason,
+                            block: Some(write.block),
                         }));
                     } else if let Some(fill) = fill(order, write.price, write.block, params) {
                         markets.push(event(fill));

@@ -101,6 +101,7 @@ fn lifecycle() -> Vec<Event> {
             EventKind::OrderNotFilled {
                 order_id: "cancel".into(),
                 reason: NonFillReason::Cancelled,
+                block: None,
             },
         ),
         event(
@@ -409,6 +410,7 @@ fn verification_flags_zero_cash_fills_and_closes_after_terminal_orders() {
         EventKind::OrderNotFilled {
             order_id: "order,1".into(),
             reason: NonFillReason::Slippage,
+            block: None,
         },
     ] {
         let mut invalid_fill = fill(100.0);

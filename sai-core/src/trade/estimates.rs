@@ -407,6 +407,31 @@ fn open_liquidation(
     })
 }
 
+/// Apply the live liquidation estimate to a paper position's USD values.
+pub fn paper_liquidation_mark(
+    entry: f64,
+    long: bool,
+    collateral_usd: f64,
+    open_fee_usd: f64,
+    leverage: f64,
+) -> Option<f64> {
+    let collateral_units = |usd: f64| {
+        if usd == 0.0 {
+            return Some(BigUint::ZERO);
+        }
+        let units = positive_decimal(&format!("{usd:.6}"), "Collateral").ok()?;
+        Some(BigUint::from(units / 10u128.pow(18 - USDC_PLACES)))
+    };
+    let entry = Price::new(&entry.to_string(), "Paper fill", None)?;
+    let collateral = collateral_units(collateral_usd)?;
+    let fee = collateral_units(open_fee_usd)?;
+    let leverage = positive_decimal(&leverage.to_string(), "Leverage").ok()?;
+    open_liquidation(&entry, long, &collateral, &fee, leverage)["price"]
+        .as_str()?
+        .parse()
+        .ok()
+}
+
 fn minimum_fee_usd(row: &Value) -> Option<BigUint> {
     let size = integer(row.get("min_position_size_usd")?)?;
     let opening = decimal(&row["open_fee_p"])?;
