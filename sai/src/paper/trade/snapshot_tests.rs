@@ -86,7 +86,7 @@ fn review_2_placement_uses_51885754_when_the_quote_is_at_51885748() {
 fn position_book() -> PaperBook {
     let home = tempfile::tempdir().unwrap();
     let paths = sai_core::paper::journal::PaperPaths::new(home.path());
-    seed_position(&paths, 100.0, 50.0, None);
+    seed_position(&paths, 100.0, 50.0, None, Some(99.0));
     fold(&sai_core::paper::journal::read(&paths).unwrap())
 }
 
@@ -95,6 +95,7 @@ fn seed_position(
     entry_price: f64,
     leverage: f64,
     tp: Option<f64>,
+    sl: Option<f64>,
 ) {
     use sai_core::paper::events::RunSource;
 
@@ -119,7 +120,7 @@ fn seed_position(
                 slippage_pct: 1.0,
                 tp,
                 requested_tp: None,
-                sl: Some(entry_price * 0.9),
+                sl,
                 reference_price: entry_price,
                 placed_block: 10,
                 reason: None,
@@ -144,7 +145,7 @@ fn review_round_2_20x_to_50x_caps_btc_tp_at_56452_557_and_keeps_sl_armed() {
     for margin_remove in [false, true] {
         let home = tempfile::tempdir().unwrap();
         let paths = PaperPaths::new(home.path());
-        seed_position(&paths, 47_841.15, 20.0, Some(60_000.0));
+        seed_position(&paths, 47_841.15, 20.0, Some(60_000.0), Some(47_500.0));
         let book = fold(&read(&paths).unwrap());
         let previous = &book.current_run("local").unwrap().positions["position"];
         assert!(recapped_take_profit(previous, 16).is_none());
@@ -173,7 +174,9 @@ fn review_round_2_20x_to_50x_caps_btc_tp_at_56452_557_and_keeps_sl_armed() {
             placed_block: 16,
             reason: None,
         });
-        append(&paths, &[change]).unwrap();
+        let events = trade_events(book.current_run("local").unwrap(), change, 16).unwrap();
+        assert_eq!(events.len(), 1);
+        append(&paths, &events).unwrap();
         let book = fold(&read(&paths).unwrap());
         let position = &book.current_run("local").unwrap().positions["position"];
         assert_eq!(position.order.leverage, 50.0);
@@ -183,6 +186,96 @@ fn review_round_2_20x_to_50x_caps_btc_tp_at_56452_557_and_keeps_sl_armed() {
         assert_eq!(position.sl_armed_block, previous.sl_armed_block);
         assert_eq!(position.order.sl, previous.order.sl);
     }
+}
+
+#[test]
+fn review_round_3_resizes_clear_the_43084_stop_and_keep_it_cleared() {
+    use sai_core::paper::journal::{PaperPaths, read};
+
+    for by_margin in [false, true] {
+        let home = tempfile::tempdir().unwrap();
+        let paths = PaperPaths::new(home.path());
+        let entry = 47_871.25;
+        let tp = Some(50_000.0);
+        seed_position(&paths, entry, 5.0, tp, Some(43_084.0));
+
+        for (block, leverage, collateral) in [(16, 20.0, 25.0), (19, 5.0, 100.0)] {
+            update(&paths, |events| {
+                let book = fold(events);
+                let run = book.current_run("local").unwrap();
+                let kind = if by_margin {
+                    EventKind::MarginChanged {
+                        position_id: "position".into(),
+                        collateral_usd: collateral,
+                        leverage: Some(leverage),
+                        tp_update: None,
+                    }
+                } else {
+                    EventKind::LeverageChanged {
+                        position_id: "position".into(),
+                        leverage,
+                        tp_update: None,
+                    }
+                };
+                let mut resize = Event::new("local", "run", events::Origin::Cli, kind);
+                resize.intent = Some(MutationIntent {
+                    intent_key: block.to_string(),
+                    reference_price: entry,
+                    placed_block: block,
+                    reason: None,
+                });
+                let events = trade_events(run, resize.clone(), block).unwrap();
+                assert_eq!(events.last(), Some(&resize));
+                if block == 16 {
+                    assert_eq!(events.len(), 2);
+                    assert!(events[0].intent.is_none());
+                    assert!(matches!(
+                        events[0].kind,
+                        EventKind::TpslChanged {
+                            sl: None,
+                            sl_armed_block: Some(16),
+                            tp_armed_block: None,
+                            ..
+                        }
+                    ));
+                } else {
+                    assert_eq!(events.len(), 1);
+                }
+                Ok((events, ()))
+            })
+            .unwrap();
+
+            let book = fold(&read(&paths).unwrap());
+            let position = &book.current_run("local").unwrap().positions["position"];
+            assert_eq!(position.order.leverage, leverage);
+            assert_eq!(position.order.collateral_usd, collateral);
+            assert_eq!(position.order.sl, None);
+            assert_eq!(position.order.tp, tp);
+            assert_eq!(position.tp_armed_block, 13);
+        }
+    }
+}
+
+#[test]
+fn review_round_3_rejects_a_resize_with_a_profitable_stop() {
+    use sai_core::paper::journal::{PaperPaths, read};
+
+    let home = tempfile::tempdir().unwrap();
+    let paths = PaperPaths::new(home.path());
+    seed_position(&paths, 47_871.25, 5.0, None, Some(48_000.0));
+    let book = fold(&read(&paths).unwrap());
+    let resize = Event::new(
+        "local",
+        "run",
+        events::Origin::Cli,
+        EventKind::LeverageChanged {
+            position_id: "position".into(),
+            leverage: 10.0,
+            tp_update: None,
+        },
+    );
+    let error = trade_events(book.current_run("local").unwrap(), resize, 16).unwrap_err();
+    assert_eq!(error.code, Code::InvalidRequest);
 }
 
 fn synthetic_snapshot(is_open: bool) -> Snapshot {

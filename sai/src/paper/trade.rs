@@ -184,7 +184,7 @@ pub(crate) fn run(ctx: &PaperCtx, args: TradeCommand) -> Result<Value, SaiError>
     let intent_key = Uuid::new_v4().simple().to_string();
     let wait = options.wait;
     update(&ctx.paths, |events| {
-        let event = (|| -> Result<Event, SaiError> {
+        let pending = (|| -> Result<Vec<Event>, SaiError> {
             let book = fold(events);
             let run = current_run(&book, ctx)?;
             let (kind, mutation) = match action {
@@ -227,10 +227,10 @@ pub(crate) fn run(ctx: &PaperCtx, args: TradeCommand) -> Result<Value, SaiError>
             };
             let mut event = Event::new(&ctx.account, run_id, ctx.origin, kind);
             event.intent = mutation;
-            Ok(event)
+            trade_events(run, event, snapshot.block)
         })();
-        Ok(match event {
-            Ok(event) => (vec![event], Ok(())),
+        Ok(match pending {
+            Ok(events) => (events, Ok(())),
             Err(error) => (Vec::new(), Err(error)),
         })
     })
@@ -258,6 +258,54 @@ pub(crate) fn run(ctx: &PaperCtx, args: TradeCommand) -> Result<Value, SaiError>
         "addr": ctx.account, "intentKey": intent_key, "status": "accepted",
         "message": "Paper intent recorded.", "referencePrice": reference_price,
     })))
+}
+
+fn trade_events(run: &Run, event: Event, block: u64) -> Result<Vec<Event>, SaiError> {
+    let (id, leverage) = match &event.kind {
+        EventKind::LeverageChanged {
+            position_id,
+            leverage,
+            ..
+        }
+        | EventKind::MarginChanged {
+            position_id,
+            leverage: Some(leverage),
+            ..
+        } => (position_id, *leverage),
+        _ => return Ok(vec![event]),
+    };
+    let position = position(run, id)?;
+    let Some(stop) = position.order.sl else {
+        return Ok(vec![event]);
+    };
+    let side = position.order.side;
+    let entry = position.entry_price;
+    rules::validate_tpsl(side, entry, None, Some(stop))?;
+    const MAX_STOP_LOSS_MULTIPLE: f64 = 0.9;
+    let loss_distance = entry * MAX_STOP_LOSS_MULTIPLE / leverage;
+    let exceeds_loss_limit = match side {
+        events::Side::Long => stop < entry - loss_distance,
+        events::Side::Short => stop > entry + loss_distance,
+    };
+    if !exceeds_loss_limit {
+        return Ok(vec![event]);
+    }
+
+    let armed_block = block.max(position.opened_block).max(position.armed_block);
+    let stop_clear = Event {
+        kind: EventKind::TpslChanged {
+            position_id: id.clone(),
+            tp: position.order.tp,
+            sl: None,
+            armed_block,
+            tp_armed_block: None,
+            sl_armed_block: Some(armed_block),
+        },
+        intent: None,
+        ..event.clone()
+    };
+    // Include the stop clear in the position projected through the resize receipt.
+    Ok(vec![stop_clear, event])
 }
 
 pub(super) fn render(value: &Value) {
