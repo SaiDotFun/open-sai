@@ -59,9 +59,9 @@ async fn paper_binary_trades_and_reports_from_a_recorded_tape() {
                     keeper::publish(socket, keeper::payload(std::slice::from_ref(write))).await;
                     // The engine publishes this block while holding the journal lock.
                     // The next CLI journal read waits for the associated fills.
-                    while !read_status(&paths)
+                    while read_status(&paths)
                         .unwrap()
-                        .is_some_and(|status| status.last_write_block == Some(write.block))
+                        .and_then(|status| status.last_write_block) != Some(write.block)
                     {
                         sleep(Duration::from_millis(10)).await;
                     }
