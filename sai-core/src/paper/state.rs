@@ -93,7 +93,7 @@ impl Run {
     }
 }
 
-fn usd(value: f64) -> BigDecimal {
+pub(super) fn usd(value: f64) -> BigDecimal {
     // Use the decimal amount stored in JSON for ledger arithmetic.
     value.to_string().parse().expect("finite USD amount")
 }

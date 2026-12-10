@@ -502,3 +502,88 @@ fn a_fully_funded_order_keeps_zero_free_cash_after_the_opening_fee() {
         (99.5, 99.5, 0.0)
     );
 }
+
+#[test]
+fn market_fill_rechecks_attached_stop_loss_and_take_profit() {
+    for (price, tp, sl) in [
+        (96.0, None, Some(98.0)),
+        (104.0, Some(102.0), None),
+        (98.0, None, Some(98.0)),
+        (102.0, Some(102.0), None),
+    ] {
+        let order = Order {
+            reference_price: 100.0,
+            slippage_pct: 5.0,
+            tp,
+            sl,
+            ..order("market", Side::Long, OrderType::Market)
+        };
+        let params = params();
+        let (_dir, paths) = journal(100.0, 2, vec![], vec![]);
+        let book = fold(&read(&paths).unwrap());
+        validate_order(book.current_run("local").unwrap(), &order, &params)
+            .unwrap();
+        append(&paths, &[event(EventKind::OrderPlaced(order))]).unwrap();
+
+        let book = fold(&read(&paths).unwrap());
+        let mark = PriceWrite { price, ..write(48) };
+        let events =
+            on_price(&book, &mark, &params, &mut TriggerState::default());
+        assert_eq!(events.len(), 1);
+        let outcome = serde_json::to_value(&events[0]).unwrap();
+        assert_eq!(outcome["kind"], "order_not_filled");
+        assert_eq!(outcome["reason"], "invalid_tp_sl");
+        append(&paths, &events).unwrap();
+        let book = fold(&read(&paths).unwrap());
+        let run = book.current_run("local").unwrap();
+        assert!(run.orders.is_empty() && run.positions.is_empty());
+        assert_eq!(run.available_usd(), 100.0);
+    }
+}
+
+#[test]
+fn market_fill_accepts_the_exact_slippage_limit() {
+    for (side, price, fills) in [
+        (Side::Long, 100.2001, true),
+        (Side::Long, 100.200100000001, false),
+        (Side::Short, 99.9999, true),
+        (Side::Short, 99.999899999999, false),
+    ] {
+        let order = Order {
+            reference_price: 100.10,
+            slippage_pct: 0.1,
+            ..order("market", side, OrderType::Market)
+        };
+        let book = book(vec![order], vec![]);
+        let mark = PriceWrite { price, ..write(48) };
+        let events =
+            on_price(&book, &mark, &params(), &mut TriggerState::default());
+        match (&events[..], fills) {
+            (
+                [
+                    Event {
+                        kind: EventKind::OrderFilled { price: fill, .. },
+                        ..
+                    },
+                ],
+                true,
+            ) => {
+                assert_eq!(*fill, price);
+            }
+            (
+                [
+                    Event {
+                        kind:
+                            EventKind::OrderNotFilled {
+                                reason: NonFillReason::Slippage,
+                                ..
+                            },
+                        ..
+                    },
+                ],
+                false,
+            ) => {}
+            _ => panic!("unexpected slippage outcome at {price}: {events:?}"),
+        }
+    }
+}

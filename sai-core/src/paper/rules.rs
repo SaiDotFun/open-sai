@@ -5,6 +5,8 @@ mod tests;
 
 use std::collections::BTreeMap;
 
+use bigdecimal::BigDecimal;
+
 use crate::{
     errors::{Code, SaiError},
     trade::estimates::{paper_liquidation_fee, paper_liquidation_price},
@@ -18,7 +20,7 @@ use super::{
         Close, CloseType, Event, EventKind, NonFillReason, Order, OrderType,
         Origin, Side, VERSION,
     },
-    state::{PaperBook, Position, Run},
+    state::{PaperBook, Position, Run, usd},
 };
 
 pub fn validate_order(
@@ -250,17 +252,24 @@ pub fn on_price(
                     {
                         continue;
                     }
-                    let distance =
-                        order.reference_price * (order.slippage_pct / 100.0);
-                    let outside = if long {
-                        write.price > order.reference_price + distance
+                    let reason = if exceeds_slippage(order, write.price) {
+                        Some(NonFillReason::Slippage)
+                    } else if validate_tpsl(
+                        order.side,
+                        write.price,
+                        order.tp,
+                        order.sl,
+                    )
+                    .is_err()
+                    {
+                        Some(NonFillReason::InvalidTpSl)
                     } else {
-                        write.price < order.reference_price - distance
+                        None
                     };
-                    if outside {
+                    if let Some(reason) = reason {
                         markets.push(event(EventKind::OrderNotFilled {
                             order_id: order.order_id.clone(),
-                            reason: NonFillReason::Slippage,
+                            reason,
                         }));
                     } else if let Some(fill) =
                         fill(order, write.price, write.block, params)
@@ -299,6 +308,21 @@ pub fn on_price(
         .into_iter()
         .flatten()
         .collect()
+}
+
+fn exceeds_slippage(order: &Order, price: f64) -> bool {
+    let percent: BigDecimal = order
+        .slippage_pct
+        .to_string()
+        .parse()
+        .expect("finite slippage");
+    let hundred = BigDecimal::from(100);
+    let mark = usd(price) * &hundred;
+    let reference = usd(order.reference_price);
+    match order.side {
+        Side::Long => mark > reference * (hundred + percent),
+        Side::Short => mark < reference * (hundred - percent),
+    }
 }
 
 fn crossed(price: f64, trigger: f64, above: bool) -> bool {
