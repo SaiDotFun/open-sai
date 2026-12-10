@@ -145,7 +145,7 @@ pub fn update<T>(
     Ok(result)
 }
 
-fn open_for_append(path: &Path) -> io::Result<File> {
+pub(super) fn open_for_append(path: &Path) -> io::Result<File> {
     open_file(path, OFlags::RDWR | OFlags::APPEND | OFlags::CREATE)
 }
 
@@ -164,7 +164,7 @@ fn open_file(path: &Path, flags: OFlags) -> io::Result<File> {
     Ok(file)
 }
 
-fn open_if_present(path: &Path) -> io::Result<Option<File>> {
+pub(super) fn open_if_present(path: &Path) -> io::Result<Option<File>> {
     match open_file(path, OFlags::RDONLY) {
         Ok(file) => Ok(Some(file)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
