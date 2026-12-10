@@ -193,7 +193,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          $clients = Join-Path $env:RUNNER_TEMP 'sai-mcp-clients'
+          $clients = Join-Path $env:RUNNER_TEMP 'sai registration clients'
           npm install --prefix $clients --no-audit --no-fund @openai/codex@0.175.0 @anthropic-ai/claude-code@2.1.341
           $env:PATH = "$(Join-Path $clients 'node_modules/.bin');$env:PATH"
           $env:USERPROFILE = Join-Path $env:RUNNER_TEMP 'sai mcp home'

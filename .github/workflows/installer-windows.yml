@@ -39,4 +39,4 @@ jobs:
           SAI_C10B_PRE_BRIDGE: ${{ runner.temp }}/sai-installer/pre-bridge
           SAI_C10B_BRIDGE: ${{ runner.temp }}/sai-installer/bridge
           SAI_C10B_SHIM: ${{ runner.temp }}/sai-installer/shim
-        run: uv run --locked pytest tests/parity/test_installer_bridge.py -k 'windows or managed_full_python'
+        run: uv run --locked pytest tests/parity/test_installer_bridge.py -k '(windows or managed_full_python) and not windows_native'

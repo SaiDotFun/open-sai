@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import time
 import tomllib
 import zipfile
 from collections.abc import Iterator
@@ -1668,6 +1669,16 @@ def test_windows_native_migrates_the_uv_launcher(
     replay.add(version, {package.name: package.read_bytes()})
     result = install.install(replay) if entry == "install" else install.update(replay)
     print(ok(result).strip())
+    if entry == "update":
+        assert json.loads(result.stdout)["status"] == "scheduled"
+        deadline = time.monotonic() + 90
+        state_path = install.profile / "update.json"
+        while time.monotonic() < deadline:
+            outcome = json.loads(state_path.read_text())["result"]
+            if outcome["status"] != "scheduled":
+                break
+            time.sleep(0.1)
+        assert outcome["status"] == "updated", outcome
     assert profile.read_bytes() == contents
     with zipfile.ZipFile(package) as archive:
         assert archive.namelist() == ["sai.exe"]
@@ -1679,3 +1690,16 @@ def test_windows_native_migrates_the_uv_launcher(
     checked = json.loads(ok(install.update(replay, "--check")))
     assert checked["install"]["kind"] == "standalone"
     assert checked["latest"] == version
+    if entry == "install":
+        # The native updater also has to move its own running image aside.
+        ok(
+            install.run(
+                install.launcher,
+                "update",
+                "--install-windows-launcher",
+                install.launcher,
+            )
+        )
+        assert (
+            ok(install.run(install.launcher, "--version")).strip() == f"sai {version}"
+        )

@@ -100,6 +100,7 @@ FAILED = "failed"
 UNSUPPORTED = "unsupported"
 NO_RELEASE = "no-release"
 BUSY = "busy"
+SCHEDULED = "scheduled"
 
 MCP_NOTES = {
     "background": "Background updates check user MCP registrations. Run `sai doctor` in each project to check project registrations.",
@@ -1267,6 +1268,63 @@ def windows_native() -> bool:
     return sys.platform == "win32" and platform.machine().lower() in {"amd64", "x86_64"}
 
 
+def finish_windows_migration(
+    directory: str, prefix: str, launcher: str, installed: str, target: str, digest: str
+) -> None:
+    """Replace the uv launcher after the original Windows process lets go of it."""
+    stage, prefix_path, public = Path(directory), Path(prefix), Path(launcher)
+    binary = stage / "sai.exe"
+    try:
+        with (
+            locked(tool_lock_path(prefix_path), wait=LOCK_WAIT) as tool,
+            locked(public.with_name(INSTALL_LOCK_NAME), wait=LOCK_WAIT) as launch,
+            tempfile.TemporaryDirectory(prefix="sai-install-profile-") as profile,
+        ):
+            if not tool or not launch:
+                raise UpdateFailed("another Sai install or update is running")
+            if problem := launcher_owner_error(prefix_path, public):
+                raise UpdateFailed(problem)
+            if sha256(binary) != digest:
+                raise UpdateFailed("the staged native executable changed")
+            deadline = time.monotonic() + VERIFY_TIMEOUT
+            while True:
+                result = subprocess.run(
+                    [binary, "update", "--install-windows-launcher", public],
+                    cwd=profile,
+                    env={
+                        **os.environ,
+                        "SAI_HOME": profile,
+                        "SAI_LOG": "false",
+                        "CI": "1",
+                    },
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    timeout=VERIFY_TIMEOUT * 2,
+                    check=False,
+                )
+                if result.returncode == 0:
+                    break
+                diagnostic = result.stderr[:512].decode(errors="replace").strip()
+                # uv can keep the original image open briefly after Python releases its lock.
+                if "(os error 32)" not in diagnostic or time.monotonic() >= deadline:
+                    raise UpdateFailed(
+                        diagnostic or "the native launcher could not be installed"
+                    )
+                time.sleep(0.1)
+    except (OSError, subprocess.TimeoutExpired, UpdateFailed) as error:
+        outcome = Outcome(
+            FAILED,
+            f"Could not install Windows sai {target}: {error}.",
+            installed,
+            target,
+        )
+    else:
+        outcome = Outcome(UPDATED, f"Installed native sai {target}.", target, target)
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+    _record(outcome, installed, seen=False)
+
+
 def migrate_windows(
     options: Options, current: Current, release: update.Release
 ) -> Outcome | None:
@@ -1324,20 +1382,30 @@ def migrate_windows(
                 )
             if problem := launcher_owner_error(current.prefix, current.launcher):
                 raise UpdateFailed(problem)
-            result = subprocess.run(
-                [binary, "update", "--install-windows-launcher", current.launcher],
-                cwd=profile,
-                env={**os.environ, "SAI_HOME": profile, "SAI_LOG": "false", "CI": "1"},
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                timeout=VERIFY_TIMEOUT * 2,
-                check=False,
-            )
-            if result.returncode:
-                diagnostic = result.stderr[:512].decode(errors="replace").strip()
-                raise UpdateFailed(
-                    diagnostic or "the native launcher could not be installed"
+            digest = sha256(binary)
+            pending = Path(tempfile.mkdtemp(prefix="sai-windows-launcher-"))
+            try:
+                binary.replace(pending / binary.name)
+                spawn(
+                    [
+                        sys.executable,
+                        "-I",
+                        "-c",
+                        (
+                            "import sys; from sai_cli.core.updater import finish_windows_migration; "
+                            "finish_windows_migration(*sys.argv[1:])"
+                        ),
+                        str(pending),
+                        str(current.prefix),
+                        str(current.launcher),
+                        installed,
+                        target,
+                        digest,
+                    ]
                 )
+            except BaseException:
+                shutil.rmtree(pending, ignore_errors=True)
+                raise
     except (
         UpdateFailed,
         OSError,
@@ -1356,9 +1424,9 @@ def migrate_windows(
             target,
         )
     return Outcome(
-        UPDATED,
-        f"Installed native sai {target}. Restart agent clients so they load it.",
-        target,
+        SCHEDULED,
+        f"Windows sai {target} will install after this command exits.",
+        installed,
         target,
     )
 
@@ -1731,10 +1799,7 @@ def update_now(options: Options | None = None) -> Outcome:
                 return Outcome(status, message, installed, target)
             outcome, interrupted = _install(options, current, release, uv)
         try:
-            if outcome.status == UPDATED and not (
-                windows_native()
-                and launcher.with_name(".sai-windows-install").is_file()
-            ):
+            if outcome.status == UPDATED:
                 outcome = repair_after_update(
                     outcome, current.launcher, options.background
                 )
