@@ -22,17 +22,17 @@ use super::{
 pub(crate) struct OrdersArgs {
     /// Include completed and cancelled entry orders from this run.
     #[arg(long)]
-    all: bool,
+    pub(crate) all: bool,
 }
 
 #[derive(Args)]
 pub(crate) struct FillsArgs {
     /// Include outcomes at or after this RFC 3339 timestamp.
     #[arg(long)]
-    since: Option<DateTime<FixedOffset>>,
+    pub(crate) since: Option<DateTime<FixedOffset>>,
     /// Include only this market.
     #[arg(long)]
-    market: Option<String>,
+    pub(crate) market: Option<String>,
 }
 
 pub(crate) fn orders(ctx: &PaperCtx, args: OrdersArgs) -> Result<Value, SaiError> {

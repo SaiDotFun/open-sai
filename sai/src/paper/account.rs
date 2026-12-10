@@ -18,6 +18,8 @@ use serde_json::{Map, Value, json};
 
 use super::{PaperCtx, journal_error};
 
+const USDC_BASE_UNITS: f64 = 1_000_000.0;
+
 #[derive(Subcommand)]
 pub(crate) enum AccountCommand {
     /// Show paper funds, open positions, and pending orders.
@@ -149,7 +151,7 @@ fn account_snapshot(
             let mut balance = balances(events, run, &ctx.account, pnl);
             let rows: Vec<_> = balance["balanceUsd"].as_f64().into_iter().map(|cash| {
                 json!({
-                    "amount": format!("{:.0}", cash * 1_000_000.0),
+                    "amount": format!("{:.0}", cash * USDC_BASE_UNITS),
                     "usd_value": cash,
                     "lastUpdatedBlock": null,
                     "sourceBlock": null,
@@ -210,7 +212,7 @@ fn order_fields(order: &Order, mark: Option<&Mark>) -> Value {
         "side": order.side,
         "orderType": order.order_type,
         "collateralToken": "USDC",
-        "collateralBaseUnits": format!("{:.0}", order.collateral_usd * 1_000_000.0),
+        "collateralBaseUnits": (order.collateral_usd * USDC_BASE_UNITS).round(),
         "collateralUsd": order.collateral_usd,
         "leverage": order.leverage,
         "sizeUsd": order.collateral_usd * order.leverage,
@@ -300,11 +302,15 @@ fn trade_row(account: &str, mut row: Value, filled: bool) -> Value {
     row["tp"] = row["takeProfitPriceUsd"].clone();
     row["sl"] = row["stopLossPriceUsd"].clone();
     row["state"] = if filled {
+        let pnl = row["unrealizedPnlUsd"].as_f64();
+        let collateral = row["collateralBaseUnits"].as_f64();
         json!({
             "liquidationPrice": row["liquidationPriceUsd"],
-            "pnlCollateral": row["unrealizedPnlUsd"],
+            "pnlCollateral": pnl.map(|usd| usd * USDC_BASE_UNITS),
             "pnlPct": row["unrealizedPnlPercent"],
-            "positionValue": row["sizeUsd"],
+            "positionValue": pnl.zip(collateral).map(|(usd, collateral)| {
+                collateral + usd * USDC_BASE_UNITS
+            }),
         })
     } else {
         Value::Null
@@ -318,44 +324,24 @@ fn trade_row(account: &str, mut row: Value, filled: bool) -> Value {
 }
 
 fn history(events: &[Event], run: Option<&Run>, account: &str) -> Vec<Value> {
-    let mut opening_fees = BTreeMap::new();
     let mut partial_closes = BTreeMap::new();
-    let mut final_closes = BTreeMap::new();
     for event in run_events(events, run, account) {
-        match &event.kind {
-            EventKind::OrderFilled {
-                position_id,
-                fee_usd,
-                ..
-            } => {
-                opening_fees.insert(position_id, *fee_usd);
-            }
-            EventKind::PositionPartiallyClosed(close) => {
-                let (pnl, fees) = partial_closes
-                    .entry(&close.position_id)
-                    .or_insert((0.0, 0.0));
-                *pnl += close.pnl_usd;
-                *fees += close.fee_usd;
-            }
-            EventKind::PositionClosed(close) => {
-                final_closes.insert(&close.position_id, close);
-            }
-            _ => {}
+        if let EventKind::PositionPartiallyClosed(close) = &event.kind {
+            let (pnl, fees) = partial_closes
+                .entry(&close.position_id)
+                .or_insert((0.0, 0.0));
+            *pnl += close.pnl_usd;
+            *fees += close.fee_usd;
         }
     }
     run.into_iter()
         .flat_map(|run| run.closed_positions.iter().rev())
-        .filter(|closed| final_closes.get(&closed.position.id) == Some(&&closed.close))
         .map(|closed| {
             let (partial_pnl, partial_fees) = partial_closes
                 .get(&closed.position.id)
                 .copied()
                 .unwrap_or_default();
-            let opening_fee = opening_fees
-                .get(&closed.position.id)
-                .copied()
-                .unwrap_or(closed.position.open_fee_usd);
-            history_row(account, closed, opening_fee, partial_pnl, partial_fees)
+            history_row(account, closed, partial_pnl, partial_fees)
         })
         .collect()
 }
@@ -363,11 +349,11 @@ fn history(events: &[Event], run: Option<&Run>, account: &str) -> Vec<Value> {
 fn history_row(
     account: &str,
     closed: &ClosedPosition,
-    opening_fee: f64,
     partial_pnl: f64,
     partial_fees: f64,
 ) -> Value {
     let position = &closed.position;
+    let opening_fee = position.open_fee_usd;
     let close = &closed.close;
     let change = match close.close_type {
         CloseType::User => "position_closed_user",

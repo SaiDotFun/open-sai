@@ -103,6 +103,7 @@ fn paper_fold_projects_fills_margin_cash_and_history_by_account_and_run() {
         local(EventKind::OrderNotFilled {
             order_id: "not-filled".into(),
             reason: NonFillReason::Slippage,
+            block: None,
         }),
         local(order("cancelled", 70.0)),
         local(EventKind::OrderCancelled {
