@@ -576,9 +576,13 @@ fn resting_entry_rechecks_tpsl_on_confirmation() {
         let events = on_price(&book, &confirmation, &params, &mut triggers);
         assert!(
             matches!(&events[..], [Event {
-            kind: EventKind::OrderNotFilled { order_id, reason: NonFillReason::InvalidTpSl },
+            kind: EventKind::OrderNotFilled {
+                order_id,
+                reason: NonFillReason::InvalidTpSl,
+                block: Some(block),
+            },
             ..
-        }] if order_id == "resting"),
+        }] if order_id == "resting" && *block == confirmation.block),
             "{events:?}"
         );
         append(&paths, &events).unwrap();
