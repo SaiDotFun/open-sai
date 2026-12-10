@@ -69,7 +69,7 @@ impl Position {
     fn apply_partial_close(&mut self, close: &Close) {
         let previous = usd(self.order.collateral_usd);
         let remaining = &previous - usd(close.collateral_usd);
-        if previous > BigDecimal::from(0) {
+        if previous > 0 {
             let fee =
                 usd(self.open_fee_usd) * remaining.clone().max(BigDecimal::from(0)) / previous;
             self.open_fee_usd = usd_display(&fee);
