@@ -46,8 +46,7 @@ pub struct Position {
 
 impl Position {
     pub(super) fn remaining_collateral(&self) -> BigDecimal {
-        (usd(self.order.collateral_usd) - usd(self.open_fee_usd))
-            .max(BigDecimal::from(0))
+        (usd(self.order.collateral_usd) - usd(self.open_fee_usd)).max(BigDecimal::from(0))
     }
 }
 
@@ -217,13 +216,11 @@ impl Run {
             EventKind::PositionPartiallyClosed(close) => {
                 if let Some(position) = self.positions.get_mut(&close.position_id) {
                     let prior_collateral = position.order.collateral_usd;
-                    position.order.collateral_usd = usd_display(
-                        &(usd(prior_collateral) - usd(close.collateral_usd)),
-                    );
+                    position.order.collateral_usd =
+                        usd_display(&(usd(prior_collateral) - usd(close.collateral_usd)));
                     if prior_collateral > 0.0 {
-                        position.open_fee_usd *= (position.order.collateral_usd
-                            / prior_collateral)
-                            .clamp(0.0, 1.0);
+                        position.open_fee_usd *=
+                            (position.order.collateral_usd / prior_collateral).clamp(0.0, 1.0);
                     }
                     self.adjust_cash(close.pnl_usd);
                     self.adjust_cash(-close.fee_usd);
