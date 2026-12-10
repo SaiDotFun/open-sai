@@ -1,3 +1,5 @@
+mod prices;
+
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -7,6 +9,9 @@ use crate::{
 
 use super::journal::PaperPaths;
 
+pub use prices::{TapeWrite, scan as scan_tape};
+
+/// A market mark for fill rules. The on-disk format is `TapeWrite`.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct PriceWrite {
     pub market: String,

@@ -134,7 +134,11 @@ impl Key {
         find_key(name).ok_or_else(|| {
             SettingsError::invalid(format!(
                 "Invalid value for 'KEY': unknown setting. Valid keys: {}",
-                valid_keys()
+                if name.starts_with("paper.") {
+                    valid_keys_for(true)
+                } else {
+                    valid_keys()
+                }
             ))
         })
     }
@@ -161,6 +165,15 @@ impl Key {
                     return Err(self.expected("a whole number, 1 or more"));
                 }
                 serde_json::from_str(digits).map_err(|_| self.expected("a whole number, 1 or more"))
+            }
+            Kind::PaperCapital
+                if text
+                    .strip_prefix(['+', '-'])
+                    .unwrap_or(text)
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit()) =>
+            {
+                self.check_paper_integer(text.parse().ok(), 0)
             }
             Kind::PaperCapital => self.check_capital(text.parse().ok()),
             Kind::PaperInteger(min) => self.check_paper_integer(text.parse().ok(), min),
@@ -198,6 +211,10 @@ impl Key {
         matches!(self, Self::LogsEnabled | Self::LogsKeepDays)
     }
 
+    pub fn is_paper(self) -> bool {
+        matches!(self.spec().kind, Kind::PaperCapital | Kind::PaperInteger(_))
+    }
+
     fn expected(self, expected: &str) -> SettingsError {
         let mut error = SettingsError::invalid(format!(
             "Invalid value for {}: expected {expected}",
@@ -223,9 +240,11 @@ impl Key {
 
     fn check_capital(self, value: Option<f64>) -> Result<Value, SettingsError> {
         value
-            .filter(|value| value.is_finite() && *value >= 0.0)
+            .filter(|value| (0.0..i64::MAX as f64).contains(value))
             .map(|value| json!(value))
-            .ok_or_else(|| self.expected("a finite, nonnegative USD amount"))
+            .ok_or_else(|| {
+                self.expected("a finite, nonnegative USD amount in the signed 64-bit range")
+            })
     }
 
     fn check_paper_integer(self, value: Option<u64>, min: u64) -> Result<Value, SettingsError> {
@@ -279,6 +298,14 @@ impl Key {
     }
 
     fn read_value(self, item: &Item, document: &ParsedDocument) -> Result<Value, SettingsError> {
+        if self.is_paper()
+            && item
+                .span()
+                .and_then(|span| document.oversized_number(&span))
+                .is_some()
+        {
+            return Err(self.expected("a number with whole values in the signed 64-bit TOML range"));
+        }
         match self.spec().kind {
             Kind::Url(_) => {
                 self.check_url(item.as_str().ok_or_else(|| {
@@ -302,10 +329,10 @@ impl Key {
                     })
                     .ok_or_else(|| self.expected("a whole number, 1 or more"))
             }
-            Kind::PaperCapital => self.check_capital(
-                item.as_float()
-                    .or_else(|| item.as_integer().map(|value| value as f64)),
-            ),
+            Kind::PaperCapital => match item.as_integer() {
+                Some(value) => self.check_paper_integer(value.try_into().ok(), 0),
+                None => self.check_capital(item.as_float()),
+            },
             Kind::PaperInteger(min) => self.check_paper_integer(
                 item.as_integer().and_then(|value| value.try_into().ok()),
                 min,
@@ -319,7 +346,18 @@ fn find_key(name: &str) -> Option<Key> {
 }
 
 pub fn valid_keys() -> String {
-    KEYS.map(|key| key.spec().name).join(", ")
+    valid_keys_for(false)
+}
+
+pub fn config_keys(paper: bool) -> impl Iterator<Item = Key> {
+    KEYS.into_iter().filter(move |key| key.is_paper() == paper)
+}
+
+pub fn valid_keys_for(paper: bool) -> String {
+    config_keys(paper)
+        .map(|key| key.spec().name)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 pub fn repr(text: &str) -> String {
@@ -518,6 +556,7 @@ impl Flags {
 #[derive(Debug)]
 pub struct Settings {
     entries: [(Value, Source); KEYS.len()],
+    paper_errors: Vec<(Key, SettingsError)>,
     pub warnings: Vec<String>,
 }
 
@@ -581,6 +620,7 @@ impl Settings {
     ) -> Result<Self, SettingsError> {
         let mut resolved = Self {
             entries: KEYS.map(|key| (key.default_value(), Source::Default)),
+            paper_errors: Vec::new(),
             warnings: file.warnings,
         };
         for key in KEYS {
@@ -588,6 +628,10 @@ impl Settings {
             let (value, source) = pick(key, flags, env, file.entries[index].as_ref());
             resolved.entries[index] = match value {
                 Ok(value) => (value, source),
+                Err(error) if key.is_paper() => {
+                    resolved.paper_errors.push((key, error));
+                    (key.default_value(), Source::Invalid)
+                }
                 Err(error) if key.is_log() => {
                     let already_off = resolved.value(Key::LogsEnabled).as_bool() == Some(false);
                     let source = if already_off { source } else { Source::Invalid };
@@ -638,6 +682,26 @@ impl Settings {
 
     pub fn source(&self, key: Key) -> Source {
         self.entries[key as usize].1
+    }
+
+    /// Report a deferred validation error when a command reads this setting.
+    pub fn validate(&self, key: Key) -> Result<(), SettingsError> {
+        match self
+            .paper_errors
+            .iter()
+            .find(|(invalid, _)| *invalid == key)
+        {
+            Some((_, error)) => Err(error.clone()),
+            None => Ok(()),
+        }
+    }
+
+    /// Check the paper settings before using their resolved values.
+    pub fn validate_paper(&self) -> Result<(), SettingsError> {
+        match self.paper_errors.first() {
+            Some((_, error)) => Err(error.clone()),
+            None => Ok(()),
+        }
     }
 
     pub fn endpoint(&self) -> &str {
@@ -739,13 +803,19 @@ impl FileSettings {
                     }
                     let entry = key.read_value(item, &parsed);
                     if let Err(ref error) = entry {
-                        if !key.is_log() {
+                        if !key.is_log() && !key.is_paper() {
                             return Err(error.clone().with_context(&path.to_string()));
                         }
-                        file.warnings
-                            .push(format!("{path}: {error}; logging is off until it is fixed"));
+                        if key.is_log() {
+                            file.warnings
+                                .push(format!("{path}: {error}; logging is off until it is fixed"));
+                        }
                     }
-                    file.entries[key as usize] = Some(entry);
+                    file.entries[key as usize] = Some(if key.is_paper() {
+                        entry.map_err(|error| error.with_context(&path.to_string()))
+                    } else {
+                        entry
+                    });
                 }
             } else if section == "logs" {
                 let message = table_error(section);
@@ -755,6 +825,11 @@ impl FileSettings {
                 file.warnings.push(format!(
                     "{path}: {message}; logging is off until it is fixed"
                 ));
+            } else if section == "paper" {
+                let error = SettingsError::invalid(format!("{path}: {}", table_error(section)));
+                for key in KEYS.into_iter().filter(|key| key.is_paper()) {
+                    file.entries[key as usize] = Some(Err(error.clone()));
+                }
             } else if section == "update" && update_overridden {
                 continue;
             } else if KEYS.iter().any(|key| key.section_and_name().0 == section) {
