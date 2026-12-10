@@ -11,7 +11,7 @@ use std::{
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use tokio::{
     sync::mpsc,
     time::{self, Instant, MissedTickBehavior},
@@ -20,18 +20,19 @@ use tokio::{
 use crate::{
     errors::{Code, SaiError},
     keeper::{
-        Keeper, MARKETS, TIMEOUT,
+        Keeper, TIMEOUT,
         stream::{self, Connection, Failure, Subscription},
         usdc_markets,
     },
     log::EventContext,
     settings::Settings,
+    trade::positive_decimal,
 };
 
 use super::{
     events::{Event, EventKind, Origin},
     journal::{self, PaperPaths},
-    rules::{self, RuleParams},
+    rules::{self, RuleParams, TriggerState},
     state::{PaperBook, fold},
 };
 use prices::PriceStore;
@@ -42,6 +43,7 @@ pub use process::{EngineStatus, ensure_running, is_running, read_status, stop};
 
 const TICK: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
+const PAPER_MARKETS: &str = "query { perp { borrowings { marketId baseToken { id symbol } collateralToken { symbol } minLeverage maxLeverage minPositionSizeUSD openFeePct closeFeePct triggerOrderFeePct } } }";
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct PriceWrite {
@@ -87,9 +89,7 @@ pub async fn run(
         book: PaperBook::default(),
         journal_len: None,
         prices: PriceStore::default(),
-        params: RuleParams {
-            relay_delay_blocks: paper.relay_delay_blocks,
-        },
+        triggers: TriggerState::default(),
         idle_since: Instant::now(),
         idle_timeout: Duration::from_secs(paper.engine_idle_minutes.saturating_mul(60)),
         recording,
@@ -120,7 +120,7 @@ struct Engine<'a> {
     book: PaperBook,
     journal_len: Option<u64>,
     prices: PriceStore,
-    params: RuleParams,
+    triggers: TriggerState,
     idle_since: Instant,
     idle_timeout: Duration,
     recording: Option<&'a [String]>,
@@ -135,6 +135,7 @@ struct Gap {
 struct Market {
     id: u64,
     symbol: String,
+    params: RuleParams,
 }
 
 impl Market {
@@ -188,6 +189,8 @@ impl Engine<'_> {
                     }
                     Update::Prices(payload) => self.record(&payload).map_err(engine_error)?,
                     Update::Disconnected => {
+                        // A missing write could have cleared an in-flight crossing.
+                        self.triggers = TriggerState::default();
                         self.gap.get_or_insert_with(|| Gap {
                             block: self.status.last_write_block.unwrap_or_default(),
                             at: timestamp(Utc::now()),
@@ -309,7 +312,9 @@ impl Engine<'_> {
             let mut events: Vec<_> = self.take_gap(&timestamp(now)).into_iter().collect();
             let mut projected = Vec::new();
             for write in writes {
-                let settled = rules::on_price(&self.book, &write.into(), &self.params);
+                let params = &self.markets[&write.token].params;
+                let settled =
+                    rules::on_price(&self.book, &write.into(), params, &mut self.triggers);
                 if !settled.is_empty() {
                     if projected.is_empty() {
                         projected.extend_from_slice(existing);
@@ -401,7 +406,7 @@ async fn oracle_stream(http: &str, ws: &str, send: mpsc::Sender<Update>) {
     let mut backoff = Duration::from_secs(1);
     loop {
         match keeper
-            .read_until(MARKETS, Map::new(), TIMEOUT, pending())
+            .read_until(PAPER_MARKETS, Map::new(), TIMEOUT, pending())
             .await
             .and_then(parse_markets)
         {
@@ -462,11 +467,18 @@ fn parse_markets(data: Map<String, Value>) -> Result<BTreeMap<u64, Market>, SaiE
             let symbol = row["baseToken"]["symbol"]
                 .as_str()
                 .ok_or_else(SaiError::internal)?;
+            let params = market_params(row).ok_or_else(|| {
+                SaiError::new(
+                    Code::IncompleteData,
+                    "Keeper returned invalid paper market fees",
+                )
+            })?;
             Ok((
                 token,
                 Market {
                     id,
                     symbol: symbol.into(),
+                    params,
                 },
             ))
         })
@@ -478,6 +490,39 @@ fn parse_markets(data: Map<String, Value>) -> Result<BTreeMap<u64, Market>, SaiE
         ));
     }
     Ok(markets)
+}
+
+fn market_params(row: &Value) -> Option<RuleParams> {
+    let decimal = |key: &str| match &row[key] {
+        Value::Number(value) => Some(value.to_string()),
+        Value::String(value) => Some(value.clone()),
+        _ => None,
+    };
+    let minimum = decimal("minPositionSizeUSD")?;
+    let base_units = if minimum == "0" {
+        0
+    } else {
+        let scaled = positive_decimal(&minimum, "Minimum position size").ok()?;
+        // The estimates fee schedule expresses this USD amount in six places.
+        let scale = 10u128.pow(12);
+        if !scaled.is_multiple_of(scale) {
+            return None;
+        }
+        scaled / scale
+    };
+    RuleParams::from_quote(
+        &json!({
+            "min_leverage": decimal("minLeverage")?,
+            "max_leverage": decimal("maxLeverage")?,
+        }),
+        0,
+        json!({
+            "min_position_size_usd": base_units.to_string(),
+            "open_fee_p": decimal("openFeePct")?,
+            "close_fee_p": decimal("closeFeePct")?,
+            "trigger_order_fee_p": decimal("triggerOrderFeePct")?,
+        }),
+    )
 }
 
 #[cfg(test)]

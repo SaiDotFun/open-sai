@@ -20,8 +20,12 @@ async fn send_markets(mut stream: TcpStream) {
         body.extend_from_slice(&chunk[..len]);
     }
     let response = json!({"data":{"perp":{"borrowings":[
-        {"marketId":0,"baseToken":{"id":3,"symbol":"BTC"},"collateralToken":{"symbol":"USDC"}},
-        {"marketId":1,"baseToken":{"id":4,"symbol":"ETH"},"collateralToken":{"symbol":"USDC"}}
+        {"marketId":0,"baseToken":{"id":3,"symbol":"BTC"},"collateralToken":{"symbol":"USDC"},
+         "minLeverage":1,"maxLeverage":100,"minPositionSizeUSD":1,
+         "openFeePct":0.0005,"closeFeePct":0.0005,"triggerOrderFeePct":0.0001},
+        {"marketId":1,"baseToken":{"id":4,"symbol":"ETH"},"collateralToken":{"symbol":"USDC"},
+         "minLeverage":1,"maxLeverage":100,"minPositionSizeUSD":1,
+         "openFeePct":"0.0005","closeFeePct":"0.0005","triggerOrderFeePct":"0.0001"}
     ]}}});
     let response = response.to_string();
     stream.write_all(format!(
@@ -154,7 +158,7 @@ async fn engine_records_oracle_writes_and_journals_reconnects() {
                 Origin::Cli,
                 EventKind::OrderPlaced(Order {
                     order_id: "after-start".into(),
-                    market: "ETH".into(),
+                    market: "BTC".into(),
                     side: Side::Long,
                     order_type: OrderType::Market,
                     collateral_usd: 100.0,
@@ -163,7 +167,7 @@ async fn engine_records_oracle_writes_and_journals_reconnects() {
                     slippage_pct: 1.0,
                     tp: None,
                     sl: None,
-                    reference_price: first[1].price,
+                    reference_price: first[0].price,
                     placed_block: first_block,
                     reason: None,
                 }),
@@ -174,8 +178,8 @@ async fn engine_records_oracle_writes_and_journals_reconnects() {
             if let Some(status) = read_status(&paths).unwrap()
                 && status.last_write_block == Some(later_block)
             {
-                assert_eq!(status.open_orders, 1);
-                assert_eq!(status.open_positions, 0);
+                assert_eq!(status.open_orders, 0);
+                assert_eq!(status.open_positions, 1);
                 assert_eq!(status.markets_watched, ["BTC", "ETH"]);
                 break;
             }
@@ -221,4 +225,18 @@ async fn engine_records_oracle_writes_and_journals_reconnects() {
     assert_eq!(gaps.len(), 2);
     assert_eq!(gaps[0], (0, first_block, prior.heartbeat_at.as_str()));
     assert_eq!((gaps[1].0, gaps[1].1), (first_block, later_block));
+    let fill = events.iter().find_map(|event| match &event.kind {
+        EventKind::OrderFilled {
+            order_id,
+            block,
+            price,
+            fee_usd,
+            ..
+        } => Some((order_id.as_str(), *block, *price, *fee_usd)),
+        _ => None,
+    });
+    assert_eq!(
+        fill,
+        Some(("after-start", later_block, prices[2].price, 0.1))
+    );
 }
