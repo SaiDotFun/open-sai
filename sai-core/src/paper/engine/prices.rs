@@ -65,13 +65,15 @@ pub fn list_prices(paths: &PaperPaths) -> io::Result<Vec<TapeDay>> {
 pub fn latest_prices<'a>(
     paths: &PaperPaths,
     markets: &BTreeSet<&'a str>,
+    market_tokens: Option<&BTreeMap<u64, u64>>,
 ) -> io::Result<BTreeMap<&'a str, TapeWrite>> {
     let mut latest = BTreeMap::<&str, TapeWrite>::new();
     if markets.is_empty() {
         return Ok(latest);
     }
     for day in price_days(paths)? {
-        let Some(file) = journal::open_if_present(&path(paths, day))? else {
+        let path = path(paths, day);
+        let Some(file) = journal::open_if_present(&path)? else {
             continue;
         };
         scan(file, |write| {
@@ -79,21 +81,25 @@ pub fn latest_prices<'a>(
                 return;
             }
             for &market in markets {
-                if (write.symbol.eq_ignore_ascii_case(market) || market.parse() == Ok(write.token))
-                    && latest
+                let matches = match market.parse::<u64>() {
+                    Ok(id) => market_tokens.and_then(|tokens| tokens.get(&id)) == Some(&write.token),
+                    Err(_) => write.symbol.eq_ignore_ascii_case(market),
+                };
+                if matches && latest
                         .get(market)
                         .is_none_or(|last| write.at_least_as_recent_as(last))
                 {
                     latest.insert(market, write.clone());
                 }
             }
-        })?;
+        })
+        .map_err(|error| io::Error::new(error.kind(), format!("{}: {error}", path.display())))?;
     }
     Ok(latest)
 }
 
 impl TapeWrite {
-    fn at_least_as_recent_as(&self, last: &Self) -> bool {
+    pub fn at_least_as_recent_as(&self, last: &Self) -> bool {
         self.block
             .cmp(&last.block)
             .then_with(|| match (self.block_ts, last.block_ts) {
@@ -132,7 +138,7 @@ fn price_days(paths: &PaperPaths) -> io::Result<Vec<NaiveDate>> {
 }
 
 /// Read complete lines and return the byte offset after the last one.
-fn scan(file: File, mut write: impl FnMut(TapeWrite)) -> io::Result<u64> {
+pub fn scan(file: File, mut write: impl FnMut(TapeWrite)) -> io::Result<u64> {
     let mut reader = BufReader::new(file);
     let mut offset = 0;
     let mut line = Vec::new();

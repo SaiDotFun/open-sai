@@ -38,13 +38,14 @@ use super::{
 use prices::PriceStore;
 use process::{EngineLock, register_owner, try_lock};
 
-pub use prices::{TapeDay, TapeWrite, latest_prices, list_prices, read_prices};
+pub use prices::{TapeDay, TapeWrite, latest_prices, list_prices, read_prices, scan as scan_tape};
 pub use process::{EngineStatus, ensure_running, is_running, read_status, stop};
 
 const TICK: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 const PAPER_MARKETS: &str = "query { perp { borrowings { marketId baseToken { id symbol } collateralToken { symbol } minLeverage maxLeverage minPositionSizeUSD openFeePct closeFeePct triggerOrderFeePct } } }";
 
+/// A market mark for fill rules. The on-disk format is `TapeWrite`.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct PriceWrite {
     pub market: String,
