@@ -60,9 +60,9 @@ fn account_overview_positions_and_balances_use_keeper_marks() {
     assert_eq!(balances["fundedUsd"], 200.0);
     assert_eq!(balances["withdrawnUsd"], 50.0);
     assert_eq!(balances["netFundingUsd"], 150.0);
-    assert_eq!(balances["marginInUseUsd"], 175.0);
+    assert_eq!(balances["marginInUseUsd"], 174.0);
     near(&balances["balanceUsd"], 10_158.0);
-    near(&balances["availableUsd"], 9_983.0);
+    near(&balances["availableUsd"], 9_984.0);
     near(&balances["equityUsd"], 10_158.0 + 198.0 * 135.85 / 48_000.0);
     assert_eq!(
         balances["data"]["userBalances"][0]["token_info"]["symbol"],

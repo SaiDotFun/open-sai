@@ -323,13 +323,30 @@ fn trade_row(account: &str, mut row: Value, filled: bool) -> Value {
 
 fn history(events: &[Event], run: Option<&Run>, account: &str) -> Vec<Value> {
     let mut partial_closes = BTreeMap::new();
+    let mut opening_fees = BTreeMap::new();
+    let mut close_keys = BTreeMap::new();
     for event in run_events(events, run, account) {
-        if let EventKind::PositionPartiallyClosed(close) = &event.kind {
-            let (pnl, fees) = partial_closes
-                .entry(&close.position_id)
-                .or_insert((0.0, 0.0));
-            *pnl += close.pnl_usd;
-            *fees += close.fee_usd;
+        match &event.kind {
+            EventKind::OrderFilled {
+                position_id,
+                fee_usd,
+                ..
+            } => {
+                opening_fees.insert(position_id, *fee_usd);
+            }
+            EventKind::PositionPartiallyClosed(close) => {
+                let (pnl, fees) = partial_closes
+                    .entry(&close.position_id)
+                    .or_insert((0.0, 0.0));
+                *pnl += close.pnl_usd;
+                *fees += close.fee_usd;
+            }
+            EventKind::PositionClosed(close) => {
+                if let Some(intent) = &event.intent {
+                    close_keys.insert(&close.position_id, intent.intent_key.as_str());
+                }
+            }
+            _ => {}
         }
     }
     run.into_iter()
@@ -339,7 +356,19 @@ fn history(events: &[Event], run: Option<&Run>, account: &str) -> Vec<Value> {
                 .get(&closed.position.id)
                 .copied()
                 .unwrap_or_default();
-            history_row(account, closed, partial_pnl, partial_fees)
+            let opening_fee = opening_fees
+                .get(&closed.position.id)
+                .copied()
+                .unwrap_or(closed.position.open_fee_usd);
+            let intent_key = close_keys.get(&closed.position.id).copied();
+            history_row(
+                account,
+                closed,
+                opening_fee,
+                partial_pnl,
+                partial_fees,
+                intent_key,
+            )
         })
         .collect()
 }
@@ -347,11 +376,12 @@ fn history(events: &[Event], run: Option<&Run>, account: &str) -> Vec<Value> {
 fn history_row(
     account: &str,
     closed: &ClosedPosition,
+    opening_fee: f64,
     partial_pnl: f64,
     partial_fees: f64,
+    intent_key: Option<&str>,
 ) -> Value {
     let position = &closed.position;
-    let opening_fee = position.open_fee_usd;
     let close = &closed.close;
     let change = match close.close_type {
         CloseType::User => "position_closed_user",
@@ -364,7 +394,7 @@ fn history_row(
         .map(|(closed, opened)| closed.signed_duration_since(opened).num_seconds().max(0));
     json!({
         "id": position.id,
-        "intentKey": null,
+        "intentKey": intent_key,
         "tradeChangeType": change,
         "txHash": null,
         "evmTxHash": null,
