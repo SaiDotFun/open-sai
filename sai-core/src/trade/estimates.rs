@@ -2,7 +2,11 @@
 
 mod close;
 mod lcd;
+#[path = "../paper/rules/market.rs"]
+mod paper_market;
 pub(super) use close::PartialCloseQuote;
+pub use paper_market::RuleParams;
+pub(crate) use paper_market::{paper_liquidation_fee, paper_liquidation_price};
 
 use std::time::Duration;
 
@@ -184,12 +188,8 @@ impl Trading<'_> {
         let token = row.get("collateralToken")?;
         let token_index = json_index(token.get("id")?)?;
         let group = lcd.group(&pair, None).await?;
-        let minimum = decimal(&group["min_leverage"])?;
-        let mut maximum = decimal(&group["max_leverage"])?;
         let custom = lcd.pair_leverage_cap(row.get("marketId")?).await?;
-        if custom != 0 {
-            maximum = maximum.min(custom);
-        }
+        let (minimum, maximum) = leverage_bounds(&group, custom)?;
         let leverage = decimal(&body["leverage"])?;
         let schedule = lcd.fees(&pair, None).await?;
         let price = if token["symbol"] == "USDC" {
@@ -264,6 +264,17 @@ fn decimal(value: &Value) -> Option<u128> {
         "0" => Some(0),
         text => positive_decimal(text, "Contract quote input").ok(),
     }
+}
+
+fn leverage_bounds(group: &Value, custom_max: u128) -> Option<(u128, u128)> {
+    let minimum = decimal(&group["min_leverage"])?;
+    let maximum = decimal(&group["max_leverage"])?;
+    let maximum = if custom_max == 0 {
+        maximum
+    } else {
+        maximum.min(custom_max)
+    };
+    Some((minimum, maximum))
 }
 
 fn json_index(value: &Value) -> Option<String> {
