@@ -516,7 +516,7 @@ signature = "5c906d10b639ccaaa487510f1001b9e93e1f300663cd806f3608ea41692004c3"
 [gap."case:skill-install"]
 owner = "#300"
 title = "Native installs include the paper trading text in SKILL.md and mcp.md, along with the bundled skill updates from #171."
-signature = "cd2caef1378dff8c3de76a0c62a3bba73bce9eed104ed67aac2798a24bf268c3"
+signature = "4116d9ed128524c9e1ac5529eb0bad8a045513b3f46b889f2c20337dc47332bf"
 
 [gap."case:skill-page"]
 owner = "#171"
@@ -531,7 +531,7 @@ signature = "5c906d10b639ccaaa487510f1001b9e93e1f300663cd806f3608ea41692004c3"
 [gap."case:skill-source"]
 owner = "#171"
 title = "Matches Python main. Both report the same bundled skill source metadata."
-signature = "98653f27da4539e4588efbb621bcb46eb44bfcf97353e6a9ccfd089f0d938a13"
+signature = "bb1b4450ae845f6d996d10543281f3449521282410647d49e31c20e77a030f4e"
 
 [gap."case:trade-bare-group-json"]
 owner = "#172"
