@@ -542,6 +542,60 @@ fn market_fill_rechecks_attached_stop_loss_and_take_profit() {
 }
 
 #[test]
+fn resting_entry_rechecks_tpsl_on_confirmation() {
+    for (order_type, crossing_price, confirming_price, tp, sl) in [
+        (OrderType::Limit, 99.0, 85.0, None, Some(95.0)),
+        (OrderType::Stop, 101.0, 110.0, Some(105.0), None),
+    ] {
+        let order = Order {
+            reference_price: 100.0,
+            trigger_price: Some(100.0),
+            tp,
+            sl,
+            ..order("resting", Side::Long, order_type)
+        };
+        let params = params();
+        let (_dir, paths) = journal(100.0, 2, vec![], vec![]);
+        let book = fold(&read(&paths).unwrap());
+        validate_order(book.current_run("local").unwrap(), &order, &params)
+            .unwrap();
+        append(&paths, &[event(EventKind::OrderPlaced(order))]).unwrap();
+        let book = fold(&read(&paths).unwrap());
+        assert_eq!(book.current_run("local").unwrap().available_usd(), 0.0);
+
+        let mut triggers = TriggerState::default();
+        let crossing = PriceWrite {
+            price: crossing_price,
+            ..write(46)
+        };
+        assert!(on_price(&book, &crossing, &params, &mut triggers).is_empty());
+        let confirmation = PriceWrite {
+            price: confirming_price,
+            ..write(48)
+        };
+        let events = on_price(&book, &confirmation, &params, &mut triggers);
+        assert!(
+            matches!(&events[..], [Event {
+            kind: EventKind::OrderNotFilled { order_id, reason: NonFillReason::InvalidTpSl },
+            ..
+        }] if order_id == "resting"),
+            "{events:?}"
+        );
+        append(&paths, &events).unwrap();
+
+        let book = fold(&read(&paths).unwrap());
+        let run = book.current_run("local").unwrap();
+        assert!(run.orders.is_empty() && run.positions.is_empty());
+        assert_eq!(run.available_usd(), 100.0);
+        let next = PriceWrite {
+            block: confirmation.block + 1,
+            ..confirmation
+        };
+        assert!(on_price(&book, &next, &params, &mut triggers).is_empty());
+    }
+}
+
+#[test]
 fn market_fill_accepts_the_exact_slippage_limit() {
     for (side, price, fills) in [
         (Side::Long, 100.2001, true),
