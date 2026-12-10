@@ -411,10 +411,14 @@ fn prepare(ctx: &PaperCtx, args: TradeCommand) -> Result<(Action, String, Submit
 impl Change {
     fn order<'a>(&self, run: &'a Run, id: &str) -> Result<&'a Order, SaiError> {
         match self {
-            Self::Cancel => run
-                .orders
-                .get(id)
-                .ok_or_else(|| invalid("No resting paper order with that ID")),
+            Self::Cancel => {
+                let order = run.orders.get(id)
+                    .ok_or_else(|| invalid("No resting paper order with that ID"))?;
+                if order.order_type == events::OrderType::Market {
+                    return Err(invalid("Only resting paper limit and stop orders can be cancelled"));
+                }
+                Ok(order)
+            }
             _ => Ok(&position(run, id)?.order),
         }
     }

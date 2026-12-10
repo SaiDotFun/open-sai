@@ -455,3 +455,32 @@ fn review_7_receipts_keep_margin_projection_close_fields_and_leveraged_size() {
     assert_eq!(receipt["fill"]["sizeCollateralBaseUnits"], Value::Null);
     assert_eq!(receipt["fill"]["sizeCollateralUsd"], Value::Null);
 }
+
+#[test]
+fn review_round_2_cannot_cancel_a_market_open_queued_for_100_blocks() {
+    let home = tempfile::tempdir().unwrap();
+    let paths = PaperPaths::new(home.path());
+    let event = |kind| Event::new("local", "test-run", Origin::Cli, kind);
+    let journal = [
+        event(EventKind::RunStarted {
+            capital_usd: 1000.0, relay_delay_blocks: 100, source: RunSource::Init,
+        }),
+        event(order("queued-btc")),
+    ];
+    append(&paths, &journal).unwrap();
+    for args in [
+        &["cancel", "queued-btc", "--wait"][..],
+        &["close", "queued-btc", "--cancel-order", "--wait"][..],
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_sai"))
+            .env("SAI_HOME", home.path())
+            .env("SAI_UPDATE_AUTO", "false")
+            .args(["paper", "--json", "trade"])
+            .args(args)
+            .output().unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        let body: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(body["error"]["message"], "Only resting paper limit and stop orders can be cancelled");
+        assert_eq!(read(&paths).unwrap(), journal);
+    }
+}
