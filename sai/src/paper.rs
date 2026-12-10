@@ -127,6 +127,7 @@ pub(crate) fn journal_error(error: std::io::Error) -> SaiError {
 
 impl PaperCommand {
     pub(crate) fn run(self, ctx: &mut PaperCtx, json: bool) -> Result<(), SaiError> {
+        let compare = matches!(&self, Self::Compare(_));
         let value = match self {
             Self::Init(args) => run::init(ctx, args),
             Self::Reset(args) => run::reset(ctx, args),
@@ -151,6 +152,12 @@ impl PaperCommand {
             Self::Replay(args) => replay::run(ctx, args),
             Self::View(args) => view::run(ctx, args),
         }?;
-        emit(ctx.output(value), json, |value| println!("{value:#}"))
+        emit(ctx.output(value), json, |value| {
+            if compare {
+                report::render_compare(value);
+            } else {
+                println!("{value:#}");
+            }
+        })
     }
 }

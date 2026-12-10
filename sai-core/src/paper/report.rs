@@ -331,7 +331,10 @@ struct EquityPoint {
     value: Valuation,
 }
 
-fn serialize_time<S: Serializer>(time: &Time, serializer: S) -> Result<S::Ok, S::Error> {
+fn serialize_time<S: Serializer>(
+    time: &Time,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
     serializer.serialize_str(&time.to_rfc3339_opts(SecondsFormat::AutoSi, true))
 }
 
@@ -818,6 +821,320 @@ fn latest_timestamp(events: &[Event], account: &str) -> Time {
         .filter_map(|event| timestamp(&event.ts).ok())
         .max()
         .unwrap_or_default()
+}
+
+pub struct Export {
+    pub journal: Vec<Value>,
+    pub fills: Vec<Value>,
+    pub closed_positions: Vec<Value>,
+    pub equity: Vec<Value>,
+}
+
+impl Report<'_> {
+    pub fn export(&self) -> Export {
+        let selected = self.selected();
+        let mut result = Export {
+            journal: selected.iter().map(|(_, event)| json!(event)).collect(),
+            fills: Vec::new(),
+            closed_positions: Vec::new(),
+            equity: self
+                .equity_points(Interval::Day)
+                .into_iter()
+                .map(|point| {
+                    let mut row = json!(point);
+                    row["account"] = json!(self.account);
+                    row["runId"] = json!(self.run.id);
+                    row
+                })
+                .collect(),
+        };
+        if selected.is_empty() {
+            return result;
+        }
+        let start = self
+            .index(self.bounds.expect("selected events have bounds").0, false);
+        let mut orders = BTreeMap::new();
+        let mut positions = BTreeMap::new();
+        for (index, (ts, event)) in
+            self.events[..start + selected.len()].iter().enumerate()
+        {
+            match &event.kind {
+                EventKind::OrderPlaced(order) => {
+                    orders.insert(&order.order_id, order);
+                }
+                EventKind::OrderFilled {
+                    order_id,
+                    position_id,
+                    price,
+                    ..
+                } => {
+                    let order = orders.get(order_id).copied();
+                    positions.insert(position_id, (*ts, *price, order));
+                    if index >= start {
+                        let mut row = json!(event);
+                        if let Some(order) = order {
+                            row["market"] = json!(order.market);
+                            row["side"] = json!(order.side);
+                            row["referencePrice"] = json!(order.reference_price);
+                        }
+                        result.fills.push(row);
+                    }
+                }
+                EventKind::PositionClosed(close)
+                | EventKind::PositionPartiallyClosed(close)
+                    if index >= start =>
+                {
+                    let mut row = json!(event);
+                    if let Some((opened, entry, order)) =
+                        positions.get(&close.position_id)
+                    {
+                        row["openedAt"] = json!(
+                            opened.to_rfc3339_opts(SecondsFormat::AutoSi, true)
+                        );
+                        row["entryPrice"] = json!(entry);
+                        row["holdSeconds"] = json!(
+                            ts.signed_duration_since(*opened).as_seconds_f64()
+                        );
+                        if let Some(order) = order {
+                            row["orderId"] = json!(order.order_id);
+                            row["market"] = json!(order.market);
+                            row["side"] = json!(order.side);
+                        }
+                    }
+                    result.closed_positions.push(row);
+                }
+                _ => {}
+            }
+        }
+        result
+    }
+
+    pub fn verify(&self) -> Value {
+        let mut audits = Audit::default();
+        let mut unchecked = BTreeSet::from([
+            "Execution fee rates are absent from the journal. Checked fee amounts and ledger totals, but not the market fee schedule.",
+            "The journal alone cannot confirm oracle fills, trigger timing, or liquidation eligibility.",
+        ]);
+        let Some((since, until)) = self.bounds else {
+            return json!({"ok": true, "eventsChecked": 0, "mismatches": [], "unchecked": ["The requested window does not overlap this run."]});
+        };
+        let mut orders = BTreeMap::new();
+        let mut positions = BTreeMap::new();
+        let mut balance = 0.0;
+        let mut fees = 0.0;
+        let mut realized = 0.0;
+        for &(ts, event) in &self.events[..self.index(until, true)] {
+            audits.event = (ts >= since).then_some(event);
+            match &event.kind {
+                EventKind::RunStarted { capital_usd, .. } => {
+                    balance = *capital_usd
+                }
+                EventKind::Funded { amount_usd } => balance += amount_usd,
+                EventKind::Withdrawn { amount_usd } => balance -= amount_usd,
+                EventKind::OrderPlaced(order) => {
+                    orders.insert(&order.order_id, order);
+                }
+                EventKind::OrderFilled {
+                    order_id,
+                    position_id,
+                    price,
+                    fee_usd,
+                    ..
+                } => {
+                    audits.fee(*fee_usd);
+                    balance -= fee_usd;
+                    if ts >= since {
+                        fees += fee_usd;
+                    }
+                    if let Some(order) = orders.remove(order_id) {
+                        positions.insert(
+                            position_id,
+                            AuditPosition {
+                                entry: *price,
+                                side: order.side,
+                                collateral: order.collateral_usd,
+                                leverage: order.leverage,
+                            },
+                        );
+                    } else {
+                        unchecked.insert("Cannot derive PnL for fills with no matching order placement.");
+                    }
+                }
+                EventKind::PositionClosed(close)
+                | EventKind::PositionPartiallyClosed(close) => {
+                    audits.fee(close.fee_usd);
+                    let mut pnl = close.pnl_usd;
+                    let partial = matches!(
+                        event.kind,
+                        EventKind::PositionPartiallyClosed(_)
+                    );
+                    if let Some(position) = positions.get_mut(&close.position_id)
+                    {
+                        if !partial && ts >= since {
+                            audits.number(
+                                "collateralUsd",
+                                position.collateral,
+                                close.collateral_usd,
+                            );
+                        }
+                        let collateral = if partial {
+                            close.collateral_usd
+                        } else {
+                            position.collateral
+                        };
+                        if position.entry > 0.0
+                            && close.price > 0.0
+                            && collateral > 0.0
+                            && position.leverage > 0.0
+                        {
+                            let price_return =
+                                close.price / position.entry - 1.0;
+                            let direction = if position.side == Side::Long {
+                                1.0
+                            } else {
+                                -1.0
+                            };
+                            pnl = (price_return
+                                * direction
+                                * position.leverage
+                                * collateral)
+                                .max(-collateral);
+                            if ts >= since {
+                                audits.number("pnlUsd", pnl, close.pnl_usd);
+                            }
+                        } else {
+                            unchecked.insert("Cannot derive PnL for closes with nonpositive price, collateral, or leverage.");
+                        }
+                        position.collateral -= collateral;
+                        if !partial {
+                            positions.remove(&close.position_id);
+                        }
+                    } else {
+                        unchecked.insert("Cannot derive PnL for closes with no matching open position.");
+                    }
+                    balance += pnl - close.fee_usd;
+                    if ts >= since {
+                        fees += close.fee_usd;
+                        realized += pnl;
+                    }
+                }
+                EventKind::LeverageChanged {
+                    position_id,
+                    leverage,
+                } => {
+                    if let Some(position) = positions.get_mut(position_id) {
+                        position.leverage = *leverage;
+                    }
+                }
+                EventKind::MarginChanged {
+                    position_id,
+                    collateral_usd,
+                } => {
+                    if let Some(position) = positions.get_mut(position_id) {
+                        position.collateral = *collateral_usd;
+                    }
+                }
+                EventKind::Gap { .. } => {
+                    unchecked.insert("A recorded price gap leaves some oracle activity unavailable.");
+                }
+                EventKind::Unknown => {
+                    unchecked.insert("The journal contains events this version cannot interpret.");
+                }
+                _ => {}
+            }
+        }
+        audits.event = None;
+        if let Some(run) = self.snapshot(until, true) {
+            audits.number("balanceUsd", balance, run.balance_usd);
+            for (id, position) in positions {
+                if let Some(recorded) = run.positions.get(id) {
+                    let field = format!("positions.{id}.collateralUsd");
+                    audits.number(
+                        &field,
+                        position.collateral,
+                        recorded.order.collateral_usd,
+                    );
+                    let field = format!("positions.{id}.leverage");
+                    audits.number(
+                        &field,
+                        position.leverage,
+                        recorded.order.leverage,
+                    );
+                } else {
+                    audits.mismatches.push(json!({"field": format!("positions.{id}"), "expected": "open", "actual": null}));
+                }
+            }
+        } else {
+            unchecked.insert("No folded run exists at the end of the window.");
+        }
+        let activity = self.activity();
+        audits.number("realizedPnlUsd", realized, activity.realized_pnl_usd);
+        audits.number("feesUsd", fees, activity.fees_usd);
+        json!({
+            "ok": audits.mismatches.is_empty(),
+            "eventsChecked": self.selected().len(),
+            "mismatches": audits.mismatches,
+            "unchecked": unchecked,
+        })
+    }
+}
+
+struct AuditPosition {
+    entry: f64,
+    side: Side,
+    collateral: f64,
+    leverage: f64,
+}
+
+#[derive(Default)]
+struct Audit<'a> {
+    event: Option<&'a Event>,
+    mismatches: Vec<Value>,
+}
+
+impl Audit<'_> {
+    fn fee(&mut self, fee: f64) {
+        if self.event.is_some() && (!fee.is_finite() || fee < 0.0) {
+            self.mismatch("feeUsd", json!("nonnegative finite amount"), fee);
+        }
+    }
+
+    fn number(&mut self, field: &str, expected: f64, actual: f64) {
+        let tolerance = 1e-6 + 1e-12 * expected.abs().max(actual.abs());
+        if !actual.is_finite()
+            || !expected.is_finite()
+            || (actual - expected).abs() > tolerance
+        {
+            self.mismatch(field, json!(expected), actual);
+        }
+    }
+
+    fn mismatch(&mut self, field: &str, expected: Value, actual: f64) {
+        let mut row =
+            json!({"field": field, "expected": expected, "actual": actual});
+        if let Some(event) = self.event {
+            row["ts"] = json!(event.ts);
+            row["kind"] = json!(event.kind)["kind"].clone();
+            let keys = match &event.kind {
+                EventKind::OrderFilled {
+                    order_id,
+                    position_id,
+                    ..
+                } => {
+                    json!({"orderId": order_id, "positionId": position_id})
+                }
+                EventKind::PositionClosed(close)
+                | EventKind::PositionPartiallyClosed(close) => {
+                    json!({"positionId": close.position_id})
+                }
+                _ => json!({}),
+            };
+            row.as_object_mut()
+                .expect("audit mismatch object")
+                .extend(keys.as_object().expect("audit keys object").clone());
+        }
+        self.mismatches.push(row);
+    }
 }
 
 #[cfg(test)]
