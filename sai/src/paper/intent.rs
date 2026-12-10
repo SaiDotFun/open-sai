@@ -189,23 +189,28 @@ pub(super) fn emit_outcome(
     render: impl FnOnce(&Value),
 ) -> Result<ExitCode, SaiError> {
     let mut exit = ExitCode::Ok;
-    if let Ok(code) = serde_json::from_value::<Code>(value["code"].clone()) {
+    if let Some((code, error)) = outcome_error(&value) {
         exit = code.exit_code();
         if json {
-            let mut error = json!({
-                "code": code,
-                "message": value["message"],
-                "retryable": exit == ExitCode::Rejected,
-                "intentKey": value["intentKey"],
-            });
-            if let Some(hint) = value.get("hint") {
-                error["hint"] = hint.clone();
-            }
             value["error"] = error;
         }
     }
     emit(value, json, render)?;
     Ok(exit)
+}
+
+pub(crate) fn outcome_error(value: &Value) -> Option<(Code, Value)> {
+    let code = serde_json::from_value::<Code>(value["code"].clone()).ok()?;
+    let mut error = json!({
+        "code": code,
+        "message": value["message"],
+        "retryable": code.exit_code() == ExitCode::Rejected,
+        "intentKey": value["intentKey"],
+    });
+    if let Some(hint) = value.get("hint") {
+        error["hint"] = hint.clone();
+    }
+    Some((code, error))
 }
 
 struct Record<'a> {

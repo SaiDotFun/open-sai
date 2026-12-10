@@ -10,6 +10,8 @@ pub(crate) mod trade;
 pub(crate) mod view;
 pub(crate) mod watch;
 
+use std::{path::Path, sync::Arc};
+
 use clap::Subcommand;
 use sai_core::{
     errors::{Code, ExitCode, SaiError},
@@ -22,6 +24,8 @@ use sai_core::{
     settings::{Environment, Flags, Settings},
 };
 use serde_json::{Value, json};
+
+type Render = fn(&Value);
 
 #[derive(Subcommand)]
 pub(crate) enum PaperCommand {
@@ -81,7 +85,7 @@ pub(crate) struct PaperCtx {
     pub account: String,
     pub account_explicit: bool,
     pub run_id: Option<String>,
-    pub settings: Settings,
+    pub settings: Arc<Settings>,
     pub origin: Origin,
 }
 
@@ -93,14 +97,30 @@ impl PaperCtx {
         command: &PaperCommand,
     ) -> Result<Self, SaiError> {
         let settings = crate::load_settings(flags, env)?;
+        Self::from_settings(
+            &env.home,
+            Arc::new(settings),
+            requested,
+            command,
+            Origin::Cli,
+        )
+    }
+
+    pub(crate) fn from_settings(
+        home: &Path,
+        settings: Arc<Settings>,
+        requested: Option<&str>,
+        command: &PaperCommand,
+        origin: Origin,
+    ) -> Result<Self, SaiError> {
         settings.validate_paper()?;
-        let paths = PaperPaths::new(&env.home);
+        let paths = PaperPaths::new(home);
         let account = match requested {
             Some(addr) if matches!(command, PaperCommand::Intent(_)) => {
                 intent::journal_address(addr)?
             }
             _ => resolve(
-                &env.home,
+                home,
                 requested.or(command.key_only_intent().then_some("local")),
             )?,
         };
@@ -114,7 +134,7 @@ impl PaperCtx {
             account_explicit: requested.is_some(),
             run_id,
             settings,
-            origin: Origin::Cli,
+            origin,
         })
     }
 
@@ -194,8 +214,26 @@ impl PaperCommand {
     }
 
     pub(crate) fn run(self, ctx: &mut PaperCtx, json: bool) -> Result<ExitCode, SaiError> {
+        let has_outcome = matches!(self, Self::Trade(_) | Self::Intent(_));
+        let (value, render) = match self {
+            Self::Engine(args) => {
+                return engine::dispatch_engine(ctx, args, json).map(|()| ExitCode::Ok);
+            }
+            Self::Tape(args) => {
+                return engine::dispatch_tape(ctx, args, json).map(|()| ExitCode::Ok);
+            }
+            command => command.result(ctx)?,
+        };
+        if has_outcome {
+            return intent::emit_outcome(value, json, render);
+        }
+        emit(value, json, render)?;
+        Ok(ExitCode::Ok)
+    }
+
+    pub(crate) fn result(self, ctx: &mut PaperCtx) -> Result<(Value, Render), SaiError> {
         let pretty = |value: &Value| println!("{value:#}");
-        let (value, render): (_, fn(&Value)) = match self {
+        let (value, render): (_, Render) = match self {
             Self::Init(args) => (run::init(ctx, args), run::render_start),
             Self::Reset(args) => (run::reset(ctx, args), run::render_start),
             Self::Fund(args) => (run::fund(ctx, args), run::render_cash),
@@ -203,10 +241,10 @@ impl PaperCommand {
             Self::Runs => (run::runs(ctx), run::render_runs),
             Self::Journal(args) => (journal::run(ctx, args), journal::render),
             Self::Trade(args) => {
-                return intent::emit_outcome(trade::run(ctx, args)?, json, trade::render);
+                return Ok((trade::run(ctx, args)?, trade::render));
             }
             Self::Intent(args) => {
-                return intent::emit_outcome(intent::run(ctx, args)?, json, intent::render);
+                return Ok((intent::run(ctx, args)?, intent::render));
             }
             Self::Account(args) => (account::run(ctx, args), account::render),
             Self::Orders(args) => (orders::orders(ctx, args), orders::render),
@@ -217,17 +255,11 @@ impl PaperCommand {
             Self::Compare(args) => (report::compare(ctx, args), report::render_compare),
             Self::Export(args) => (report::export(ctx, args), pretty),
             Self::Verify(args) => (report::verify(ctx, args), pretty),
-            Self::Engine(args) => {
-                return engine::dispatch_engine(ctx, args, json).map(|()| ExitCode::Ok);
-            }
-            Self::Tape(args) => {
-                return engine::dispatch_tape(ctx, args, json).map(|()| ExitCode::Ok);
-            }
+            Self::Engine(_) | Self::Tape(_) => unreachable!("streaming commands dispatch in run"),
             Self::Watch(args) => (watch::run(ctx, args), pretty),
             Self::Replay(args) => (replay::run(ctx, args), pretty),
             Self::View(args) => (view::run(ctx, args), pretty),
         };
-        emit(ctx.output(value?), json, render)?;
-        Ok(ExitCode::Ok)
+        Ok((ctx.output(value?), render))
     }
 }
