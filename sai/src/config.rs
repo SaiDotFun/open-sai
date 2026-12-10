@@ -56,7 +56,11 @@ impl ConfigCommand {
                         let spec = key.spec();
                         let value = format_json(&key.public_value(resolved.value(key)));
                         let source = resolved.source(key).as_str();
-                        println!("{} = {value}  # {source}, {}", spec.name, spec.env);
+                        if let Some(env) = spec.env {
+                            println!("{} = {value}  # {source}, {env}", spec.name);
+                        } else {
+                            println!("{} = {value}  # {source}", spec.name);
+                        }
                     }
                 }
             }
@@ -130,11 +134,13 @@ fn parse_key(name: &str) -> Result<Key, SaiError> {
 }
 
 fn warn_override(env: &Environment, key: Key) {
-    if env.is_set(key) {
-        let spec = key.spec();
+    let spec = key.spec();
+    if let Some(variable) = spec.env
+        && env.is_set(key)
+    {
         eprintln!(
-            "Warning: {} is set and overrides {} in the file",
-            spec.env, spec.name
+            "Warning: {variable} is set and overrides {} in the file",
+            spec.name
         );
     }
 }
