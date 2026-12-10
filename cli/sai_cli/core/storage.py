@@ -251,24 +251,7 @@ def _save_accounts(accounts: dict[str, Any]) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as output:
             output.write(json.dumps(envelope))
-        path = root / "sessions.json"
-        os.replace(temp, path)
-    finally:
-        Path(temp).unlink(missing_ok=True)
-    # Publish the address and exact store generation while holding sessions.lock.
-    stat = path.stat()
-    generation = [
-        stat.st_dev,
-        stat.st_ino,
-        stat.st_size,
-        *divmod(stat.st_mtime_ns, 1_000_000_000),
-        *divmod(stat.st_ctime_ns, 1_000_000_000),
-    ]
-    fd, temp = tempfile.mkstemp(dir=root, prefix=".active-account-")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as output:
-            json.dump({"generation": generation, "address": accounts["active"]}, output)
-        os.replace(temp, root / "active-account")
+        os.replace(temp, root / "sessions.json")
     finally:
         Path(temp).unlink(missing_ok=True)
     try:
@@ -305,7 +288,6 @@ def _locked() -> Generator[None]:
 
 
 def _remove_files() -> None:
-    (home() / "active-account").unlink(missing_ok=True)
     _sessions_path().unlink(missing_ok=True)
     _v2_path().unlink(missing_ok=True)
 

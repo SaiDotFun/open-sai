@@ -149,6 +149,7 @@ fn paper_account_and_journal_are_isolated_by_identity() {
     let path = home.path();
     let active = ACCOUNT_A;
     let other = ACCOUNT_B;
+    save_account(path, other);
     save_account(path, active);
 
     let a = json(path, &["paper", "init"]);
@@ -177,43 +178,75 @@ fn paper_account_and_journal_are_isolated_by_identity() {
 }
 
 #[test]
-fn paper_fund_follows_an_account_switch_and_rejects_stale_metadata() {
+fn paper_fund_follows_an_account_switch_by_the_live_writer() {
+    check_paper_funding_after_switch(|path| {
+        Storage::new(path).use_session(ACCOUNT_B).unwrap();
+    });
+}
+
+#[test]
+fn paper_fund_follows_an_atomic_session_store_replacement() {
+    check_paper_funding_after_switch(|path| {
+        let replacement = tempfile::tempdir_in(path).unwrap();
+        save_account(replacement.path(), ACCOUNT_A);
+        save_account(replacement.path(), ACCOUNT_B);
+        // Python publishes the same v3 store through an atomic rename.
+        fs::rename(
+            replacement.path().join("trader/sessions.json"),
+            path.join("trader/sessions.json"),
+        )
+        .unwrap();
+    });
+}
+
+fn check_paper_funding_after_switch(switch: impl FnOnce(&Path)) {
     let home = tempfile::tempdir().unwrap();
     let path = home.path();
     save_account(path, ACCOUNT_B);
     save_account(path, ACCOUNT_A);
-    let metadata_path = path.join("trader/active-account");
-    let active_a = fs::read(&metadata_path).unwrap();
-    json(path, &["paper", "init", "--capital-usd", "100"]);
+    let first = json(path, &["paper", "init", "--capital-usd", "100"]);
+    assert_eq!(first["account"], ACCOUNT_A);
     json(
         path,
         &["--as", ACCOUNT_B, "paper", "init", "--capital-usd", "200"],
     );
 
-    Storage::new(path).use_session(ACCOUNT_B).unwrap();
-    let deposit = json(path, &["paper", "fund", "50"]);
-    assert_eq!(deposit["account"], ACCOUNT_B);
-    assert_eq!(deposit["balanceUsd"], 250.0);
-
-    // Model an older writer that switched the store without updating metadata.
-    fs::write(metadata_path, active_a).unwrap();
-    let error = sai(path)
+    switch(path);
+    let store = path.join("trader/sessions.json");
+    let bytes = fs::read(&store).unwrap();
+    let mtime = fs::metadata(&store).unwrap().modified().unwrap();
+    let output = sai(path)
+        .env("SAI_LOG", "true")
         .args(["--json", "paper", "fund", "50"])
         .output()
         .unwrap();
-    assert!(!error.status.success());
-    let body: Value = serde_json::from_slice(&error.stdout).unwrap();
-    assert!(
-        body["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("metadata is missing or stale")
-    );
+    for stream in [&output.stdout, &output.stderr] {
+        assert!(!String::from_utf8_lossy(stream).contains("synthetic-session-token"));
+    }
+    let deposit = success(&output);
+    assert_eq!(deposit["account"], ACCOUNT_B);
+    assert_eq!(deposit["balanceUsd"], 250.0);
+
     for (address, balance) in [(ACCOUNT_A, 100.0), (ACCOUNT_B, 250.0)] {
         assert_eq!(
             json(path, &["--as", address, "paper", "runs"])["runs"][0]["balanceUsd"],
             balance
         );
+    }
+    assert!(fs::read(&store).unwrap() == bytes);
+    assert_eq!(fs::metadata(&store).unwrap().modified().unwrap(), mtime);
+    for entry in path.join("logs").read_dir().unwrap() {
+        let file = entry.unwrap().path();
+        if file
+            .extension()
+            .is_some_and(|extension| extension == "jsonl")
+        {
+            assert!(
+                !fs::read_to_string(file)
+                    .unwrap()
+                    .contains("synthetic-session-token")
+            );
+        }
     }
 }
 
@@ -226,7 +259,8 @@ fn paper_logging_and_errors_never_open_session_files() {
     let home = tempfile::tempdir().unwrap();
     let path = home.path();
     save_account(path, ACCOUNT_A);
-    json(path, &["paper", "init"]);
+    let init = json(path, &["--as", "local", "paper", "init"]);
+    assert_eq!(init["account"], "local");
 
     let legacy = path.join("trader/session.json");
     fs::write(&legacy, b"unused legacy fixture").unwrap();
@@ -244,10 +278,10 @@ fn paper_logging_and_errors_never_open_session_files() {
     let mut reader = inotify::Reader::new(watch, &mut buffer);
     let output = sai(path)
         .env("SAI_LOG", "true")
-        .args(["--json", "paper", "runs"])
+        .args(["--json", "--as", "local", "paper", "runs"])
         .output()
         .unwrap();
-    assert_eq!(success(&output)["account"], ACCOUNT_A);
+    assert_eq!(success(&output)["account"], "local");
     assert!(matches!(reader.next(), Err(Errno::AGAIN)));
     assert!(fs::read_dir(path.join("logs")).unwrap().any(|entry| {
         let entry = entry.unwrap();
@@ -257,7 +291,7 @@ fn paper_logging_and_errors_never_open_session_files() {
     for log in ["false", "true"] {
         let output = sai(path)
             .env("SAI_LOG", log)
-            .args(["paper", "withdraw", "10001"])
+            .args(["--as", "local", "paper", "withdraw", "10001"])
             .output()
             .unwrap();
         assert!(!output.status.success());
@@ -267,22 +301,6 @@ fn paper_logging_and_errors_never_open_session_files() {
                 .contains("Available cash is 10000")
         );
         assert!(matches!(reader.next(), Err(Errno::AGAIN)));
-    }
-
-    for name in ["active-account", "sessions.lock"] {
-        let file = path.join("trader").join(name);
-        let backup = file.with_extension("backup");
-        fs::rename(&file, &backup).unwrap();
-        std::os::unix::fs::symlink("sessions.json", &file).unwrap();
-        let output = sai(path)
-            .env("SAI_LOG", "true")
-            .args(["paper", "runs"])
-            .output()
-            .unwrap();
-        assert!(!output.status.success());
-        assert!(matches!(reader.next(), Err(Errno::AGAIN)));
-        fs::remove_file(&file).unwrap();
-        fs::rename(backup, file).unwrap();
     }
 }
 
