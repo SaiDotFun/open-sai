@@ -254,6 +254,7 @@ fn margin_and_leverage_keep_position_size_until_partial_close() {
                 EventKind::MarginChanged {
                     position_id: "position".into(),
                     collateral_usd: 100.0,
+                    leverage: Some(2.0),
                 },
             ),
             change(
@@ -271,7 +272,15 @@ fn margin_and_leverage_keep_position_size_until_partial_close() {
         ],
     )
     .unwrap();
-    let book = fold(&read(&paths).unwrap());
+    let events = read(&paths).unwrap();
+    assert!(events.iter().any(|event| matches!(
+        event.kind,
+        EventKind::MarginChanged {
+            leverage: Some(2.0),
+            ..
+        }
+    )));
+    let book = fold(&events);
     let position = &book.current_run("local").unwrap().positions["position"];
     assert!((position.order.leverage - 2.0).abs() < 1e-9);
     assert_eq!(position.order.collateral_usd, 75.0);

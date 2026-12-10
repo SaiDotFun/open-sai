@@ -482,6 +482,7 @@ impl Change {
                 EventKind::MarginChanged {
                     position_id,
                     collateral_usd,
+                    leverage: Some(order.leverage),
                 }
             }
         };

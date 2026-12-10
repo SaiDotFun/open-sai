@@ -251,6 +251,12 @@ pub enum EventKind {
         position_id: String,
         #[serde(deserialize_with = "decimal")]
         collateral_usd: f64,
+        #[serde(
+            default,
+            deserialize_with = "optional_decimal",
+            skip_serializing_if = "Option::is_none"
+        )]
+        leverage: Option<f64>,
     },
     EngineStarted,
     EngineStopped,
