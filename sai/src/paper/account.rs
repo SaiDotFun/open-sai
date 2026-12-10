@@ -31,6 +31,9 @@ pub(crate) enum AccountCommand {
         addr: Option<String>,
     },
     /// List paper positions and pending orders.
+    ///
+    /// JSON state.positionValue is post-entry-fee collateral plus capped price PnL,
+    /// in USDC base units before exit fees.
     Positions { addr: Option<String> },
     /// Show starting capital, cash, margin, and equity.
     Balances {
@@ -273,7 +276,7 @@ fn position_row(position: &Position, mark: Option<&Mark>, now: DateTime<Utc>) ->
         "liquidationDistancePercent": distance(price, liquidation, !long),
         "takeProfitDistancePercent": distance(price, order.tp, long),
         "stopLossDistancePercent": distance(price, order.sl, !long),
-        "unrealizedPnlUsd": pnl_pct.map(|pct| collateral * (pct / 100.0).max(-1.0)),
+        "unrealizedPnlUsd": pnl_pct.map(|pct| collateral * (pct / 100.0).clamp(-1.0, 9.0)),
         "unrealizedPnlPercent": pnl_pct,
         "unrealizedPnlBasis": PNL_BASIS,
         "openedAt": position.opened_at,
