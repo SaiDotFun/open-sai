@@ -32,7 +32,11 @@ struct StdioMcp {
 
 impl StdioMcp {
     fn start(home: &Path) -> Self {
-        let mut child = sai(home)
+        Self::start_command(sai(home))
+    }
+
+    fn start_command(mut command: Command) -> Self {
+        let mut child = command
             .args(["mcp", "serve"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -101,6 +105,96 @@ impl StdioMcp {
         assert_eq!(&value["runId"], run_id, "{name}: {value}");
         value
     }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn paper_stdio_never_refreshes_or_writes_sessions() {
+    use std::{fs, mem::MaybeUninit, time::Instant};
+
+    use rustix::{fs::inotify, io::Errno};
+    use sai_core::storage::{Session, Storage};
+    use zeroize::Zeroizing;
+
+    let home = tempdir().unwrap();
+    let mut command = sai(home.path());
+    command.env("SAI_LOG", "1");
+    let mut mcp = StdioMcp::start_command(command);
+    let logs = home.path().join("logs");
+    let wait_for_log = |event: &str, tool: Option<&str>| {
+        let start = Instant::now();
+        loop {
+            let found = fs::read_dir(&logs)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .any(|entry| {
+                    entry.file_name().to_string_lossy().starts_with("mcp-")
+                        && fs::read_to_string(entry.path()).is_ok_and(|text| {
+                            text.lines().any(|line| {
+                                serde_json::from_str::<Value>(line).is_ok_and(|row| {
+                                    row["event"] == event
+                                        && tool.is_none_or(|name| row["tool"] == name)
+                                })
+                            })
+                        })
+                });
+            if found {
+                return;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "{event} for {tool:?}"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+    };
+    // Seed after the startup events have drained. Those events belong to the live server.
+    wait_for_log("mcp.server_start", None);
+    let addr = "0x1111111111111111111111111111111111111111";
+    Storage::new(home.path())
+        .save_session(Session::new(
+            Zeroizing::new("synthetic-paper-mcp-session-test".into()),
+            addr.into(),
+            "2099-01-01T00:00:00Z".into(),
+            "https://keeper.invalid/graphql".into(),
+        ))
+        .unwrap();
+    let sessions = home.path().join("trader/sessions.json");
+    let before = fs::read(&sessions).unwrap();
+    let notify = inotify::init(inotify::CreateFlags::NONBLOCK).unwrap();
+    inotify::add_watch(&notify, &sessions, inotify::WatchFlags::ALL_EVENTS).unwrap();
+    let mut buffer = [MaybeUninit::uninit(); 512];
+    let mut watched = inotify::Reader::new(notify, &mut buffer);
+
+    let invalid = mcp.call("paper_fund", json!({"addr": "local"}));
+    assert_eq!(invalid["isError"], true);
+    wait_for_log("mcp.tool_result", Some("paper_fund"));
+    assert_eq!(watched.next().unwrap_err(), Errno::AGAIN);
+
+    let value = mcp.value("paper_account_balances", json!({}));
+    assert_eq!(value["account"], addr);
+    wait_for_log("mcp.tool_result", Some("paper_account_balances"));
+    let mut opens = 0;
+    loop {
+        match watched.next() {
+            Ok(event) => {
+                let flags = event.events();
+                assert!(
+                    inotify::ReadFlags::OPEN
+                        .union(inotify::ReadFlags::ACCESS)
+                        .union(inotify::ReadFlags::CLOSE_NOWRITE)
+                        .contains(flags),
+                    "{flags:?}"
+                );
+                opens += usize::from(flags.contains(inotify::ReadFlags::OPEN));
+            }
+            Err(Errno::AGAIN) => break,
+            Err(error) => panic!("{error}"),
+        }
+    }
+    assert_eq!(opens, 1, "only account selection reads the session store");
+    assert!(fs::read(sessions).unwrap() == before);
 }
 
 impl Drop for StdioMcp {

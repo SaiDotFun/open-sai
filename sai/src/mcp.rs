@@ -121,6 +121,7 @@ impl ServeArgs {
             install: install::Installation::detect(),
             local_ledger_slots: Arc::new(Semaphore::new(2)),
             trade_slots: Arc::new(Semaphore::new(2)),
+            paper_trade_slots: Arc::new(Semaphore::new(2)),
             reconcile_slots: Arc::new(Semaphore::new(8)),
             wait_slots: Arc::new(Semaphore::new(stdio::MAX_IN_FLIGHT)),
             log_slots: Arc::new(Semaphore::new(2)),
@@ -159,6 +160,7 @@ struct SaiMcp {
     install: install::Installation,
     local_ledger_slots: Arc<Semaphore>,
     trade_slots: Arc<Semaphore>,
+    paper_trade_slots: Arc<Semaphore>,
     reconcile_slots: Arc<Semaphore>,
     wait_slots: Arc<Semaphore>,
     log_slots: Arc<Semaphore>,
@@ -195,7 +197,7 @@ impl SaiMcp {
         call_id: &str,
     ) -> Result<Value, SaiError> {
         if name.starts_with("paper_") {
-            return self.paper_tool(name, args).await;
+            return Ok(self.paper_tool(name, args).await);
         }
         let addr = args
             .get("addr")
@@ -599,7 +601,13 @@ impl ServerHandler for SaiMcp {
         let tool = TOOLS.iter().find(|tool| tool.name == name);
         let started = Instant::now();
         let call_id = Uuid::new_v4().simple().to_string();
-        let events = self.events().with_tool(
+        let is_paper = tool.is_some_and(|tool| tool.name.starts_with("paper_"));
+        let events = if is_paper {
+            self.events().without_token_refresh()
+        } else {
+            self.events()
+        }
+        .with_tool(
             if tool.is_some() { name } else { "unknown" },
             &call_id[..12],
         );
@@ -644,7 +652,11 @@ impl ServerHandler for SaiMcp {
                 tool_result(value)
             }
             Err(message) => {
-                let message = log::redact(&self.env.home, &message);
+                let message = if is_paper {
+                    message
+                } else {
+                    log::redact(&self.env.home, &message)
+                };
                 let first = tool.and_then(|_| message.lines().next());
                 events.event(
                     "mcp.tool_result",
@@ -790,12 +802,42 @@ mod tests {
             install: install::Installation::detect(),
             local_ledger_slots: Arc::new(Semaphore::new(2)),
             trade_slots: Arc::new(Semaphore::new(2)),
+            paper_trade_slots: Arc::new(Semaphore::new(2)),
             reconcile_slots: Arc::new(Semaphore::new(8)),
             // No wait slot frees up, so each wait runs out its whole timeout.
             wait_slots: Arc::new(Semaphore::new(0)),
             log_slots: Arc::new(Semaphore::new(2)),
             overview_slots: Arc::new(Semaphore::new(2)),
         }
+    }
+
+    #[test]
+    fn paper_trade_runs_while_live_trade_permits_are_held() {
+        let home = tempfile::tempdir().unwrap();
+        let server = queued_server(home.path());
+        let _live_trades = server.trade_slots.try_acquire_many(2).unwrap();
+        let args = json!({
+            "addr": "local", "market_id": "BTC", "side": "long", "order_type": "market",
+            "amount": "100", "leverage": "2", "slippage": "1"
+        });
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        let result = runtime.block_on(async {
+            tokio::time::timeout(
+                Duration::from_secs(2),
+                server.paper_tool("paper_trade_open", args.as_object().unwrap()),
+            )
+            .await
+            .expect("paper dispatch must run without acquiring a live trade permit")
+        });
+        assert!(
+            result["error"]
+                .as_str()
+                .unwrap()
+                .contains("No active paper run")
+        );
     }
 
     #[test]

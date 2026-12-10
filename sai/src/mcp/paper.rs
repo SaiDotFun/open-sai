@@ -236,20 +236,16 @@ fn tool(
 }
 
 impl SaiMcp {
-    pub(super) async fn paper_tool(
-        &self,
-        name: &str,
-        args: &Map<String, Value>,
-    ) -> Result<Value, SaiError> {
+    pub(super) async fn paper_tool(&self, name: &str, args: &Map<String, Value>) -> Value {
         let addr = args.get("addr").and_then(Value::as_str);
         let command = match command(name, args) {
             Ok(command) => command,
-            Err(error) => return Ok(failure(error, None)),
+            Err(error) => return failure(error, None),
         };
         let addr = addr.map(str::to_owned);
         let slots = match &command {
             PaperCommand::Intent(IntentCommand::Wait { .. }) => &self.wait_slots,
-            PaperCommand::Trade(_) => &self.trade_slots,
+            PaperCommand::Trade(_) => &self.paper_trade_slots,
             _ => &self.local_ledger_slots,
         };
         let home = self.env.home.clone();
@@ -266,6 +262,7 @@ impl SaiMcp {
             })
         })
         .await
+        .unwrap_or_else(|error| failure(error, None))
     }
 
     pub(super) async fn paper_info(&self) -> Value {
