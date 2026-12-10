@@ -330,18 +330,10 @@ fn review_7_matches_live_base_unit_encoding_and_discriminators() {
             EventKind::Funded { amount_usd: 100.0 },
             EventKind::OrderPlaced(Order {
                 order_id: "limit".into(),
-                market: "BTC".into(),
-                side: Side::Long,
                 order_type: OrderType::Limit,
-                collateral_usd: 100.0,
-                leverage: 2.0,
                 trigger_price: Some(90.0),
-                slippage_pct: 1.0,
-                tp: None,
-                sl: None,
-                reference_price: 100.0,
                 placed_block: 51_882_141,
-                reason: None,
+                ..review_order("BTC", Side::Long, 2.0)
             }),
         ],
     );
@@ -385,6 +377,47 @@ fn review_7_matches_live_base_unit_encoding_and_discriminators() {
     assert_eq!(balance["token_info"], live_balance["token_info"]);
     assert!(balance["amount"].is_string());
     assert!(sai_core::overview::is_usdc_balance(balance));
+    keeper.join().unwrap();
+}
+
+#[test]
+fn review_8_reports_waiting_market_orders_as_pending_in_every_view() {
+    let home = review_position("BTC", Side::Long, 2.0);
+    append_review(
+        &home,
+        [
+            EventKind::Funded { amount_usd: 100.0 },
+            EventKind::OrderPlaced(Order {
+                order_id: "queued".into(),
+                placed_block: 51_882_141,
+                ..review_order("BTC", Side::Long, 2.0)
+            }),
+        ],
+    );
+    let (endpoint, keeper) = keeper_with_price(6, 100.0);
+    for args in [&["orders"][..], &["orders", "--all"]] {
+        let value = read(&home, args, Some(&endpoint));
+        let rows = value["orders"].as_array().unwrap();
+        let queued = rows.iter().find(|row| row["orderId"] == "queued").unwrap();
+        assert_eq!(queued["type"], "market");
+        assert_eq!(queued["status"], "pending");
+        assert!(queued["triggerPrice"].is_null());
+        assert!(queued["distancePercent"].is_null());
+    }
+    let overview = read(
+        &home,
+        &["account", "overview", "--as", ACCOUNT],
+        Some(&endpoint),
+    );
+    let queued = &overview["queuedMarketOrders"]["data"][0];
+    assert_eq!(queued["id"], "queued");
+    assert_eq!(queued["status"], "pending");
+    assert!(
+        overview["pendingOrders"]["data"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
     keeper.join().unwrap();
 }
 
@@ -449,21 +482,7 @@ fn review_position(market: &str, side: Side, leverage: f64) -> TempDir {
                 relay_delay_blocks: 2,
                 source: RunSource::Init,
             },
-            EventKind::OrderPlaced(Order {
-                order_id: "entry".into(),
-                market: market.into(),
-                side,
-                order_type: OrderType::Market,
-                collateral_usd: 100.0,
-                leverage,
-                trigger_price: None,
-                slippage_pct: 1.0,
-                tp: None,
-                sl: None,
-                reference_price: 100.0,
-                placed_block: 51_882_137,
-                reason: None,
-            }),
+            EventKind::OrderPlaced(review_order(market, side, leverage)),
             EventKind::OrderFilled {
                 order_id: "entry".into(),
                 position_id: "position".into(),
@@ -475,6 +494,24 @@ fn review_position(market: &str, side: Side, leverage: f64) -> TempDir {
         ],
     );
     home
+}
+
+fn review_order(market: &str, side: Side, leverage: f64) -> Order {
+    Order {
+        order_id: "entry".into(),
+        market: market.into(),
+        side,
+        order_type: OrderType::Market,
+        collateral_usd: 100.0,
+        leverage,
+        trigger_price: None,
+        slippage_pct: 1.0,
+        tp: None,
+        sl: None,
+        reference_price: 100.0,
+        placed_block: 51_882_137,
+        reason: None,
+    }
 }
 
 fn review_close(collateral_usd: f64, pnl_usd: f64, fee_usd: f64) -> Close {

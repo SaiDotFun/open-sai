@@ -235,11 +235,7 @@ fn pending_row(order: &Order, mark: Option<&Mark>) -> Value {
     let mut row = order_fields(order, mark, order.collateral_usd);
     let price = mark.map(|mark| mark.price);
     row["id"] = json!(order.order_id);
-    row["status"] = json!(if order.order_type == OrderType::Market {
-        "pending"
-    } else {
-        "resting"
-    });
+    row["status"] = json!(super::orders::entry_status(order));
     row["triggerPriceUsd"] = json!(order.trigger_price);
     row["markPriceUsd"] = json!(price);
     row["armedBlock"] = json!(order.trigger_price.map(|_| order.placed_block));
