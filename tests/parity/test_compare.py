@@ -8,6 +8,7 @@ import pytest
 from compare import (
     LEDGER,
     MIN_SQLITE_SCHEMA,
+    PAPER_MCP_INSTRUCTIONS,
     SQLITE_SCHEMA_REQUIREMENT,
     Entry,
     InvalidLogTime,
@@ -16,6 +17,7 @@ from compare import (
     ledger,
     mask_doctor_stream,
     mask_overview_stdout,
+    project_paper_instructions,
     snapshot,
     sqlite_schema,
     stdout,
@@ -747,6 +749,15 @@ def test_mcp_masks_output_schemas_in_parsed_and_wire_listings(tmp_path: Path) ->
     assert 'Lists \\"outputSchema\\": {} in prose.' in listing["result"]["_schemaWire"]
     with pytest.raises(ValueError, match="describe an object"):
         decode_inventory({"type": "string"})
+
+
+def test_mcp_projects_only_the_expected_paper_instructions() -> None:
+    legacy = "- Before any trade, call the matching preview_* tool.\n"
+    live = legacy.replace("any trade", "any live trade")
+    assert project_paper_instructions(legacy) == legacy
+    assert project_paper_instructions(live + PAPER_MCP_INSTRUCTIONS) == legacy
+    changed = live + PAPER_MCP_INSTRUCTIONS + "- Unexpected instruction.\n"
+    assert project_paper_instructions(changed) == changed
 
 
 def test_mcp_compares_schema_property_order(tmp_path: Path) -> None:
