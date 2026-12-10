@@ -294,7 +294,7 @@ fn verification_names_bad_close_fields_and_reconciles_their_ledger_effects() {
 
 #[test]
 fn liquidation_loses_remaining_margin_and_checks_both_fee_components() {
-    let mut liquidation = close(25.0, 100.0, -89.1, 9.9);
+    let mut liquidation = close(59.0, 100.0, -89.1, 9.9);
     liquidation.close_type = CloseType::Liquidation;
     let mut events = vec![
         start(),
@@ -438,5 +438,56 @@ fn verification_flags_zero_cash_fills_and_closes_after_terminal_orders() {
         assert_eq!(mismatches[1]["field"], "positionId");
         assert_eq!(mismatches[1]["kind"], "position_closed");
         assert_eq!(mismatches[1]["positionId"], "position-1");
+    }
+}
+
+#[test]
+fn reports_and_verification_agree_with_the_nine_times_payout_cap() {
+    use crate::paper::rules::{RuleParams, close_position};
+
+    // Use a recorded Keeper mark 25% above the order's entry.
+    let write: PriceWrite = serde_json::from_str(
+        r#"{"market":"BTC/USD","price":48013.85,"block":51882414,"ts":"2026-12-10T08:44:18.587475Z"}"#,
+    ).unwrap();
+    let entry = write.price / 1.25;
+    let tape = PriceTape::new([write.clone()]).unwrap();
+    let params = RuleParams::from_quote(
+        &json!({"min_leverage":"1", "max_leverage":"100"}),
+        0,
+        json!({"min_position_size_usd":"2000000000", "open_fee_p":"0.0005", "close_fee_p":"0.0005", "trigger_order_fee_p":"0.0001"}),
+    ).unwrap();
+
+    for (open_fee, capped_profit) in [(0.0, 900.0), (5.0, 855.0)] {
+        let mut fill = fill(entry);
+        let EventKind::OrderFilled { fee_usd, .. } = &mut fill else {
+            unreachable!()
+        };
+        *fee_usd = open_fee;
+        let mut events = vec![
+            start(),
+            event("08:25:00", order("order,1", entry, 100.0, 50.0)),
+            event("08:30:00", fill),
+        ];
+        let (journal, book) = load_journal(&events);
+        let open = report(&journal, &book, &tape, Window::default(), "08:45:00");
+        let pnl = open.pnl(Some(GroupBy::Market));
+        let equity = 1000.0 - open_fee + capped_profit;
+        near(&pnl["unrealizedPnlUsd"], capped_profit);
+        near(&pnl["groups"][0]["unrealizedPnlUsd"], capped_profit);
+        near(&open.equity(Interval::Hour)[0]["equityUsd"], equity);
+        near(&open.stats()["returnPct"], (equity - 1000.0) / 10.0);
+
+        let position = &book.current_run("local").unwrap().positions["position-1"];
+        let settlement = close_position(position, &write, CloseType::User, &params).unwrap();
+        assert_eq!(settlement.pnl_usd, capped_profit);
+        let close_fee = settlement.fee_usd;
+        events.push(event("08:46:00", EventKind::PositionClosed(settlement)));
+        let (journal, book) = load_journal(&events);
+        let closed = report(&journal, &book, &tape, Window::default(), "08:47:00");
+        let verify = closed.verify();
+        assert_eq!(verify["ok"], true, "{verify}");
+        near(&verify["computed"]["realizedPnlUsd"], capped_profit);
+        near(&closed.pnl(None)["realizedPnlUsd"], capped_profit);
+        near(&closed.stats()["maxDrawdownUsd"], open_fee.max(close_fee));
     }
 }

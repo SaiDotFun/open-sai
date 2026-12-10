@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use super::{
     engine::PriceWrite,
     events::{Close, CloseType, Event, EventKind, Origin, Side},
+    rules::MAX_PROFIT_MULTIPLIER,
     state::{PaperBook, Position, Run, fold_into},
 };
 
@@ -136,12 +137,14 @@ fn mark_position(
     inclusive: bool,
 ) -> Option<f64> {
     tape.mark(position, time, inclusive).map(|price| {
+        let remaining = (position.order.collateral_usd - position.open_fee_usd).max(0.0);
         position_pnl(
             position.order.side,
             position.entry_price,
             price,
             position.order.collateral_usd * position.order.leverage,
         )
+        .min(MAX_PROFIT_MULTIPLIER * remaining)
     })
 }
 
@@ -943,8 +946,13 @@ impl Report<'_> {
                     } else {
                         unchecked.insert("Cannot derive PnL for closes with nonpositive price, collateral, or leverage.");
                     }
-                    position.collateral -= collateral;
-                    if !partial {
+                    if partial {
+                        if position.collateral > 0.0 {
+                            position.open_fee *=
+                                (1.0 - collateral / position.collateral).clamp(0.0, 1.0);
+                        }
+                        position.collateral -= collateral;
+                    } else {
                         positions.remove(&close.position_id);
                     }
                     if fee == close.fee_usd {
@@ -1021,23 +1029,35 @@ struct AuditPosition {
 
 impl AuditPosition {
     fn settlement(&self, close: &Close, collateral: f64) -> Option<(f64, f64)> {
-        if self.entry <= 0.0 || close.price <= 0.0 || collateral <= 0.0 || self.leverage <= 0.0 {
+        if self.entry <= 0.0
+            || close.price <= 0.0
+            || collateral <= 0.0
+            || self.collateral <= 0.0
+            || self.leverage <= 0.0
+        {
             return None;
         }
         let direction = if self.side == Side::Long { 1.0 } else { -1.0 };
         let price_return = direction * (close.price / self.entry - 1.0);
-        if close.close_type == CloseType::User {
-            return Some((price_return * self.leverage * collateral, close.fee_usd));
-        }
-        // Automatic closes settle against margin remaining after the opening fee.
-        let margin = (collateral - self.open_fee).max(0.0);
-        let fee = if close.close_type == CloseType::Liquidation {
+        let opening_fee_share = self.open_fee * (collateral / self.collateral).min(1.0);
+        let margin = (collateral - opening_fee_share).max(0.0);
+        if close.close_type == CloseType::Liquidation {
             // The two 5% components each round down to a whole USDC base unit.
-            2.0 * ((margin * 1e6).round() / 20.0).floor() / 1e6
-        } else {
-            close.fee_usd
-        };
-        let pnl = (price_return * self.leverage * margin).max(fee - margin);
+            let fee = 2.0 * ((margin * 1e6).round() / 20.0).floor() / 1e6;
+            return Some((fee - margin, fee));
+        }
+        let fee = close.fee_usd;
+        let cap = MAX_PROFIT_MULTIPLIER * margin;
+        let pnl = (price_return * self.leverage * margin)
+            .min(cap)
+            .max(fee - margin);
+        if close.close_type == CloseType::User {
+            // Earlier user closes and reset settlements priced the gross collateral.
+            let legacy = (price_return * self.leverage * collateral).min(cap);
+            if (legacy - close.pnl_usd).abs() < (pnl - close.pnl_usd).abs() {
+                return Some((legacy, fee));
+            }
+        }
         Some((pnl, fee))
     }
 }
