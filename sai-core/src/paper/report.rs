@@ -221,11 +221,12 @@ impl<'a> Report<'a> {
         for event in events {
             if let (Origin::Engine, EventKind::Gap { from_ts, to_ts, .. }) =
                 (&event.origin, &event.kind)
+                && since <= until
+                && timestamp(from_ts)? <= until
+                && since <= timestamp(to_ts)?
             {
-                if since <= until && timestamp(from_ts)? <= until && since <= timestamp(to_ts)? {
-                    // A gap can be recorded after an overlapping run or window ended.
-                    run_events.push((timestamp(&event.ts)?.clamp(since, until), event));
-                }
+                // A gap can be recorded after an overlapping run or window ended.
+                run_events.push((timestamp(&event.ts)?.clamp(since, until), event));
             }
         }
         run_events.sort_by_key(|&(time, _)| time);
