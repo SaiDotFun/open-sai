@@ -151,7 +151,9 @@ fn write_tape(paths: &PaperPaths, marks: &[(u64, &str, f64)]) {
 fn paper_settings_and_cash_commands_use_the_same_profile() {
     let home = tempfile::tempdir().unwrap();
     let path = home.path();
-    let defaults = json(path, &["config", "list"]);
+    let general = json(path, &["config", "list"]);
+    assert!(general["settings"].get("paper.capital_usd").is_none());
+    let defaults = json(path, &["config", "list", "--paper"]);
     let settings = &defaults["settings"];
     assert_eq!(settings["paper.capital_usd"]["value"], 10_000);
     assert_eq!(settings["paper.relay_delay_blocks"]["value"], 2);
