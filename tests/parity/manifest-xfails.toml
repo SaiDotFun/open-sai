@@ -767,7 +767,7 @@ signature = "c679060efa7aa7397617b86a739843d544153b80d6eb63798ac9bdaa21ef9ca9"
 [gap."case:version"]
 owner = "#213"
 # The published v0.1.3 updater requires the native banner during its trial.
-signature = "e69dab1e0a55fa8d9f25c44d2521293d197846f219785071df202d2a98dabf95"
+signature = "d3e77eb62d47422d81d437075c86296bbcb8904fd3a96992ac90c5dd0bef834d"
 
 [gap."case:watch-balances"]
 owner = "#49"
