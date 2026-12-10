@@ -3,6 +3,7 @@
 #[cfg(test)]
 mod tests;
 
+use chrono::DateTime;
 use std::collections::BTreeMap;
 
 use bigdecimal::BigDecimal;
@@ -14,6 +15,8 @@ use crate::{
 
 pub use crate::trade::estimates::RuleParams;
 
+pub const MAX_PROFIT_MULTIPLE: f64 = 9.0;
+
 use super::{
     engine::PriceWrite,
     events::{
@@ -21,8 +24,6 @@ use super::{
     },
     state::{PaperBook, Position, Run, usd, usd_display},
 };
-
-pub(super) const MAX_PROFIT_MULTIPLIER: f64 = 9.0;
 
 pub fn validate_order(run: &Run, order: &Order, params: &RuleParams) -> Result<(), SaiError> {
     if !(params.min_leverage..=params.max_leverage).contains(&order.leverage) {
@@ -76,6 +77,55 @@ pub fn validate_tpsl(
     Ok(())
 }
 
+pub fn capped_take_profit(side: Side, entry: f64, leverage: f64, price: f64) -> f64 {
+    let distance = entry * MAX_PROFIT_MULTIPLE / leverage;
+    match side {
+        Side::Long => price.min(entry + distance),
+        Side::Short => price.max(entry - distance),
+    }
+}
+
+/// Cap an attached TP after validating the order's entry price and leverage.
+pub fn cap_attached_take_profit(order: &mut Order) {
+    if let Some(price) = order.tp {
+        let entry = match order.order_type {
+            OrderType::Market => {
+                order.requested_tp = Some(price);
+                order.reference_price
+            }
+            OrderType::Limit | OrderType::Stop => {
+                order.trigger_price.unwrap_or(order.reference_price)
+            }
+        };
+        order.tp = Some(capped_take_profit(order.side, entry, order.leverage, price));
+    }
+}
+
+pub(super) fn take_profit_at_fill(order: &Order, price: f64) -> Option<f64> {
+    order
+        .requested_tp
+        .map(|tp| capped_take_profit(order.side, price, order.leverage, tp))
+        .or(order.tp)
+}
+
+pub fn validate_position_change(
+    position: &Position,
+    price: f64,
+    params: &RuleParams,
+) -> Result<(), SaiError> {
+    if !(params.min_leverage..=params.max_leverage).contains(&position.order.leverage) {
+        return Err(invalid("Leverage is outside the market limits"));
+    }
+    let liquidation = liquidation_price(position)
+        .ok_or_else(|| invalid("Cannot calculate the resulting liquidation price"))?;
+    if crossed(price, liquidation, position.order.side == Side::Short) {
+        return Err(invalid(
+            "The position change would put the position at or past liquidation",
+        ));
+    }
+    Ok(())
+}
+
 fn invalid(message: &str) -> SaiError {
     SaiError::new(Code::InvalidRequest, message)
 }
@@ -88,7 +138,7 @@ fn positive(value: f64) -> bool {
 /// when refolding the journal. Replay the tape in order to rebuild it.
 #[derive(Debug, Default)]
 pub struct TriggerState {
-    markets: BTreeMap<String, Crossings>,
+    markets: BTreeMap<(String, Option<u64>), Crossings>,
 }
 
 type Crossings = BTreeMap<(String, String, String, TriggerKind), Crossing>;
@@ -161,17 +211,49 @@ pub fn on_price(
     params: &RuleParams,
     triggers: &mut TriggerState,
 ) -> Vec<Event> {
+    on_market_price(book, write, params, triggers, None, true)
+}
+
+/// Settle a resolved market. Legacy symbol-only orders use the first market for the token.
+pub fn on_market_price(
+    book: &PaperBook,
+    write: &PriceWrite,
+    params: &RuleParams,
+    triggers: &mut TriggerState,
+    market_id: Option<u64>,
+    include_legacy: bool,
+) -> Vec<Event> {
     if !positive(write.price) {
         return Vec::new();
     }
+    let market_key = (write.market.clone(), market_id);
+    let oracle_time = (!write.oracle_time_unknown)
+        .then(|| DateTime::parse_from_rfc3339(&write.ts).ok())
+        .flatten()
+        .filter(|time| time.timestamp() > 0);
+    let predates_placement = |placed_at| {
+        oracle_time
+            .as_ref()
+            .zip(placed_at)
+            .is_some_and(|(write, placement)| write < placement)
+    };
+    let matches_market = |order: &Order| match (market_id, order.market_id) {
+        (Some(id), Some(order_id)) => id == order_id,
+        (Some(id), None) => {
+            order.market.parse::<u64>() == Ok(id)
+                || (include_legacy && order.market.eq_ignore_ascii_case(&write.market))
+        }
+        (None, _) => order.market == write.market,
+    };
     let mut step = PriceStep {
         write,
-        previous: triggers.markets.remove(&write.market).unwrap_or_default(),
+        previous: triggers.markets.remove(&market_key).unwrap_or_default(),
         pending: BTreeMap::new(),
     };
     let mut liquidations = Vec::new();
     let mut entries = Vec::new();
     let mut exits = Vec::new();
+    let mut user_closes = Vec::new();
     let mut markets = Vec::new();
     for account in book.accounts.keys() {
         let Some(run) = book
@@ -186,44 +268,109 @@ pub fn on_price(
             account: account.clone(),
             run_id: run.id.clone(),
             origin: Origin::Engine,
+            intent: None,
             kind,
         };
+        let close_failed = |position_id: &str, reason: NonFillReason| {
+            run.pending_closes.get(position_id).map(|request| {
+                let mut outcome = event(EventKind::CloseNotFilled {
+                    position_id: position_id.into(),
+                    reason,
+                    block: write.block,
+                });
+                outcome.intent = Some(request.intent.clone());
+                outcome
+            })
+        };
         for position in run.positions.values().filter(|position| {
-            position.order.market == write.market && write.block >= position.opened_block
+            matches_market(&position.order) && write.block >= position.opened_block
         }) {
             let short = position.order.side == Side::Short;
             if liquidation_price(position).is_some_and(|price| crossed(write.price, price, short)) {
                 if let Some(close) = close_position(position, write, CloseType::Liquidation, params)
                 {
                     liquidations.push(event(EventKind::PositionClosed(close)));
+                    liquidations.extend(close_failed(&position.id, NonFillReason::Liquidated));
                 }
                 continue;
             }
-            for (kind, close_type, price, above) in [
-                (TriggerKind::Tp, CloseType::Tp, position.order.tp, !short),
-                (TriggerKind::Sl, CloseType::Sl, position.order.sl, short),
+            let mut triggered_exit = None;
+            for (kind, close_type, price, above, armed_block) in [
+                (
+                    TriggerKind::Tp,
+                    CloseType::Tp,
+                    position.order.tp,
+                    !short,
+                    position.tp_armed_block,
+                ),
+                (
+                    TriggerKind::Sl,
+                    CloseType::Sl,
+                    position.order.sl,
+                    short,
+                    position.sl_armed_block,
+                ),
             ] {
                 let Some(price) = price else { continue };
                 let trigger = Trigger {
                     price,
                     above,
-                    armed_block: position.armed_block,
+                    armed_block,
                 };
                 if step.confirmed(account, run, &position.id, kind, trigger)
                     && let Some(close) = close_at(position, price, write.block, close_type, params)
                 {
-                    exits.push(event(EventKind::PositionClosed(close)));
+                    triggered_exit = Some(close);
                     break;
                 }
             }
+            if let Some(close) = triggered_exit {
+                exits.push(event(EventKind::PositionClosed(close)));
+                exits.extend(close_failed(&position.id, NonFillReason::Cancelled));
+                continue;
+            }
+            if let Some(request) = run.pending_closes.get(&position.id)
+                && write.block
+                    > request
+                        .intent
+                        .placed_block
+                        .saturating_add(run.relay_delay_blocks)
+                && !predates_placement(request.placed_at.as_ref())
+            {
+                let mut closing = position.clone();
+                let fraction = f64::from(request.percent) / 100.0;
+                closing.order.collateral_usd *= fraction;
+                closing.open_fee_usd *= fraction;
+                if let Some(close) = close_position(&closing, write, CloseType::User, params) {
+                    let kind = if request.percent == 100 {
+                        EventKind::PositionClosed(close)
+                    } else {
+                        EventKind::PositionPartiallyClosed(close)
+                    };
+                    let mut outcome = event(kind);
+                    outcome.intent = Some(request.intent.clone());
+                    user_closes.push(outcome);
+                } else {
+                    user_closes.extend(close_failed(&position.id, NonFillReason::Expired));
+                }
+            }
         }
-        for order in run
-            .orders
-            .values()
-            .filter(|order| order.market == write.market)
-        {
+        for order in run.orders.values().filter(|order| {
+            matches_market(order) && !predates_placement(run.order_placed_at.get(&order.order_id))
+        }) {
+            if oracle_time.is_none() && write.block <= order.placed_block {
+                continue;
+            }
             let long = order.side == Side::Long;
-            let valid_tpsl = || validate_tpsl(order.side, write.price, order.tp, order.sl).is_ok();
+            let valid_tpsl = |entry| {
+                validate_tpsl(
+                    order.side,
+                    write.price,
+                    take_profit_at_fill(order, entry),
+                    order.sl,
+                )
+                .is_ok()
+            };
             match order.order_type {
                 OrderType::Market => {
                     if write.block <= order.placed_block.saturating_add(run.relay_delay_blocks) {
@@ -231,7 +378,7 @@ pub fn on_price(
                     }
                     let reason = if exceeds_slippage(order, write.price) {
                         Some(NonFillReason::Slippage)
-                    } else if !valid_tpsl() {
+                    } else if !valid_tpsl(write.price) {
                         Some(NonFillReason::InvalidTpSl)
                     } else {
                         None
@@ -251,7 +398,7 @@ pub fn on_price(
                         continue;
                     };
                     // Omit the crossing from the next step while the order stays resting.
-                    if !valid_tpsl() {
+                    if !valid_tpsl(price) {
                         continue;
                     }
                     let trigger = Trigger {
@@ -269,9 +416,9 @@ pub fn on_price(
         }
     }
     if !step.pending.is_empty() {
-        triggers.markets.insert(write.market.clone(), step.pending);
+        triggers.markets.insert(market_key, step.pending);
     }
-    [liquidations, entries, exits, markets]
+    [liquidations, entries, exits, user_closes, markets]
         .into_iter()
         .flatten()
         .collect()
@@ -388,7 +535,7 @@ fn close_at(
                 matches!(close_type, CloseType::Tp | CloseType::Sl),
             )?;
             let pnl = unrealized_pnl_usd(position, price)
-                .min(MAX_PROFIT_MULTIPLIER * collateral)
+                .min(MAX_PROFIT_MULTIPLE * collateral)
                 .max(fee - collateral);
             (pnl, fee)
         }

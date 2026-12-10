@@ -79,30 +79,30 @@ async fn engine_records_oracle_writes_and_journals_reconnects() {
             }
             time::sleep(Duration::from_millis(10)).await;
         }
-        journal::append(
-            &paths,
-            &[Event::new(
-                "local",
-                "run",
-                Origin::Cli,
-                EventKind::OrderPlaced(Order {
-                    order_id: "after-start".into(),
-                    market: "BTC".into(),
-                    side: Side::Long,
-                    order_type: OrderType::Market,
-                    collateral_usd: 100.0,
-                    leverage: 2.0,
-                    trigger_price: None,
-                    slippage_pct: 1.0,
-                    tp: None,
-                    sl: None,
-                    reference_price: first[0].price,
-                    placed_block: first_block,
-                    reason: None,
-                }),
-            )],
-        )
-        .unwrap();
+        let mut placement = Event::new(
+            "local",
+            "run",
+            Origin::Cli,
+            EventKind::OrderPlaced(Order {
+                order_id: "after-start".into(),
+                market_id: Some(0),
+                market: "BTC".into(),
+                side: Side::Long,
+                order_type: OrderType::Market,
+                collateral_usd: 100.0,
+                leverage: 2.0,
+                trigger_price: None,
+                slippage_pct: 1.0,
+                tp: None,
+                requested_tp: None,
+                sl: None,
+                reference_price: first[0].price,
+                placed_block: first_block,
+                reason: None,
+            }),
+        );
+        placement.ts = first[0].seen_at.to_rfc3339();
+        journal::append(&paths, &[placement]).unwrap();
         loop {
             if let Some(status) = read_status(&paths).unwrap()
                 && status.last_write_block == Some(later_block)

@@ -14,6 +14,8 @@ pub struct Event {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub run_id: String,
     pub origin: Origin,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent: Option<MutationIntent>,
     #[serde(flatten)]
     pub kind: EventKind,
 }
@@ -26,9 +28,20 @@ impl Event {
             account: account.into(),
             run_id: run_id.into(),
             origin,
+            intent: None,
             kind,
         }
     }
+}
+
+/// Correlates a CLI or MCP mutation and its receipt on the same journal line.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MutationIntent {
+    pub intent_key: String,
+    pub reference_price: f64,
+    pub placed_block: u64,
+    pub reason: Option<String>,
 }
 
 pub(super) fn decode(
@@ -147,6 +160,8 @@ pub struct Order {
     pub order_id: String,
     /// Base token symbol or a USDC trade market ID written as a string.
     pub market: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub market_id: Option<u64>,
     pub side: Side,
     #[serde(rename = "type")]
     pub order_type: OrderType,
@@ -160,6 +175,13 @@ pub struct Order {
     pub slippage_pct: f64,
     #[serde(default, deserialize_with = "optional_decimal")]
     pub tp: Option<f64>,
+    /// The requested market-order TP before clamping to the reference price.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional_decimal"
+    )]
+    pub requested_tp: Option<f64>,
     #[serde(default, deserialize_with = "optional_decimal")]
     pub sl: Option<f64>,
     #[serde(deserialize_with = "decimal")]
@@ -182,6 +204,14 @@ pub struct Close {
     pub pnl_usd: f64,
     #[serde(deserialize_with = "decimal")]
     pub fee_usd: f64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TakeProfitUpdate {
+    #[serde(deserialize_with = "decimal")]
+    pub price: f64,
+    pub armed_block: u64,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -232,6 +262,15 @@ pub enum EventKind {
         code: String,
         message: String,
     },
+    CloseRequested {
+        position_id: String,
+        percent: u8,
+    },
+    CloseNotFilled {
+        position_id: String,
+        reason: NonFillReason,
+        block: u64,
+    },
     PositionClosed(Close),
     PositionPartiallyClosed(Close),
     TpslChanged {
@@ -241,16 +280,30 @@ pub enum EventKind {
         #[serde(default, deserialize_with = "optional_decimal")]
         sl: Option<f64>,
         armed_block: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tp_armed_block: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sl_armed_block: Option<u64>,
     },
     LeverageChanged {
         position_id: String,
         #[serde(deserialize_with = "decimal")]
         leverage: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tp_update: Option<TakeProfitUpdate>,
     },
     MarginChanged {
         position_id: String,
         #[serde(deserialize_with = "decimal")]
         collateral_usd: f64,
+        #[serde(
+            default,
+            deserialize_with = "optional_decimal",
+            skip_serializing_if = "Option::is_none"
+        )]
+        leverage: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tp_update: Option<TakeProfitUpdate>,
     },
     EngineStarted,
     EngineStopped,

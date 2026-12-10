@@ -99,12 +99,12 @@ fn account_snapshot(
     let positions: Vec<_> = run
         .into_iter()
         .flat_map(|run| run.positions.values())
-        .map(|position| position_row(position, snapshot.get(&position.order.market), now))
+        .map(|position| position_row(position, snapshot.get_order(&position.order), now))
         .collect();
     let pending: Vec<_> = run
         .into_iter()
         .flat_map(|run| run.orders.values())
-        .map(|order| pending_row(order, snapshot.get(&order.market)))
+        .map(|order| pending_row(order, snapshot.get_order(order)))
         .collect();
     let pnl = positions
         .iter()
@@ -220,7 +220,7 @@ fn order_fields(order: &Order, mark: Option<&Mark>, collateral: f64) -> Value {
         .ok();
     json!({
         "market": mark.map_or(order.market.as_str(), |mark| &mark.symbol),
-        "marketId": mark.map(|m| m.market_id).or_else(|| order.market.parse::<u64>().ok()),
+        "marketId": order.market_id.or_else(|| mark.map(|m| m.market_id)).or_else(|| order.market.parse::<u64>().ok()),
         "side": order.side,
         "orderType": order.order_type,
         "collateralToken": "USDC",
@@ -345,7 +345,7 @@ fn history_row(account: &str, closed: &ClosedPosition) -> Value {
         .map(|(closed, opened)| closed.signed_duration_since(opened).num_seconds().max(0));
     json!({
         "id": position.id,
-        "intentKey": null,
+        "intentKey": closed.intent_key,
         "tradeChangeType": change,
         "txHash": null,
         "evmTxHash": null,
@@ -406,7 +406,14 @@ impl Mark {
 }
 
 impl Marks {
-    pub(super) fn get(&self, market: &str) -> Option<&Mark> {
+    pub(super) fn get_order(&self, order: &Order) -> Option<&Mark> {
+        match order.market_id {
+            Some(id) => self.by_market.get(&id),
+            None => self.get(&order.market),
+        }
+    }
+
+    fn get(&self, market: &str) -> Option<&Mark> {
         let market_id = match market.parse::<u64>() {
             Ok(id) => id,
             Err(_) => {

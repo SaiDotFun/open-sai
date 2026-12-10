@@ -1,0 +1,5 @@
+{
+  "priceUsd": 47673.895,
+  "token": {"id": 3, "symbol": "BTC", "name": "btc"},
+  "lastUpdatedBlock": {"block": 51882972, "block_ts": "1970-01-01T00:00:00Z"}
+}

@@ -184,8 +184,8 @@ impl Cli {
             }) => paper::engine::stop_cli(&env.home, self.account.as_deref(), json),
             Some(Command::Paper { command, .. }) => {
                 let account = command.account_override().or(self.account.as_deref());
-                let mut ctx = paper::PaperCtx::load(env, &flags, account)?;
-                command.run(&mut ctx, json)
+                let mut ctx = paper::PaperCtx::load(env, &flags, account, &command)?;
+                return command.run(&mut ctx, json);
             }
             None if self.skill => skill::show(None),
             None if json => Err(SaiError::usage("Pass a command when using --json.")),
