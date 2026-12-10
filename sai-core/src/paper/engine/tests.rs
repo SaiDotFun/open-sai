@@ -4,13 +4,7 @@ use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
 };
-use tokio_tungstenite::{
-    accept_hdr_async,
-    tungstenite::{
-        Message,
-        handshake::server::{Request, Response},
-    },
-};
+use tokio_tungstenite::{accept_async, tungstenite::Message};
 
 use super::*;
 
@@ -46,20 +40,7 @@ fn payload(writes: &[TapeWrite]) -> Value {
 }
 
 async fn send_snapshot(stream: TcpStream, snapshot: Value, disconnect: bool) {
-    let mut ws =
-        accept_hdr_async(stream, |request: &Request, mut response: Response| {
-            assert_eq!(
-                request.headers()["sec-websocket-protocol"],
-                "graphql-transport-ws"
-            );
-            response.headers_mut().insert(
-                "sec-websocket-protocol",
-                "graphql-transport-ws".parse().unwrap(),
-            );
-            Ok(response)
-        })
-        .await
-        .unwrap();
+    let mut ws = accept_async(stream).await.unwrap();
     let init = ws.next().await.unwrap().unwrap();
     let init: Value = serde_json::from_str(init.to_text().unwrap()).unwrap();
     assert_eq!(init["type"], "connection_init");
