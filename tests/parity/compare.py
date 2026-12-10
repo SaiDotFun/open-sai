@@ -52,6 +52,15 @@ PYDANTIC_LINK = re.compile(
 )
 LOG_SCHEMA = Path(__file__).resolve().parents[2] / "docs" / "log-events.json"
 LEDGER = "trader/intents.sqlite3"
+# Paper trading (#294) is a Rust-only command and has Rust-only settings.
+PAPER_CONFIG_KEYS = (
+    "paper.capital_usd",
+    "paper.relay_delay_blocks",
+    "paper.engine_idle_minutes",
+)
+PAPER_HELP = re.compile(
+    r"^  paper\s+Simulate trades using a local paper account\r?\n", re.MULTILINE
+)
 MIN_SQLITE_SCHEMA = (3, 26, 0)
 SQLITE_SCHEMA_REQUIREMENT = (
     "Ledger parity requires SQLite 3.26.0 or newer for table_xinfo"
@@ -719,6 +728,8 @@ def stdout(raw: str, mode: str, command: str, normalize: Normalize) -> Any:
             return re.sub(
                 rf"(?<=version ){VERSION.pattern}(?=\n?$)", "<version>", value
             )
+        if command == "--help":
+            return PAPER_HELP.sub("", value)
         return value
     if mode in {"jsonl", "mcp"}:
         records = [json.loads(line) for line in raw.splitlines()]
@@ -735,6 +746,11 @@ def stdout(raw: str, mode: str, command: str, normalize: Normalize) -> Any:
                 normalize_mcp_result(result)
         return normalize.paths(records)
     value = normalize.paths(json.loads(raw))
+    if command == "config list" and isinstance(value, dict):
+        settings = value.get("settings")
+        if isinstance(settings, dict):
+            for key in PAPER_CONFIG_KEYS:
+                settings.pop(key, None)
     if (
         isinstance(value, dict)
         and isinstance(error := value.get("error"), dict)
@@ -1306,7 +1322,10 @@ def content(path: Path, name: str, normalize: Normalize) -> Any:
     ):
         return "<SQLite journal checked with its ledger>"
     if name == "config.toml":
-        return normalize.paths(tomllib.loads(path.read_text(encoding="utf-8")))
+        config = tomllib.loads(path.read_text(encoding="utf-8"))
+        if config.get("paper") == {}:
+            del config["paper"]
+        return normalize.paths(config)
     if name in {"trader/sessions.json", "trader/session.json"}:
         stored = json.loads(path.read_text(encoding="utf-8"))
         aad = storage._AAD if name.endswith("/sessions.json") else storage._V2_AAD
@@ -1361,6 +1380,9 @@ def snapshot(
         elif stat.S_ISDIR(mode):
             entry = Entry("directory", stat.S_IMODE(mode), None)
         elif stat.S_ISREG(mode):
+            # The native auth writer keeps an address-only index for paper.
+            if name == "trader/active-account":
+                continue
             try:
                 if match := LOG_FILE.fullmatch(name):
                     # paths() visits each surface's dated files in date order.
