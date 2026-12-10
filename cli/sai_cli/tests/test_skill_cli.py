@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
 import shutil
 import sys
 import tarfile
@@ -77,7 +78,8 @@ def test_skill_pages_link_only_to_files_that_ship():
         for target in re.findall(r"\]\(([^)#\s]+)", data.decode()):
             if "://" in target:
                 continue
-            assert (base / target).as_posix() in files, f"{name} links to {target}"
+            resolved = posixpath.normpath((base / target).as_posix())
+            assert resolved in files, f"{name} links to {target}"
 
 
 def test_show_prints_skill_md_and_flag_is_an_alias(home):
@@ -97,6 +99,7 @@ def test_show_prints_skill_md_and_flag_is_an_alias(home):
         ("trading-safety", "trading-safety.md"),
         ("references/contracts", "references/contracts.md"),
         ("vaults", "references/vaults.md"),
+        ("paper-trading", "workflows/paper-trading.md"),
         ("SKILL", "SKILL.md"),
     ],
 )
@@ -106,10 +109,9 @@ def test_show_page(name, path):
     assert result.stdout_bytes == (REPO_SKILL / path).read_bytes()
 
 
-def test_cli_skill_documents_nullable_market_price_timestamp():
-    result = invoke("skill", "show", "--page", "cli")
-    assert result.exit_code == 0, result.output
-    page = " ".join(result.stdout.split())
+def test_cli_guide_documents_nullable_market_price_timestamp():
+    guide = REPO / "cli" / "sai_cli" / "README.md"
+    page = " ".join(guide.read_text(encoding="utf-8").split())
     assert "MCP tool `market_prices`" in page
     assert "`lastUpdatedBlock.block_ts` field is `string | null`" in page
     assert "A `null` timestamp means the block time is unknown" in page

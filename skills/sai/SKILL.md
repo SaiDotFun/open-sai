@@ -5,7 +5,8 @@ description: >-
   and its MCP server, and query or reconcile Sai Perps data from live
   contracts, Sai Keeper GraphQL, and DexPal REST. Use for Sai markets, prices,
   positions, balances, trade history, live watches, connecting a Sai account,
-  previewing or submitting trades, checking intents, installing or
+  previewing or submitting trades, paper trading with `sai paper`,
+  checking intents, installing or
   configuring the Sai MCP server, `sai config`, `sai doctor`, `sai update`,
   `sai logs`,
   fees, open interest, SLP vaults, referrals, or disagreements between
@@ -60,12 +61,13 @@ package.
 | Find out what a command, MCP tool call, or trade did, from `sai logs` | [cli.md](cli.md#logs) |
 | Register the MCP server with an agent client, or use Sai MCP tools | [mcp.md](mcp.md) |
 | Anything that previews, submits, or follows a trade, through the CLI or MCP | [trading-safety.md](trading-safety.md) |
+| Paper trading on mainnet prices with `sai paper`: runs, simulated fills, PnL, stats, and the journal | [workflows/paper-trading.md](workflows/paper-trading.md) |
 | Live Perp and Oracle contract state: markets, collaterals, OI limits, fees, deposits, credits | [references/contracts.md](references/contracts.md) |
 | SLP Vault health, share price, deposit caps, epochs, raw vault state | [references/vaults.md](references/vaults.md) |
 | Sai Keeper GraphQL: indexed trades, LP history, prices, referrals, subscriptions | [references/graphql.md](references/graphql.md) |
 | DexPal REST: public stats, markets, yield, health checks | [references/rest.md](references/rest.md) |
 | Referral code ownership, redemptions, testnet balance and credit checks | [references/referrals.md](references/referrals.md) |
-| Why contract state, GraphQL, and REST disagree | [references/reconciliation.md](references/reconciliation.md) |
+| Why contract state, GraphQL, and REST disagree | [workflows/reconciliation.md](workflows/reconciliation.md) |
 
 Read [trading-safety.md](trading-safety.md) before the first trade of a
 session, even when the person asks for one quick order.

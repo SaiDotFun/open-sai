@@ -476,6 +476,11 @@ price. The `trade open --market` option accepts a case-insensitive symbol
 such as `BTC` or a numeric ID. If a symbol matches multiple market IDs,
 choose the ID from the table.
 
+The `market prices` command and MCP tool `market_prices` return indexed
+prices. The `lastUpdatedBlock.block_ts` field is `string | null`.
+A `null` timestamp means the block time is unknown.
+The `lastUpdatedBlock.block` field still reports the height.
+
 For a live market order, the CLI refreshes the price before admission and
 reports that reference price after acceptance. A dry run marks the price as
 requiring refresh and may include an optional supplied reference. A partial
