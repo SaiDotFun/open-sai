@@ -116,6 +116,11 @@ pub fn remember(tokens: impl IntoIterator<Item = String>) {
 /// Redact stored session tokens from text shown to the user.
 pub fn redact(home: &std::path::Path, text: &str) -> String {
     Tokens::default().refresh(home);
+    redact_known(text)
+}
+
+/// Redact tokens already in memory without touching the session store.
+pub fn redact_known(text: &str) -> String {
     let known = KNOWN.lock().unwrap_or_else(|error| error.into_inner());
     privacy::replace_tokens(text, &known)
 }
@@ -260,7 +265,7 @@ impl<'a> EventContext<'a> {
 impl LogWriter {
     /// Start a writer for one Sai home. Filesystem work stays on its thread.
     pub fn start(env: Environment) -> Option<Self> {
-        Self::start_bound(env, None, settings::log_keep_days, LogDir::open)
+        Self::start_bound(env, None, settings::log_keep_days, LogDir::open, true)
     }
 
     /// Start a writer with the v2 CLI command envelope.
@@ -270,6 +275,17 @@ impl LogWriter {
             Some(Uuid::new_v4().simple().to_string()),
             settings::log_keep_days,
             LogDir::open,
+            true,
+        )
+    }
+
+    pub fn start_paper_command(env: Environment) -> Option<Self> {
+        Self::start_bound(
+            env,
+            Some(Uuid::new_v4().simple().to_string()),
+            settings::log_keep_days,
+            LogDir::open,
+            false,
         )
     }
 
@@ -279,6 +295,7 @@ impl LogWriter {
             Some(Uuid::new_v4().simple().to_string()),
             Self::diagnostic_log_days,
             LogDir::open,
+            true,
         )
     }
 
@@ -293,6 +310,7 @@ impl LogWriter {
             Some(Uuid::new_v4().simple().to_string()),
             Self::diagnostic_log_days,
             move |path| LogDir::open_doctor(path, &mut approved),
+            true,
         )
     }
 
@@ -306,6 +324,7 @@ impl LogWriter {
         command_id: Option<String>,
         log_days: fn(&Environment) -> Option<u64>,
         open_directory: impl FnMut(&std::path::Path) -> std::io::Result<LogDir> + Send + 'static,
+        refresh_tokens: bool,
     ) -> Option<Self> {
         if settings::log_disabled_in_env(&env) {
             return None;
@@ -325,6 +344,7 @@ impl LogWriter {
                     command_id.as_deref(),
                     log_days,
                     open_directory,
+                    refresh_tokens,
                 );
                 let _ = done_signal.send(());
             })
@@ -449,6 +469,7 @@ fn drain(
     command_id: Option<&str>,
     log_days: fn(&Environment) -> Option<u64>,
     mut open_directory: impl FnMut(&std::path::Path) -> std::io::Result<LogDir>,
+    refresh_tokens: bool,
 ) {
     let config_path = env.path();
     let log_path = env.home.join("logs");
@@ -477,7 +498,9 @@ fn drain(
         let Ok(directory) = open_directory(&log_path) else {
             continue;
         };
-        tokens.refresh(&env.home);
+        if refresh_tokens {
+            tokens.refresh(&env.home);
+        }
         let known = KNOWN.lock().ok().map(|value| Arc::clone(&value));
         write(
             &directory,

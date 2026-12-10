@@ -9,6 +9,8 @@ use sai_core::paper::{
     journal::{PaperPaths, append, read},
     state::fold,
 };
+use sai_core::storage::{Session, Storage};
+use zeroize::Zeroizing;
 
 const ACCOUNT: &str = "0xaabbccddeeff0011223344556677889900aabbcc";
 
@@ -200,13 +202,16 @@ fn paper_fold_recovers_an_interrupted_reset_at_either_boundary() {
 #[test]
 fn paper_account_prefers_explicit_address_then_active_metadata_then_local() {
     let home = tempfile::tempdir().unwrap();
-    let trader = home.path().join("trader");
-    fs::create_dir(&trader).unwrap();
-    // A session lookup would fail here. Paper only opens the address file.
-    fs::create_dir(trader.join("sessions.json")).unwrap();
     assert_eq!(resolve(home.path(), None).unwrap(), "local");
 
-    fs::write(trader.join("active-account"), ACCOUNT).unwrap();
+    Storage::new(home.path())
+        .save_session(Session::new(
+            Zeroizing::new("synthetic-session-token".into()),
+            ACCOUNT.into(),
+            "2099-01-01T00:00:00Z".into(),
+            "http://127.0.0.1/query".into(),
+        ))
+        .unwrap();
     assert_eq!(resolve(home.path(), None).unwrap(), ACCOUNT);
     assert_eq!(resolve(home.path(), Some("local")).unwrap(), "local");
     let mixed_case = "0x00112233445566778899AABBCCDDEEFF00112233";
