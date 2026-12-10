@@ -252,29 +252,15 @@ pub fn on_price(
                     {
                         continue;
                     }
-                    let reason = if exceeds_slippage(order, write.price) {
-                        Some(NonFillReason::Slippage)
-                    } else if validate_tpsl(
-                        order.side,
-                        write.price,
-                        order.tp,
-                        order.sl,
-                    )
-                    .is_err()
-                    {
-                        Some(NonFillReason::InvalidTpSl)
-                    } else {
-                        None
-                    };
-                    if let Some(reason) = reason {
+                    if exceeds_slippage(order, write.price) {
                         markets.push(event(EventKind::OrderNotFilled {
                             order_id: order.order_id.clone(),
-                            reason,
+                            reason: NonFillReason::Slippage,
                         }));
-                    } else if let Some(fill) =
-                        fill(order, write.price, write.block, params)
+                    } else if let Some(outcome) =
+                        entry_outcome(order, write.price, write, params)
                     {
-                        markets.push(event(fill));
+                        markets.push(event(outcome));
                     }
                 }
                 OrderType::Limit | OrderType::Stop => {
@@ -292,10 +278,10 @@ pub fn on_price(
                         &order.order_id,
                         TriggerKind::Entry,
                         trigger,
-                    ) && let Some(fill) =
-                        fill(order, price, write.block, params)
+                    ) && let Some(outcome) =
+                        entry_outcome(order, price, write, params)
                     {
-                        entries.push(event(fill));
+                        entries.push(event(outcome));
                     }
                 }
             }
@@ -343,12 +329,18 @@ fn open_fee(order: &Order, params: &RuleParams) -> Option<f64> {
     (fee < order.collateral_usd).then_some(fee)
 }
 
-fn fill(
+fn entry_outcome(
     order: &Order,
     price: f64,
-    block: u64,
+    write: &PriceWrite,
     params: &RuleParams,
 ) -> Option<EventKind> {
+    if validate_tpsl(order.side, write.price, order.tp, order.sl).is_err() {
+        return Some(EventKind::OrderNotFilled {
+            order_id: order.order_id.clone(),
+            reason: NonFillReason::InvalidTpSl,
+        });
+    }
     let fill_slippage_usd = if order.order_type == OrderType::Market {
         let direction = if order.side == Side::Long { 1.0 } else { -1.0 };
         direction * (price - order.reference_price) / order.reference_price
@@ -361,7 +353,7 @@ fn fill(
         order_id: order.order_id.clone(),
         position_id: order.order_id.clone(),
         price,
-        block,
+        block: write.block,
         fee_usd: open_fee(order, params)?,
         fill_slippage_usd,
     })
