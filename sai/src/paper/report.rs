@@ -322,6 +322,7 @@ fn load_prices(dir: &Path) -> io::Result<PriceTape> {
                     price: write.price,
                     block: write.block,
                     ts: write.ts,
+                    oracle_time_unknown: true,
                 }),
                 Err(err) => {
                     return Err(io::Error::new(

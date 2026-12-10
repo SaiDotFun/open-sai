@@ -953,16 +953,31 @@ impl Report<'_> {
                 EventKind::LeverageChanged {
                     position_id,
                     leverage,
+                    ..
                 } => {
                     if let Some(position) = positions.get_mut(position_id) {
+                        if event.intent.is_some() {
+                            position.collateral = position.open_fee
+                                + (position.collateral - position.open_fee) * position.leverage
+                                    / leverage;
+                        }
                         position.leverage = *leverage;
                     }
                 }
                 EventKind::MarginChanged {
                     position_id,
                     collateral_usd,
+                    leverage,
+                    ..
                 } => {
                     if let Some(position) = positions.get_mut(position_id) {
+                        if let Some(leverage) = leverage {
+                            position.leverage = *leverage;
+                        } else if event.intent.is_some() {
+                            position.leverage = (position.collateral - position.open_fee)
+                                * position.leverage
+                                / (collateral_usd - position.open_fee);
+                        }
                         position.collateral = *collateral_usd;
                     }
                 }
