@@ -181,8 +181,7 @@ pub(crate) fn run(ctx: &PaperCtx, args: TradeCommand) -> Result<Value, SaiError>
                     (EventKind::OrderPlaced(order), None)
                 }
                 Action::Change { id, change } => {
-                    if matches!(change, Change::Tpsl { .. })
-                        && let Some((price, block)) = super::run::latest_market_mark(ctx, &market)?
+                    if let Some((price, block)) = super::run::latest_market_mark(ctx, &market)?
                         && block > snapshot.block
                     {
                         snapshot.price = price;
