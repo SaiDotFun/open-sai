@@ -1,22 +1,15 @@
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    fs,
-    io::{self, BufRead, BufReader},
-    path::Path,
-};
+use std::io;
 
-use chrono::{DateTime, FixedOffset, NaiveDate};
 use clap::Args;
 use sai_core::{
     errors::SaiError,
-    files::open_regular,
     paper::{
+        engine::latest_prices,
         events::{Close, CloseType, Event, EventKind, RunSource, Side},
         journal::update,
         state::{Run, fold},
     },
 };
-use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -104,7 +97,7 @@ fn settle(ctx: &PaperCtx, run: &Run) -> io::Result<Vec<Event>> {
         .values()
         .map(|p| p.order.market.as_str())
         .collect();
-    let marks = latest_writes(&ctx.paths.prices, &markets)?;
+    let marks = latest_prices(&ctx.paths, &markets)?;
     let event = |kind| Event::new(&ctx.account, &run.id, ctx.origin, kind);
     let mut events = Vec::new();
     for position in run.positions.values() {
@@ -146,86 +139,6 @@ fn settle(ctx: &PaperCtx, run: &Run) -> io::Result<Vec<Event>> {
     }));
     events.push(event(EventKind::RunEnded));
     Ok(events)
-}
-
-#[derive(Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct TapeWrite {
-    token: u64,
-    symbol: String,
-    price: f64,
-    block: u64,
-    block_ts: Option<DateTime<FixedOffset>>,
-    seen_at: DateTime<FixedOffset>,
-}
-
-impl TapeWrite {
-    fn at_least_as_recent_as(&self, previous: &Self) -> bool {
-        self.block
-            .cmp(&previous.block)
-            .then_with(|| match (self.block_ts, previous.block_ts) {
-                (Some(current), Some(previous)) => current.cmp(&previous),
-                _ => self.seen_at.cmp(&previous.seen_at),
-            })
-            .is_ge()
-    }
-}
-
-fn latest_writes<'a>(
-    prices: &Path,
-    markets: &BTreeSet<&'a str>,
-) -> io::Result<BTreeMap<&'a str, TapeWrite>> {
-    let mut latest = BTreeMap::<&str, TapeWrite>::new();
-    if markets.is_empty() {
-        return Ok(latest);
-    }
-    let entries = match fs::read_dir(prices) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Ok(latest);
-        }
-        Err(error) => return Err(error),
-    };
-    let mut files = Vec::new();
-    for entry in entries {
-        let entry = entry?;
-        let name = entry.file_name();
-        let Some(day) = name
-            .to_str()
-            .and_then(|name| name.strip_suffix(".jsonl"))
-            .and_then(|date| date.parse::<NaiveDate>().ok())
-        else {
-            continue;
-        };
-        files.push((day, entry.path()));
-    }
-    files.sort_unstable();
-    for (_, path) in files {
-        let mut reader = BufReader::new(open_regular(&path)?);
-        let mut line = Vec::new();
-        while reader.read_until(b'\n', &mut line)? != 0 && line.ends_with(b"\n") {
-            let write: TapeWrite = serde_json::from_slice(&line).map_err(|error| {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("{}: {error}", path.display()),
-                )
-            })?;
-            line.clear();
-            if !write.price.is_finite() || write.price <= 0.0 {
-                continue;
-            }
-            for &market in markets {
-                if (write.symbol.eq_ignore_ascii_case(market) || market.parse() == Ok(write.token))
-                    && latest
-                        .get(market)
-                        .is_none_or(|last| write.at_least_as_recent_as(last))
-                {
-                    latest.insert(market, write.clone());
-                }
-            }
-        }
-    }
-    Ok(latest)
 }
 
 pub(crate) fn fund(ctx: &PaperCtx, args: AmountArgs) -> Result<Value, SaiError> {

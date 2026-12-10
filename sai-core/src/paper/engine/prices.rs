@@ -1,11 +1,11 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::{self, BufRead, BufReader, Write},
     path::PathBuf,
 };
 
-use chrono::NaiveDate;
+use chrono::{DateTime, FixedOffset, NaiveDate};
 use serde::{Deserialize, Serialize};
 
 use super::{PaperPaths, journal};
@@ -19,8 +19,9 @@ pub struct TapeWrite {
     pub symbol: String,
     pub price: f64,
     pub block: u64,
-    pub block_ts: Option<String>,
-    pub seen_at: String,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    pub block_ts: Option<DateTime<FixedOffset>>,
+    pub seen_at: DateTime<FixedOffset>,
 }
 
 #[derive(Debug, Serialize)]
@@ -42,6 +43,66 @@ pub fn read_prices(paths: &PaperPaths, day: NaiveDate) -> io::Result<Vec<TapeWri
 }
 
 pub fn list_prices(paths: &PaperPaths) -> io::Result<Vec<TapeDay>> {
+    let mut days = Vec::new();
+    for day in price_days(paths)? {
+        let Some(file) = journal::open_if_present(&path(paths, day))? else {
+            continue;
+        };
+        let mut counts = TapeDay {
+            day: day.to_string(),
+            markets: BTreeMap::new(),
+            writes: 0,
+        };
+        scan(file, |write| {
+            *counts.markets.entry(write.symbol).or_default() += 1;
+            counts.writes += 1;
+        })?;
+        days.push(counts);
+    }
+    Ok(days)
+}
+
+pub fn latest_prices<'a>(
+    paths: &PaperPaths,
+    markets: &BTreeSet<&'a str>,
+) -> io::Result<BTreeMap<&'a str, TapeWrite>> {
+    let mut latest = BTreeMap::<&str, TapeWrite>::new();
+    if markets.is_empty() {
+        return Ok(latest);
+    }
+    for day in price_days(paths)? {
+        let Some(file) = journal::open_if_present(&path(paths, day))? else {
+            continue;
+        };
+        scan(file, |write| {
+            if !write.price.is_finite() || write.price <= 0.0 {
+                return;
+            }
+            for &market in markets {
+                if (write.symbol.eq_ignore_ascii_case(market) || market.parse() == Ok(write.token))
+                    && latest.get(market).is_none_or(|last| write.at_least_as_recent_as(last))
+                {
+                    latest.insert(market, write.clone());
+                }
+            }
+        })?;
+    }
+    Ok(latest)
+}
+
+impl TapeWrite {
+    fn at_least_as_recent_as(&self, last: &Self) -> bool {
+        self.block
+            .cmp(&last.block)
+            .then_with(|| match (self.block_ts, last.block_ts) {
+                (Some(current), Some(previous)) => current.cmp(&previous),
+                _ => self.seen_at.cmp(&last.seen_at),
+            })
+            .is_ge()
+    }
+}
+
+fn price_days(paths: &PaperPaths) -> io::Result<Vec<NaiveDate>> {
     let entries = match fs::read_dir(&paths.prices) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -60,21 +121,11 @@ pub fn list_prices(paths: &PaperPaths) -> io::Result<Vec<TapeDay>> {
         else {
             continue;
         };
-        let mut counts = TapeDay {
-            day: day.to_string(),
-            markets: BTreeMap::new(),
-            writes: 0,
-        };
-        let Some(file) = journal::open_if_present(&entry.path())? else {
-            continue;
-        };
-        scan(file, |write| {
-            *counts.markets.entry(write.symbol).or_default() += 1;
-            counts.writes += 1;
-        })?;
-        days.push(counts);
+        if name == format!("{day}.jsonl").as_str() {
+            days.push(day);
+        }
     }
-    days.sort_by(|left, right| left.day.cmp(&right.day));
+    days.sort_unstable();
     Ok(days)
 }
 
@@ -97,7 +148,7 @@ fn scan(file: File, mut write: impl FnMut(TapeWrite)) -> io::Result<u64> {
 #[derive(Default)]
 pub(super) struct PriceStore {
     file: Option<(NaiveDate, File)>,
-    latest: BTreeMap<u64, (u64, Vec<f64>)>,
+    latest: BTreeMap<u64, u64>,
 }
 
 impl PriceStore {
@@ -112,14 +163,17 @@ impl PriceStore {
         if writes.is_empty() {
             return Ok(writes);
         }
-        // The first snapshot after UTC midnight can still contain yesterday's writes.
-        if self.file.is_none()
-            && let Some(yesterday) = day.pred_opt()
-            && let Some(file) = journal::open_if_present(&path(paths, yesterday))?
-        {
-            scan(file, |write| {
-                self.remember(&write);
-            })?;
+        // Keeper can repeat a quiet market's last write from any prior day.
+        if self.file.is_none() {
+            for stored_day in price_days(paths)? {
+                if stored_day != day
+                    && let Some(file) = journal::open_if_present(&path(paths, stored_day))?
+                {
+                    scan(file, |write| {
+                        self.remember(&write);
+                    })?;
+                }
+            }
         }
         if self.file.as_ref().is_none_or(|(open, _)| *open != day) {
             managed_paths::managed(&paths.prices)?;
@@ -150,15 +204,11 @@ impl PriceStore {
     }
 
     fn remember(&mut self, write: &TapeWrite) -> bool {
-        let (block, prices) = self.latest.entry(write.token).or_default();
-        if write.block < *block || (write.block == *block && prices.contains(&write.price)) {
+        let block = self.latest.entry(write.token).or_default();
+        if write.block <= *block {
             return false;
         }
-        if write.block > *block {
-            *block = write.block;
-            prices.clear();
-        }
-        prices.push(write.price);
+        *block = write.block;
         true
     }
 }
@@ -177,9 +227,7 @@ mod tests {
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
             .collect();
-        let day = chrono::DateTime::parse_from_rfc3339(&writes[0].seen_at)
-            .unwrap()
-            .date_naive();
+        let day = writes[0].seen_at.date_naive();
 
         assert!(list_prices(&paths).unwrap().is_empty());
         let mut store = PriceStore::default();
@@ -207,5 +255,22 @@ mod tests {
             days[0].markets,
             [("BTC".into(), 1), ("ETH".into(), 1)].into()
         );
+    }
+
+    #[test]
+    fn restart_skips_a_quiet_markets_write_from_an_older_day() {
+        let home = tempfile::tempdir().unwrap();
+        let paths = PaperPaths::new(home.path());
+        let writes: Vec<TapeWrite> = WRITES.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+        let day = writes[0].seen_at.date_naive();
+        let mut store = PriceStore::default();
+        store.record(&paths, day, vec![writes[0].clone()]).unwrap();
+        store.record(&paths, day.succ_opt().unwrap(), vec![writes[1].clone()]).unwrap();
+        drop(store);
+
+        let mut restarted = PriceStore::default();
+        let later = day + chrono::Days::new(3);
+        assert!(restarted.record(&paths, later, writes).unwrap().is_empty());
+        assert_eq!(list_prices(&paths).unwrap().iter().map(|day| day.writes).sum::<usize>(), 2);
     }
 }

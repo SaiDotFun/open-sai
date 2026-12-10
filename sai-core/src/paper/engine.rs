@@ -38,7 +38,7 @@ use super::{
 use prices::PriceStore;
 use process::try_lock;
 
-pub use prices::{TapeDay, TapeWrite, list_prices, read_prices};
+pub use prices::{TapeDay, TapeWrite, latest_prices, list_prices, read_prices};
 pub use process::{EngineStatus, ensure_running, is_running, read_status, stop};
 
 const TICK: Duration = Duration::from_secs(1);
@@ -329,7 +329,6 @@ impl Engine<'_> {
     }
 
     fn store(&mut self, payload: &Value, now: DateTime<Utc>) -> io::Result<Vec<TapeWrite>> {
-        let seen_at = timestamp(now);
         let writes = payload["data"]["tokenPricesUsd"]
             .as_array()
             .into_iter()
@@ -354,8 +353,8 @@ impl Engine<'_> {
                     block,
                     block_ts: row["lastUpdatedBlock"]["block_ts"]
                         .as_str()
-                        .map(str::to_owned),
-                    seen_at: seen_at.clone(),
+                        .and_then(|ts| DateTime::parse_from_rfc3339(ts).ok()),
+                    seen_at: now.fixed_offset(),
                 })
             })
             .collect();
@@ -363,7 +362,7 @@ impl Engine<'_> {
         if let Some(block) = writes.iter().map(|write| write.block).max() {
             self.status.last_write_block =
                 Some(self.status.last_write_block.unwrap_or_default().max(block));
-            self.status.last_write_at = Some(seen_at);
+            self.status.last_write_at = Some(timestamp(now));
         }
         Ok(writes)
     }
@@ -384,10 +383,9 @@ impl From<TapeWrite> for PriceWrite {
     fn from(write: TapeWrite) -> Self {
         let ts = write
             .block_ts
-            .filter(|value| {
-                chrono::DateTime::parse_from_rfc3339(value).is_ok_and(|time| time.timestamp() > 0)
-            })
-            .unwrap_or(write.seen_at);
+            .filter(|time| time.timestamp() > 0)
+            .unwrap_or(write.seen_at)
+            .to_rfc3339_opts(SecondsFormat::AutoSi, true);
         Self {
             market: write.symbol,
             price: write.price,
@@ -527,3 +525,6 @@ fn market_params(row: &Value) -> Option<RuleParams> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod test_keeper;

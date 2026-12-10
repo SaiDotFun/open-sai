@@ -85,3 +85,80 @@ fn lists_recorded_prices_and_shows_an_inactive_engine() {
         json!(["Paper engine started", "Paper engine stopped"])
     );
 }
+
+use sai_core::paper::engine::TapeWrite;
+#[path = "../../sai-core/src/paper/engine/test_keeper.rs"]
+mod keeper;
+
+#[tokio::test]
+async fn reset_settles_at_a_price_written_by_the_engine() {
+    use sai_core::{
+        paper::{
+            engine::{list_prices, run},
+            events::{Event, EventKind, Order, OrderType, Origin, Side},
+            journal::{append, read},
+        },
+        settings::{Environment, Flags, Settings},
+    };
+    use tokio::{net::TcpListener, time::{Duration, sleep, timeout}};
+
+    let home = tempdir().unwrap();
+    let paths = PaperPaths::new(home.path());
+    let init = sai(home.path()).args(["paper", "--json", "init"]).output().unwrap();
+    assert!(init.status.success(), "{}", String::from_utf8_lossy(&init.stderr));
+    let init: Value = serde_json::from_slice(&init.stdout).unwrap();
+    let event = |kind| Event::new("local", init["runId"].as_str().unwrap(), Origin::Cli, kind);
+    let mark: TapeWrite = serde_json::from_str(
+        include_str!("../../sai-core/src/paper/engine/oracle.jsonl").lines().next().unwrap(),
+    ).unwrap();
+    let entry_price = 48_000.0;
+    let entry_block = mark.block - 1;
+    append(&paths, &[
+        event(EventKind::OrderPlaced(Order {
+            order_id: "seed".into(), market: "BTC".into(), side: Side::Long,
+            order_type: OrderType::Market, collateral_usd: 100.0, leverage: 2.0,
+            trigger_price: None, slippage_pct: 1.0, tp: None, sl: None,
+            reference_price: entry_price, placed_block: entry_block - 3, reason: None,
+        })),
+        event(EventKind::OrderFilled {
+            order_id: "seed".into(), position_id: "seed".into(), price: entry_price,
+            block: entry_block, fee_usd: 0.0, fill_slippage_usd: 0.0,
+        }),
+    ]).unwrap();
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let settings = Settings::load(
+        &Flags { endpoint: Some(format!("http://{}", listener.local_addr().unwrap())), ..Flags::default() },
+        &Environment::new(home.path().to_owned(), |_| None),
+    ).unwrap();
+    let snapshot = keeper::payload(std::slice::from_ref(&mark));
+    let server = async {
+        keeper::send_markets(listener.accept().await.unwrap().0).await;
+        keeper::send_snapshot(listener.accept().await.unwrap().0, snapshot, false).await;
+        std::future::pending::<()>().await;
+    };
+    let recorded = async {
+        while list_prices(&paths).unwrap().iter().map(|day| day.writes).sum::<usize>() != 1 {
+            sleep(Duration::from_millis(10)).await;
+        }
+    };
+    timeout(Duration::from_secs(5), async {
+        tokio::select! {
+            result = run(&paths, &settings, Some(&[]), recorded) => assert!(result.unwrap()),
+            () = server => unreachable!(),
+        }
+    }).await.unwrap();
+
+    let reset = sai(home.path()).args(["paper", "--json", "reset"]).output().unwrap();
+    assert!(reset.status.success(), "{}", String::from_utf8_lossy(&reset.stderr));
+    let reset: Value = serde_json::from_slice(&reset.stdout).unwrap();
+    assert_eq!(reset["closedPositions"], 1);
+    assert_eq!(reset["endedRunId"], init["runId"]);
+    let events = read(&paths).unwrap();
+    let close = events.iter().find_map(|event| match &event.kind {
+        EventKind::PositionClosed(close) => Some(close),
+        _ => None,
+    }).unwrap();
+    assert_eq!((close.block, close.price), (mark.block, mark.price));
+    assert_eq!(close.pnl_usd, (mark.price - entry_price) / entry_price * 200.0);
+}
