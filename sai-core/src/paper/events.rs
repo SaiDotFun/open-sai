@@ -30,11 +30,16 @@ impl Event {
     }
 }
 
-pub(super) fn decode(line: &[u8], warn_unknown: impl FnOnce(&str)) -> io::Result<Option<Event>> {
+pub(super) fn decode(
+    line: &[u8],
+    warn_unknown: impl FnOnce(&str),
+) -> io::Result<(Option<Event>, Option<usize>)> {
     #[derive(Deserialize)]
     struct Header {
         v: u64,
         kind: String,
+        #[serde(rename = "batchSize")]
+        batch_size: Option<usize>,
     }
 
     let header: Header = serde_json::from_slice(line)?;
@@ -51,9 +56,9 @@ pub(super) fn decode(line: &[u8], warn_unknown: impl FnOnce(&str)) -> io::Result
     chrono::DateTime::parse_from_rfc3339(&event.ts).map_err(io::Error::other)?;
     if matches!(event.kind, EventKind::Unknown) {
         warn_unknown(&header.kind);
-        Ok(None)
+        Ok((None, header.batch_size))
     } else {
-        Ok(Some(event))
+        Ok((Some(event), header.batch_size))
     }
 }
 

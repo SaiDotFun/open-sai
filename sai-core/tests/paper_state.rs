@@ -9,6 +9,8 @@ use sai_core::paper::{
     journal::{PaperPaths, append, read},
     state::fold,
 };
+use sai_core::storage::{Session, Storage};
+use zeroize::Zeroizing;
 
 const ACCOUNT: &str = "0xaabbccddeeff0011223344556677889900aabbcc";
 
@@ -145,15 +147,71 @@ fn paper_fold_projects_fills_margin_cash_and_history_by_account_and_run() {
 }
 
 #[test]
+fn paper_fold_recovers_an_interrupted_reset_at_either_boundary() {
+    let home = tempfile::tempdir().unwrap();
+    let paths = PaperPaths::new(home.path());
+    let old = |kind| Event::new("local", "old", Origin::Cli, kind);
+    let original = [
+        old(start(1000.0)),
+        old(order("open", 100.0)),
+        old(EventKind::OrderFilled {
+            order_id: "open".into(),
+            position_id: "position".into(),
+            price: 100.0,
+            block: 14,
+            fee_usd: 0.0,
+            fill_slippage_usd: 0.0,
+        }),
+    ];
+    append(&paths, &original).unwrap();
+    let reset_offset = fs::metadata(&paths.journal).unwrap().len() as usize;
+    append(
+        &paths,
+        &[
+            old(EventKind::PositionClosed(close(
+                "position", 100.0, 40.0, 0.0,
+            ))),
+            old(EventKind::RunEnded),
+            Event::new("local", "new", Origin::Cli, start(2000.0)),
+        ],
+    )
+    .unwrap();
+    let full = fs::read(&paths.journal).unwrap();
+    let mut boundaries = full[reset_offset..]
+        .iter()
+        .enumerate()
+        .filter_map(|(offset, byte)| (*byte == b'\n').then_some(reset_offset + offset + 1));
+    for boundary in boundaries.by_ref().take(2) {
+        fs::write(&paths.journal, &full[..boundary]).unwrap();
+        let events = read(&paths).unwrap();
+        assert_eq!(events, original);
+        let book = fold(&events);
+        let run = book.current_run("local").unwrap();
+        assert_eq!(run.id, "old");
+        assert!(run.positions.contains_key("position"));
+
+        let fund = old(EventKind::Funded { amount_usd: 10.0 });
+        append(&paths, std::slice::from_ref(&fund)).unwrap();
+        let repaired = read(&paths).unwrap();
+        assert_eq!(&repaired[..3], &original);
+        assert_eq!(repaired[3], fund);
+    }
+    assert!(boundaries.next().is_some());
+}
+
+#[test]
 fn paper_account_prefers_explicit_address_then_active_metadata_then_local() {
     let home = tempfile::tempdir().unwrap();
-    let trader = home.path().join("trader");
-    fs::create_dir(&trader).unwrap();
-    // A session lookup would fail here. Paper only opens the address file.
-    fs::create_dir(trader.join("sessions.json")).unwrap();
     assert_eq!(resolve(home.path(), None).unwrap(), "local");
 
-    fs::write(trader.join("active-account"), ACCOUNT).unwrap();
+    Storage::new(home.path())
+        .save_session(Session::new(
+            Zeroizing::new("synthetic-session-token".into()),
+            ACCOUNT.into(),
+            "2099-01-01T00:00:00Z".into(),
+            "http://127.0.0.1/query".into(),
+        ))
+        .unwrap();
     assert_eq!(resolve(home.path(), None).unwrap(), ACCOUNT);
     assert_eq!(resolve(home.path(), Some("local")).unwrap(), "local");
     let mixed_case = "0x00112233445566778899AABBCCDDEEFF00112233";

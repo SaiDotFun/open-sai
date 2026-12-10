@@ -99,6 +99,17 @@ fn paper_journal_rejects_corruption_on_a_complete_line() {
 }
 
 #[test]
+fn paper_journal_creates_the_first_journal_in_a_nested_profile() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("profiles").join("new");
+    let paths = PaperPaths::new(&home);
+    let event = started();
+    append(&paths, std::slice::from_ref(&event)).unwrap();
+    assert!(paths.journal_lock.is_file());
+    assert_eq!(read(&paths).unwrap(), [event]);
+}
+
+#[test]
 fn paper_journal_append_worker() {
     let Some(writer) = std::env::var_os("SAI_PAPER_TEST_WRITER") else {
         return;

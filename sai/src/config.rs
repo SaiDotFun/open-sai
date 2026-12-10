@@ -67,6 +67,7 @@ impl ConfigCommand {
             Self::Get { key } => {
                 let key = parse_key(&key)?;
                 let resolved = load_settings(flags, env)?;
+                resolved.validate(key)?;
                 let value = resolved.value(key);
                 if json {
                     println!(

@@ -10,9 +10,24 @@ use sai_core::paper::{
     journal::{PaperPaths, append, read},
     state::fold,
 };
+use sai_core::storage::{Session, Storage};
 use serde_json::Value;
+use zeroize::Zeroizing;
 
 const ORACLE_WRITES: &str = include_str!("fixtures/paper-oracle-writes.jsonl");
+const ACCOUNT_A: &str = "0x0123456789012345678901234567890123456789";
+const ACCOUNT_B: &str = "0x012345678901234567890123456789012345678a";
+
+fn save_account(home: &Path, address: &str) {
+    Storage::new(home)
+        .save_session(Session::new(
+            Zeroizing::new("synthetic-session-token".into()),
+            address.into(),
+            "2099-01-01T00:00:00Z".into(),
+            "http://127.0.0.1/query".into(),
+        ))
+        .unwrap();
+}
 
 fn sai(home: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_sai"));
@@ -41,7 +56,15 @@ fn success(output: &Output) -> Value {
 fn oracle() -> Vec<PriceWrite> {
     ORACLE_WRITES
         .lines()
-        .map(|line| serde_json::from_str(line).unwrap())
+        .map(|line| {
+            let write: Value = serde_json::from_str(line).unwrap();
+            PriceWrite {
+                market: write["symbol"].as_str().unwrap().into(),
+                price: write["price"].as_f64().unwrap(),
+                block: write["block"].as_u64().unwrap(),
+                ts: write["blockTs"].as_str().unwrap().into(),
+            }
+        })
         .collect()
 }
 
@@ -124,12 +147,9 @@ fn paper_settings_and_cash_commands_use_the_same_profile() {
 fn paper_account_and_journal_are_isolated_by_identity() {
     let home = tempfile::tempdir().unwrap();
     let path = home.path();
-    let trader = path.join("trader");
-    fs::create_dir(&trader).unwrap();
-    let active = "0x0123456789012345678901234567890123456789";
-    let other = "0x012345678901234567890123456789012345678a";
-    fs::write(trader.join("active-account"), active).unwrap();
-    fs::create_dir(trader.join("sessions.json")).unwrap();
+    let active = ACCOUNT_A;
+    let other = ACCOUNT_B;
+    save_account(path, active);
 
     let a = json(path, &["paper", "init"]);
     let b = json(
@@ -154,6 +174,139 @@ fn paper_account_and_journal_are_isolated_by_identity() {
         .output()
         .unwrap();
     assert!(!mismatch.status.success());
+}
+
+#[test]
+fn paper_fund_follows_an_account_switch_and_rejects_stale_metadata() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path();
+    save_account(path, ACCOUNT_B);
+    save_account(path, ACCOUNT_A);
+    let metadata_path = path.join("trader/active-account");
+    let active_a = fs::read(&metadata_path).unwrap();
+    json(path, &["paper", "init", "--capital-usd", "100"]);
+    json(
+        path,
+        &["--as", ACCOUNT_B, "paper", "init", "--capital-usd", "200"],
+    );
+
+    Storage::new(path).use_session(ACCOUNT_B).unwrap();
+    let deposit = json(path, &["paper", "fund", "50"]);
+    assert_eq!(deposit["account"], ACCOUNT_B);
+    assert_eq!(deposit["balanceUsd"], 250.0);
+
+    // Model an older writer that switched the store without updating metadata.
+    fs::write(metadata_path, active_a).unwrap();
+    let error = sai(path)
+        .args(["--json", "paper", "fund", "50"])
+        .output()
+        .unwrap();
+    assert!(!error.status.success());
+    let body: Value = serde_json::from_slice(&error.stdout).unwrap();
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("metadata is missing or stale")
+    );
+    for (address, balance) in [(ACCOUNT_A, 100.0), (ACCOUNT_B, 250.0)] {
+        assert_eq!(
+            json(path, &["--as", address, "paper", "runs"])["runs"][0]["balanceUsd"],
+            balance
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn paper_logging_and_errors_never_open_session_files() {
+    use rustix::{fs::inotify, io::Errno};
+    use std::mem::MaybeUninit;
+
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path();
+    save_account(path, ACCOUNT_A);
+    json(path, &["paper", "init"]);
+
+    let legacy = path.join("trader/session.json");
+    fs::write(&legacy, b"unused legacy fixture").unwrap();
+    let watch =
+        inotify::init(inotify::CreateFlags::NONBLOCK | inotify::CreateFlags::CLOEXEC).unwrap();
+    inotify::add_watch(
+        &watch,
+        path.join("trader/sessions.json"),
+        inotify::WatchFlags::OPEN,
+    )
+    .unwrap();
+    inotify::add_watch(&watch, &legacy, inotify::WatchFlags::OPEN).unwrap();
+
+    let mut buffer = [MaybeUninit::uninit(); 1024];
+    let mut reader = inotify::Reader::new(watch, &mut buffer);
+    let output = sai(path)
+        .env("SAI_LOG", "true")
+        .args(["--json", "paper", "runs"])
+        .output()
+        .unwrap();
+    assert_eq!(success(&output)["account"], ACCOUNT_A);
+    assert!(matches!(reader.next(), Err(Errno::AGAIN)));
+    assert!(fs::read_dir(path.join("logs")).unwrap().any(|entry| {
+        let entry = entry.unwrap();
+        entry.file_name().to_string_lossy().starts_with("cli-")
+    }));
+
+    for log in ["false", "true"] {
+        let output = sai(path)
+            .env("SAI_LOG", log)
+            .args(["paper", "withdraw", "10001"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(
+            String::from_utf8(output.stderr)
+                .unwrap()
+                .contains("Available cash is 10000")
+        );
+        assert!(matches!(reader.next(), Err(Errno::AGAIN)));
+    }
+
+    for name in ["active-account", "sessions.lock"] {
+        let file = path.join("trader").join(name);
+        let backup = file.with_extension("backup");
+        fs::rename(&file, &backup).unwrap();
+        std::os::unix::fs::symlink("sessions.json", &file).unwrap();
+        let output = sai(path)
+            .env("SAI_LOG", "true")
+            .args(["paper", "runs"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(matches!(reader.next(), Err(Errno::AGAIN)));
+        fs::remove_file(&file).unwrap();
+        fs::rename(backup, file).unwrap();
+    }
+}
+
+#[test]
+fn paper_first_init_with_logging_creates_a_nested_profile() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("profiles").join("fresh");
+    let output = sai(&home)
+        .env("SAI_LOG", "true")
+        .args(["--json", "paper", "init"])
+        .output()
+        .unwrap();
+    let book = fold(&read(&PaperPaths::new(&home)).unwrap());
+    assert_eq!(
+        success(&output)["runId"],
+        book.current_run("local").unwrap().id
+    );
+    assert!(home.join("logs").read_dir().unwrap().any(|entry| {
+        entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with("cli-")
+    }));
 }
 
 #[test]
@@ -255,6 +408,74 @@ fn paper_reset_uses_latest_recorded_marks_and_releases_margin() {
             .len(),
         2
     );
+}
+
+#[test]
+fn paper_reset_breaks_tape_ties_by_file_order() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path();
+    let initial = json(path, &["paper", "init"]);
+    let run_id = initial["runId"].as_str().unwrap();
+    let paths = PaperPaths::new(path);
+    fs::create_dir(&paths.prices).unwrap();
+    fs::write(
+        paths.prices.join("2026-12-10.jsonl"),
+        concat!(
+            r#"{"token":3,"symbol":"BTC","price":99,"block":15,"blockTs":null,"seenAt":"2026-12-10T08:36:42.5Z"}"#, "\n",
+            r#"{"token":3,"symbol":"BTC","price":100,"block":15,"blockTs":"2026-12-10T08:36:42Z","seenAt":"2026-12-10T08:36:43Z"}"#, "\n",
+            r#"{"token":3,"symbol":"BTC","price":110,"block":15,"blockTs":"2026-12-10T03:36:42-05:00","seenAt":"2026-12-10T08:36:44Z"}"#, "\n",
+            r#"{"token":3,"symbol":"BTC","price":90,"block":15,"blockTs":"2026-12-10T09:36:41+01:00","seenAt":"2026-12-10T08:36:45Z"}"#, "\n",
+        ),
+    )
+    .unwrap();
+    let entry = PriceWrite {
+        market: "3".into(),
+        price: 100.0,
+        block: 14,
+        ts: "2026-12-10T08:36:40Z".into(),
+    };
+    let event = |kind| Event::new("local", run_id, Origin::Cli, kind);
+    append(
+        &paths,
+        &[
+            event(placed(&entry, "btc", 100.0, Side::Long)),
+            event(EventKind::OrderFilled {
+                order_id: "btc".into(),
+                position_id: "btc".into(),
+                price: entry.price,
+                block: entry.block,
+                fee_usd: 0.0,
+                fill_slippage_usd: 0.0,
+            }),
+        ],
+    )
+    .unwrap();
+
+    json(path, &["paper", "reset"]);
+    let book = fold(&read(&paths).unwrap());
+    let closed = &book.accounts["local"].runs[run_id].closed_positions[0].close;
+    assert_eq!(closed.price, 110.0);
+    assert_eq!(closed.pnl_usd, 20.0);
+}
+
+#[test]
+fn paper_init_recovers_after_a_legacy_run_end_with_no_successor() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path();
+    let first = json(path, &["paper", "init"]);
+    let run_id = first["runId"].as_str().unwrap();
+    append(
+        &PaperPaths::new(path),
+        &[Event::new(
+            "local",
+            run_id,
+            Origin::Cli,
+            EventKind::RunEnded,
+        )],
+    )
+    .unwrap();
+    assert_eq!(json(path, &["paper", "runs"])["runId"], Value::Null);
+    assert_ne!(json(path, &["paper", "init"])["runId"], run_id);
 }
 
 #[test]
