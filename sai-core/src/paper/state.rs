@@ -44,6 +44,13 @@ pub struct Position {
     pub armed_block: u64,
 }
 
+impl Position {
+    pub(super) fn remaining_collateral(&self) -> BigDecimal {
+        (usd(self.order.collateral_usd) - usd(self.open_fee_usd))
+            .max(BigDecimal::from(0))
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct ClosedPosition {
     pub position: Position,
@@ -79,10 +86,7 @@ impl Run {
     fn margin_in_use(&self) -> BigDecimal {
         self.positions
             .values()
-            .map(|position| {
-                (usd(position.order.collateral_usd) - usd(position.open_fee_usd))
-                    .max(BigDecimal::from(0))
-            })
+            .map(Position::remaining_collateral)
             .chain(self.orders.values().map(|order| usd(order.collateral_usd)))
             .sum()
     }
@@ -98,7 +102,7 @@ pub(super) fn usd(value: f64) -> BigDecimal {
     value.to_string().parse().expect("finite USD amount")
 }
 
-fn usd_display(value: &BigDecimal) -> f64 {
+pub(super) fn usd_display(value: &BigDecimal) -> f64 {
     value
         .to_f64()
         .expect("decimal can be represented as a float")

@@ -20,7 +20,7 @@ use super::{
         Close, CloseType, Event, EventKind, NonFillReason, Order, OrderType,
         Origin, Side, VERSION,
     },
-    state::{PaperBook, Position, Run, usd},
+    state::{PaperBook, Position, Run, usd, usd_display},
 };
 
 pub fn validate_order(
@@ -410,17 +410,27 @@ fn close_at(
     close_type: CloseType,
     params: &RuleParams,
 ) -> Option<Close> {
-    let collateral = remaining_collateral(position);
-    let fee = match close_type {
-        CloseType::Liquidation => paper_liquidation_fee(collateral)?,
-        _ => params.fee(
-            collateral,
-            position.order.leverage,
-            false,
-            matches!(close_type, CloseType::Tp | CloseType::Sl),
-        )?,
+    let (pnl, fee) = match close_type {
+        CloseType::Liquidation => {
+            let collateral = position.remaining_collateral();
+            let fee = paper_liquidation_fee(usd_display(&collateral))?;
+            // The journal debits the fee separately and liquidation pays zero.
+            (usd_display(&(usd(fee) - collateral)), fee)
+        }
+        _ => {
+            let collateral = remaining_collateral(position);
+            let fee = params.fee(
+                collateral,
+                position.order.leverage,
+                false,
+                matches!(close_type, CloseType::Tp | CloseType::Sl),
+            )?;
+            let pnl = unrealized_pnl_usd(position, price)
+                .min(9.0 * collateral)
+                .max(fee - collateral);
+            (pnl, fee)
+        }
     };
-    let pnl = unrealized_pnl_usd(position, price).max(fee - collateral);
     Some(Close {
         position_id: position.id.clone(),
         price,

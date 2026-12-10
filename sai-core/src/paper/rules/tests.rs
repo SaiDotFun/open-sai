@@ -587,3 +587,44 @@ fn market_fill_accepts_the_exact_slippage_limit() {
         }
     }
 }
+
+#[test]
+fn liquidation_at_the_threshold_returns_no_collateral() {
+    let position = position("p", Side::Long, 100.0);
+    let (_dir, paths) = journal(100.0, 2, vec![], vec![position]);
+    let book = fold(&read(&paths).unwrap());
+    let mark = PriceWrite {
+        price: 91.99,
+        ..write(48)
+    };
+    let events = on_price(&book, &mark, &params(), &mut TriggerState::default());
+    let [
+        Event {
+            kind: EventKind::PositionClosed(close),
+            ..
+        },
+    ] = events.as_slice()
+    else {
+        panic!("expected liquidation: {events:?}");
+    };
+    assert_eq!(close.close_type, CloseType::Liquidation);
+    assert_eq!((close.pnl_usd, close.fee_usd), (-89.55, 9.95));
+    append(&paths, &events).unwrap();
+    let book = fold(&read(&paths).unwrap());
+    let run = book.current_run("local").unwrap();
+    assert_eq!(run.available_usd(), 0.0);
+}
+
+#[test]
+fn closing_caps_gross_profit_at_nine_times_remaining_collateral() {
+    let mut position = position("p", Side::Long, 100.0);
+    position.order.leverage = 100.0;
+    position.open_fee_usd = 5.0;
+    let mark = PriceWrite {
+        price: 110.0,
+        ..write(48)
+    };
+    let close =
+        close_position(&position, &mark, CloseType::User, &params()).unwrap();
+    assert_eq!((close.pnl_usd, close.fee_usd), (855.0, 4.75));
+}
