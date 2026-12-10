@@ -1,4 +1,4 @@
-use clap::{Args};
+use clap::Args;
 use sai_core::errors::SaiError;
 use serde_json::Value;
 

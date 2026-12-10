@@ -15,6 +15,7 @@ use sai_core::{
     errors::{Code, SaiError},
     paper::{
         account::resolve,
+        events::{Event, Origin},
         journal::{PaperPaths, read},
         state::fold,
     },
@@ -80,20 +81,32 @@ pub(crate) struct PaperCtx {
     pub account: String,
     pub run_id: Option<String>,
     pub settings: Settings,
+    pub origin: Origin,
 }
 
 impl PaperCtx {
-    pub fn load(env: &Environment, flags: &Flags, requested: Option<&str>) -> Result<Self, SaiError> {
+    pub fn load(
+        env: &Environment,
+        flags: &Flags,
+        requested: Option<&str>,
+    ) -> Result<Self, SaiError> {
         let paths = PaperPaths::new(&env.home);
         let account = resolve(&env.home, requested)?;
         let events = read(&paths).map_err(journal_error)?;
-        let run_id = fold(&events).current_run(&account).map(|run| run.id.clone());
+        let run_id = fold(&events)
+            .current_run(&account)
+            .map(|run| run.id.clone());
         Ok(Self {
             paths,
             account,
             run_id,
             settings: crate::load_settings(flags, env)?,
+            origin: Origin::Cli,
         })
+    }
+
+    pub fn read_events(&self) -> Result<Vec<Event>, SaiError> {
+        read(&self.paths).map_err(journal_error)
     }
 
     pub fn output(&self, mut value: Value) -> Value {
@@ -103,7 +116,7 @@ impl PaperCtx {
         let fields = value.as_object_mut().expect("paper output object");
         fields.insert("mode".into(), json!("paper"));
         fields.insert("account".into(), json!(self.account));
-        fields.insert("runId".into(), json!(self.run_id));
+        fields.entry("runId").or_insert_with(|| json!(self.run_id));
         value
     }
 }
@@ -118,46 +131,48 @@ pub(crate) fn emit(value: Value, json: bool, render: impl FnOnce(&Value)) -> Res
 }
 
 pub(crate) fn not_built(area: &str) -> Result<Value, SaiError> {
-    Err(SaiError::new(Code::InvalidRequest, format!("Paper {area} is not built yet")))
+    Err(SaiError::new(
+        Code::InvalidRequest,
+        format!("Paper {area} is not built yet"),
+    ))
 }
 
 pub(crate) fn journal_error(error: std::io::Error) -> SaiError {
-    SaiError::new(Code::InvalidRequest, format!("Paper journal: {error}"))
+    let message = if error.kind() == std::io::ErrorKind::InvalidInput {
+        error.to_string()
+    } else {
+        format!("Paper journal: {error}")
+    };
+    SaiError::new(Code::InvalidRequest, message)
 }
 
 impl PaperCommand {
     pub(crate) fn run(self, ctx: &mut PaperCtx, json: bool) -> Result<(), SaiError> {
-        let compare = matches!(&self, Self::Compare(_));
-        let value = match self {
-            Self::Init(args) => run::init(ctx, args),
-            Self::Reset(args) => run::reset(ctx, args),
-            Self::Fund(args) => run::fund(ctx, args),
-            Self::Withdraw(args) => run::withdraw(ctx, args),
-            Self::Runs => run::runs(ctx),
-            Self::Journal(args) => journal::run(ctx, args),
-            Self::Trade(args) => trade::run(ctx, args),
-            Self::Intent(args) => intent::run(ctx, args),
-            Self::Account(args) => account::run(ctx, args),
-            Self::Orders(args) => orders::orders(ctx, args),
-            Self::Fills(args) => orders::fills(ctx, args),
-            Self::Pnl(args) => report::pnl(ctx, args),
-            Self::Equity(args) => report::equity(ctx, args),
-            Self::Stats(args) => report::stats(ctx, args),
-            Self::Compare(args) => report::compare(ctx, args),
-            Self::Export(args) => report::export(ctx, args),
-            Self::Verify(args) => report::verify(ctx, args),
-            Self::Engine(args) => engine::engine(ctx, args),
-            Self::Tape(args) => engine::tape(ctx, args),
-            Self::Watch(args) => watch::run(ctx, args),
-            Self::Replay(args) => replay::run(ctx, args),
-            Self::View(args) => view::run(ctx, args),
-        }?;
-        emit(ctx.output(value), json, |value| {
-            if compare {
-                report::render_compare(value);
-            } else {
-                println!("{value:#}");
-            }
-        })
+        let pretty = |value: &Value| println!("{value:#}");
+        let (value, render): (_, fn(&Value)) = match self {
+            Self::Init(args) => (run::init(ctx, args), run::render_start),
+            Self::Reset(args) => (run::reset(ctx, args), run::render_start),
+            Self::Fund(args) => (run::fund(ctx, args), run::render_cash),
+            Self::Withdraw(args) => (run::withdraw(ctx, args), run::render_cash),
+            Self::Runs => (run::runs(ctx), run::render_runs),
+            Self::Journal(args) => (journal::run(ctx, args), journal::render),
+            Self::Trade(args) => (trade::run(ctx, args), pretty),
+            Self::Intent(args) => (intent::run(ctx, args), pretty),
+            Self::Account(args) => (account::run(ctx, args), pretty),
+            Self::Orders(args) => (orders::orders(ctx, args), pretty),
+            Self::Fills(args) => (orders::fills(ctx, args), pretty),
+            Self::Pnl(args) => (report::pnl(ctx, args), pretty),
+            Self::Equity(args) => (report::equity(ctx, args), pretty),
+            Self::Stats(args) => (report::stats(ctx, args), pretty),
+            Self::Compare(args) => (report::compare(ctx, args), report::render_compare),
+            Self::Export(args) => (report::export(ctx, args), pretty),
+            Self::Verify(args) => (report::verify(ctx, args), pretty),
+            Self::Engine(args) => (engine::engine(ctx, args), pretty),
+            Self::Tape(args) => (engine::tape(ctx, args), pretty),
+            Self::Watch(args) => (watch::run(ctx, args), pretty),
+            Self::Replay(args) => (replay::run(ctx, args), pretty),
+            Self::View(args) => (view::run(ctx, args), pretty),
+        };
+        emit(ctx.output(value?), json, render)
     }
 }
