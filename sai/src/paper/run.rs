@@ -1,23 +1,24 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs,
-    io::{self, BufRead, BufReader},
+    fs, io,
     path::Path,
 };
 
-use chrono::{DateTime, FixedOffset, NaiveDate};
+use chrono::NaiveDate;
 use clap::Args;
 use sai_core::{
     errors::SaiError,
     files::open_regular,
+    keeper::{Keeper, MARKETS, TIMEOUT, usdc_markets},
+    log::EventContext,
     paper::{
+        engine::{TapeWrite, scan_tape},
         events::{Close, CloseType, Event, EventKind, RunSource, Side},
         journal::update,
         state::{Run, fold},
     },
 };
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use super::{PaperCtx, journal_error};
@@ -57,37 +58,50 @@ fn start(ctx: &mut PaperCtx, args: StartArgs, source: RunSource) -> Result<Value
         ));
     }
     let run_id = Uuid::new_v4().to_string();
-    let (ended_run_id, closed_positions, cancelled_orders) = update(&ctx.paths, |history| {
-        let book = fold(history);
-        let mut events = Vec::new();
-        let mut ended = (None, 0, 0);
-        if let Some(run) = book.current_run(&ctx.account) {
-            if source == RunSource::Init {
-                return Err(invalid(
-                    "An active paper run already exists. Use `sai paper reset` to start another.",
-                ));
+    let mut market_tokens = None;
+    let (ended_run_id, closed_positions, cancelled_orders) = loop {
+        let result = update(&ctx.paths, |history| {
+            let book = fold(history);
+            let mut events = Vec::new();
+            let mut ended = (None, 0, 0);
+            if let Some(run) = book.current_run(&ctx.account) {
+                if source == RunSource::Init {
+                    return Err(invalid(
+                        "An active paper run already exists. Use `sai paper reset` to start another.",
+                    ));
+                }
+                if market_tokens.is_none()
+                    && run.positions.values().any(|position| position.order.market.parse::<u64>().is_ok())
+                {
+                    // Fetch Keeper metadata after releasing the journal lock.
+                    return Ok((Vec::new(), None));
+                }
+                events = settle(ctx, run, market_tokens.as_ref())?;
+                ended = (Some(run.id.clone()), run.positions.len(), run.orders.len());
             }
-            events = settle(ctx, run)?;
-            ended = (Some(run.id.clone()), run.positions.len(), run.orders.len());
+            let event = |kind| Event::new(&ctx.account, &run_id, ctx.origin, kind);
+            events.push(event(EventKind::RunStarted {
+                capital_usd,
+                relay_delay_blocks,
+                source,
+            }));
+            events.push(event(EventKind::Command {
+                name: if source == RunSource::Init {
+                    "init"
+                } else {
+                    "reset"
+                }
+                .into(),
+                args: json!({ "capitalUsd": capital_usd, "relayDelayBlocks": relay_delay_blocks }),
+            }));
+            Ok((events, Some(ended)))
+        })
+        .map_err(journal_error)?;
+        if let Some(ended) = result {
+            break ended;
         }
-        let event = |kind| Event::new(&ctx.account, &run_id, ctx.origin, kind);
-        events.push(event(EventKind::RunStarted {
-            capital_usd,
-            relay_delay_blocks,
-            source,
-        }));
-        events.push(event(EventKind::Command {
-            name: if source == RunSource::Init {
-                "init"
-            } else {
-                "reset"
-            }
-            .into(),
-            args: json!({ "capitalUsd": capital_usd, "relayDelayBlocks": relay_delay_blocks }),
-        }));
-        Ok((events, ended))
-    })
-    .map_err(journal_error)?;
+        market_tokens = Some(load_market_tokens(ctx)?);
+    };
     ctx.run_id = Some(run_id);
     Ok(ctx.output(json!({
         "capitalUsd": capital_usd,
@@ -98,13 +112,30 @@ fn start(ctx: &mut PaperCtx, args: StartArgs, source: RunSource) -> Result<Value
     })))
 }
 
-fn settle(ctx: &PaperCtx, run: &Run) -> io::Result<Vec<Event>> {
+fn load_market_tokens(ctx: &PaperCtx) -> Result<BTreeMap<u64, u64>, SaiError> {
+    let keeper = Keeper::new(ctx.settings.endpoint(), EventContext::quiet());
+    let data = crate::reads::runtime()?.block_on(keeper.read_until(
+        MARKETS,
+        Map::new(),
+        TIMEOUT,
+        crate::reads::interrupted(),
+    ))?;
+    Ok(usdc_markets(&data)?
+        .filter_map(|row| Some((row["marketId"].as_u64()?, row["baseToken"]["id"].as_u64()?)))
+        .collect())
+}
+
+fn settle(
+    ctx: &PaperCtx,
+    run: &Run,
+    market_tokens: Option<&BTreeMap<u64, u64>>,
+) -> io::Result<Vec<Event>> {
     let markets = run
         .positions
         .values()
         .map(|p| p.order.market.as_str())
         .collect();
-    let marks = latest_writes(&ctx.paths.prices, &markets)?;
+    let marks = latest_writes(&ctx.paths.prices, &markets, market_tokens)?;
     let event = |kind| Event::new(&ctx.account, &run.id, ctx.origin, kind);
     let mut events = Vec::new();
     for position in run.positions.values() {
@@ -119,8 +150,9 @@ fn settle(ctx: &PaperCtx, run: &Run) -> io::Result<Vec<Event>> {
             Side::Long => 1.0,
             Side::Short => -1.0,
         };
+        let remaining = (order.collateral_usd - position.open_fee_usd).max(0.0);
         let pnl_usd = (price - position.entry_price) / position.entry_price
-            * order.collateral_usd
+            * remaining
             * order.leverage
             * direction;
         if !pnl_usd.is_finite() {
@@ -129,6 +161,8 @@ fn settle(ctx: &PaperCtx, run: &Run) -> io::Result<Vec<Event>> {
                 position.id
             )));
         }
+        // Reset shares the fill rules' payout bounds with a zero close fee.
+        let pnl_usd = pnl_usd.clamp(-remaining, 9.0 * remaining);
         events.push(event(EventKind::PositionClosed(Close {
             position_id: position.id.clone(),
             price,
@@ -148,37 +182,29 @@ fn settle(ctx: &PaperCtx, run: &Run) -> io::Result<Vec<Event>> {
     Ok(events)
 }
 
-#[derive(Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct TapeWrite {
-    token: u64,
-    symbol: String,
-    price: f64,
-    block: u64,
-    block_ts: Option<DateTime<FixedOffset>>,
-    seen_at: DateTime<FixedOffset>,
-}
-
-impl TapeWrite {
-    fn at_least_as_recent_as(&self, previous: &Self) -> bool {
-        self.block
-            .cmp(&previous.block)
-            .then_with(|| match (self.block_ts, previous.block_ts) {
-                (Some(current), Some(previous)) => current.cmp(&previous),
-                _ => self.seen_at.cmp(&previous.seen_at),
-            })
-            .is_ge()
-    }
-}
-
 fn latest_writes<'a>(
     prices: &Path,
     markets: &BTreeSet<&'a str>,
+    market_tokens: Option<&BTreeMap<u64, u64>>,
 ) -> io::Result<BTreeMap<&'a str, TapeWrite>> {
     let mut latest = BTreeMap::<&str, TapeWrite>::new();
     if markets.is_empty() {
         return Ok(latest);
     }
+    let markets = markets.iter().map(|&market| {
+        let token = match market.parse::<u64>() {
+            Ok(market_id) => Some(
+                market_tokens
+                    .and_then(|tokens| tokens.get(&market_id))
+                    .copied()
+                    .ok_or_else(|| invalid(format!(
+                        "Cannot reset because Keeper returned no oracle token mapping for market {market}."
+                    )))?,
+            ),
+            Err(_) => None,
+        };
+        Ok((market, token))
+    }).collect::<io::Result<Vec<_>>>()?;
     let entries = match fs::read_dir(prices) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -201,21 +227,16 @@ fn latest_writes<'a>(
     }
     files.sort_unstable();
     for (_, path) in files {
-        let mut reader = BufReader::new(open_regular(&path)?);
-        let mut line = Vec::new();
-        while reader.read_until(b'\n', &mut line)? != 0 && line.ends_with(b"\n") {
-            let write: TapeWrite = serde_json::from_slice(&line).map_err(|error| {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("{}: {error}", path.display()),
-                )
-            })?;
-            line.clear();
+        scan_tape(open_regular(&path)?, |write| {
             if !write.price.is_finite() || write.price <= 0.0 {
-                continue;
+                return;
             }
-            for &market in markets {
-                if (write.symbol.eq_ignore_ascii_case(market) || market.parse() == Ok(write.token))
+            for &(market, token) in &markets {
+                let matches = match token {
+                    Some(token) => token == write.token,
+                    None => write.symbol.eq_ignore_ascii_case(market),
+                };
+                if matches
                     && latest
                         .get(market)
                         .is_none_or(|last| write.at_least_as_recent_as(last))
@@ -223,7 +244,8 @@ fn latest_writes<'a>(
                     latest.insert(market, write.clone());
                 }
             }
-        }
+        })
+        .map_err(|error| io::Error::new(error.kind(), format!("{}: {error}", path.display())))?;
     }
     Ok(latest)
 }

@@ -42,6 +42,7 @@
 # keep_days = 14
 
 [paper]
+# `sai config list --paper` shows paper settings and where each value came from.
 # Starting capital in USD for each paper run.
 # capital_usd = 10000
 

@@ -134,7 +134,11 @@ impl Key {
         find_key(name).ok_or_else(|| {
             SettingsError::invalid(format!(
                 "Invalid value for 'KEY': unknown setting. Valid keys: {}",
-                valid_keys()
+                if name.starts_with("paper.") {
+                    valid_keys_for(true)
+                } else {
+                    valid_keys()
+                }
             ))
         })
     }
@@ -207,7 +211,7 @@ impl Key {
         matches!(self, Self::LogsEnabled | Self::LogsKeepDays)
     }
 
-    fn is_paper(self) -> bool {
+    pub fn is_paper(self) -> bool {
         matches!(self.spec().kind, Kind::PaperCapital | Kind::PaperInteger(_))
     }
 
@@ -342,7 +346,18 @@ fn find_key(name: &str) -> Option<Key> {
 }
 
 pub fn valid_keys() -> String {
-    KEYS.map(|key| key.spec().name).join(", ")
+    valid_keys_for(false)
+}
+
+pub fn config_keys(paper: bool) -> impl Iterator<Item = Key> {
+    KEYS.into_iter().filter(move |key| key.is_paper() == paper)
+}
+
+pub fn valid_keys_for(paper: bool) -> String {
+    config_keys(paper)
+        .map(|key| key.spec().name)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 pub fn repr(text: &str) -> String {
