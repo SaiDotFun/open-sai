@@ -324,7 +324,7 @@ sai skill install
   into `--dir DIR`. It refuses to replace a symlink or a copy that differs
   unless given `--force`. Ask the person before using `--force`.
 
-The native CLI (0.3.0 or later) supports these forms:
+The native CLI in sai 0.4.0 or later supports these forms:
 
 ```bash
 sai skill source --json
