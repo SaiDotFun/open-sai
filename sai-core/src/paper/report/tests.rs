@@ -399,3 +399,44 @@ fn engine_gap_without_a_run_id_is_included_only_when_its_interval_overlaps() {
     assert!(selected("08:30:00", "08:45:00").export().journal.is_empty());
     assert!(selected("10:30:00", "11:30:00").export().journal.is_empty());
 }
+
+#[test]
+fn verification_flags_zero_cash_fills_and_closes_after_terminal_orders() {
+    for terminal in [
+        EventKind::OrderCancelled {
+            order_id: "order,1".into(),
+        },
+        EventKind::OrderNotFilled {
+            order_id: "order,1".into(),
+            reason: NonFillReason::Slippage,
+        },
+    ] {
+        let mut invalid_fill = fill(100.0);
+        if let EventKind::OrderFilled { fee_usd, .. } = &mut invalid_fill {
+            *fee_usd = 0.0;
+        }
+        let (events, book) = load_journal(&[
+            start(),
+            event("08:03:00", order("order,1", 100.0, 100.0, 1.0)),
+            event("08:04:00", terminal),
+            event("08:05:00", invalid_fill),
+            event(
+                "08:06:00",
+                EventKind::PositionClosed(close(100.0, 100.0, 0.0, 0.0)),
+            ),
+        ]);
+        let tape = PriceTape::default();
+        let window = Window::parse(Some(&utc("08:04:30")), None).unwrap();
+        let verify = report(&events, &book, &tape, window, "08:10:00").verify();
+        assert_eq!(verify["ok"], false);
+        near(&verify["computed"]["balanceUsd"], 1000.0);
+        let mismatches = verify["mismatches"].as_array().unwrap();
+        assert_eq!(mismatches.len(), 2);
+        assert_eq!(mismatches[0]["field"], "orderId");
+        assert_eq!(mismatches[0]["kind"], "order_filled");
+        assert_eq!(mismatches[0]["orderId"], "order,1");
+        assert_eq!(mismatches[1]["field"], "positionId");
+        assert_eq!(mismatches[1]["kind"], "position_closed");
+        assert_eq!(mismatches[1]["positionId"], "position-1");
+    }
+}

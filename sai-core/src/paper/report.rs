@@ -869,6 +869,11 @@ impl Report<'_> {
                 EventKind::OrderPlaced(order) => {
                     orders.insert(&order.order_id, order);
                 }
+                EventKind::OrderCancelled { order_id }
+                | EventKind::OrderNotFilled { order_id, .. }
+                | EventKind::OrderRejected { order_id, .. } => {
+                    orders.remove(order_id);
+                }
                 EventKind::OrderFilled {
                     order_id,
                     position_id,
@@ -876,67 +881,71 @@ impl Report<'_> {
                     fee_usd,
                     ..
                 } => {
+                    let Some(order) = orders.remove(order_id) else {
+                        if ts >= since {
+                            audits.mismatch("orderId", json!("resting order"), "no resting order");
+                        }
+                        continue;
+                    };
                     audits.fee(*fee_usd);
                     balance -= fee_usd;
                     if ts >= since {
                         fees += fee_usd;
                     }
-                    if let Some(order) = orders.remove(order_id) {
-                        positions.insert(
-                            position_id,
-                            AuditPosition {
-                                entry: *price,
-                                side: order.side,
-                                collateral: order.collateral_usd,
-                                leverage: order.leverage,
-                                open_fee: *fee_usd,
-                            },
-                        );
-                    } else {
-                        unchecked.insert(
-                            "Cannot derive PnL for fills with no matching order placement.",
-                        );
-                    }
+                    positions.insert(
+                        position_id,
+                        AuditPosition {
+                            entry: *price,
+                            side: order.side,
+                            collateral: order.collateral_usd,
+                            leverage: order.leverage,
+                            open_fee: *fee_usd,
+                        },
+                    );
                 }
                 EventKind::PositionClosed(close) | EventKind::PositionPartiallyClosed(close) => {
+                    let Some(position) = positions.get_mut(&close.position_id) else {
+                        if ts >= since {
+                            audits.mismatch(
+                                "positionId",
+                                json!("open position"),
+                                "no open position",
+                            );
+                        }
+                        continue;
+                    };
                     let mut pnl = close.pnl_usd;
                     let mut fee = close.fee_usd;
                     let partial = matches!(event.kind, EventKind::PositionPartiallyClosed(_));
-                    if let Some(position) = positions.get_mut(&close.position_id) {
-                        let collateral = if partial {
-                            close.collateral_usd
-                        } else {
-                            position.collateral
-                        };
+                    let collateral = if partial {
+                        close.collateral_usd
+                    } else {
+                        position.collateral
+                    };
+                    if ts >= since {
+                        audits.number("collateralUsd", collateral, close.collateral_usd);
+                        if partial && !(0.0 < collateral && collateral < position.collateral) {
+                            audits.mismatch(
+                                "collateralUsd",
+                                json!(format!("between 0 and {}", position.collateral)),
+                                collateral,
+                            );
+                        }
+                    }
+                    if let Some((derived_pnl, derived_fee)) = position.settlement(close, collateral)
+                    {
+                        pnl = derived_pnl;
+                        fee = derived_fee;
                         if ts >= since {
-                            audits.number("collateralUsd", collateral, close.collateral_usd);
-                            if partial && !(0.0 < collateral && collateral < position.collateral) {
-                                audits.mismatch(
-                                    "collateralUsd",
-                                    json!(format!("between 0 and {}", position.collateral)),
-                                    collateral,
-                                );
-                            }
-                        }
-                        if let Some((derived_pnl, derived_fee)) =
-                            position.settlement(close, collateral)
-                        {
-                            pnl = derived_pnl;
-                            fee = derived_fee;
-                            if ts >= since {
-                                audits.number("pnlUsd", pnl, close.pnl_usd);
-                                audits.number("feeUsd", fee, close.fee_usd);
-                            }
-                        } else {
-                            unchecked.insert("Cannot derive PnL for closes with nonpositive price, collateral, or leverage.");
-                        }
-                        position.collateral -= collateral;
-                        if !partial {
-                            positions.remove(&close.position_id);
+                            audits.number("pnlUsd", pnl, close.pnl_usd);
+                            audits.number("feeUsd", fee, close.fee_usd);
                         }
                     } else {
-                        unchecked
-                            .insert("Cannot derive PnL for closes with no matching open position.");
+                        unchecked.insert("Cannot derive PnL for closes with nonpositive price, collateral, or leverage.");
+                    }
+                    position.collateral -= collateral;
+                    if !partial {
+                        positions.remove(&close.position_id);
                     }
                     if fee == close.fee_usd {
                         audits.fee(close.fee_usd);
@@ -1053,7 +1062,7 @@ impl Audit<'_> {
         }
     }
 
-    fn mismatch(&mut self, field: &str, expected: Value, actual: f64) {
+    fn mismatch(&mut self, field: &str, expected: Value, actual: impl Serialize) {
         let mut row = json!({"field": field, "expected": expected, "actual": actual});
         if let Some(event) = self.event {
             row["ts"] = json!(event.ts);
