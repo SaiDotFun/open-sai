@@ -110,17 +110,19 @@ for the token and never returns it.
    is active at that moment, and another terminal or client can switch it.
 2. Show the person the preview, the `addr` it names, and the network from
    `mcp_info`. If `estimates.execution.status` is `would_be_rejected`, show
-   the reason and stop. The server leaves out `previewDigest` for that
-   result. Otherwise, give the fees, liquidation price, and worst-case fill
-   where available. Wait for explicit confirmation.
+   the reason and stop. A closed-market preview has this status and omits
+   `previewDigest`. If the preview has no digest, follow the recovery
+   instructions before asking for approval. With a confirmable preview,
+   give the fees, liquidation price, and worst-case fill where available.
+   Wait for explicit confirmation.
 3. Call the `trade_*` tool with the same arguments, the same `addr`, and the
    preview's digest.
 
 A signed-out `preview_open` with no account returns estimates with
 `addr: null` and `confirmationStatus: "informational"`. The result omits
-`previewDigest`. When
-`recovery.action` is `connect_and_preview`, connect a Sai account, then call
-`preview_open` with that account's `addr` before asking for confirmation.
+`previewDigest`. When `recovery.action` is `connect_and_preview`, have the
+person connect a Sai account. Call `preview_open` again with that account's
+`addr` before asking for confirmation.
 
 Outputs use camelCase and inputs use snake_case:
 
@@ -132,6 +134,9 @@ Outputs use camelCase and inputs use snake_case:
 Sending `previewDigest` or `referencePrice` as an input fails argument
 validation. Other inputs are snake_case too, such as `market_id`,
 `order_type`, `take_profit`, `cancel_order`, and `allow_concurrent_open`.
+In the native server, `preview_open` and `trade_open` accept a numeric
+`market_id` from `market_list` or an unambiguous symbol such as `"BTC"`.
+If a symbol matches multiple markets, use the numeric ID.
 
 Before submitting, the server rebuilds the trade and compares its digest with
 the one the person confirmed. The digest covers:
@@ -143,8 +148,10 @@ the one the person confirmed. The digest covers:
   leverage. If `quote.marginChangeIsEstimate` is true, say that after-hours
   guard fees can change the amount.
 - `trade_partial_close` also binds the close percentage, starting collateral,
-  and leverage inputs, including the applicable after-hours cap. Show the
-  quoted notional and say whether `quote.closedNotionalIsEstimate` is true.
+  and leverage inputs, including the applicable after-hours cap. Show
+  `collateral.beforeUsd`, `collateral.afterUsd`, and the quoted notional.
+  If `quote.closedNotionalIsEstimate` is true, identify the notional as an
+  estimate.
 
 The `estimates` object is informational. The price sources, time fields,
 and fee exclusions are in [Reading the Estimates](trading-safety.md#reading-the-estimates).
@@ -179,6 +186,7 @@ A stop can miss its fill when a gap takes the price outside that bound.
 [trading-safety.md](trading-safety.md) rule 3 has the full rule.
 
 On `PREVIEW_MISMATCH` or `PRICE_MOVED`, the server refused submission.
+Discard the old digest.
 For `PREVIEW_MISMATCH`, the `quoteStatus` field tells you which
 `recovery.action` to follow.
 
@@ -205,10 +213,19 @@ submit-time check, Perp can close the filled position at market.
 Call `auth_use` only when the person asks to switch accounts.
 
 After a trade returns its key, call `intent_wait` with that `key` and the
-trade's `addr`. The `timeout` argument is in seconds and caps at 10.
-On `OUTCOME_UNKNOWN`,
-call it again with the same key and address. A receipt gives the request
-transaction hash and the execution block when Keeper has that evidence.
+trade's `addr`. The `timeout` argument defaults to 10 seconds. The native
+server caps it at 55 seconds. The full Python server caps it at 10 seconds.
+On `OUTCOME_UNKNOWN`, call it again with the same key and address. A receipt
+gives the request transaction hash and the execution block when Keeper has
+that evidence.
 
 [trading-safety.md](trading-safety.md) covers what to do after a trade is
 accepted, times out, or returns `OUTCOME_UNKNOWN` or `RECENT_OPEN_PENDING`.
+
+## Paper Trading
+
+Use the native server's `paper_*` tools for simulation. Check
+`mcp_info.paper.available` before calling them. They need no sign-in,
+preview, or preview digest. The
+[paper trading workflow](workflows/paper-trading.md) explains the CLI
+equivalents, fill rules, and reports.

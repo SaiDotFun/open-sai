@@ -3,6 +3,13 @@
 Read this page before previewing, submitting, or following a trade through
 the CLI or the MCP tools. A mistake here spends the person's money.
 
+These rules cover live trades. Commands under `sai paper` and native MCP
+tools with the `paper_*` prefix simulate trades without a preview or
+preview digest. For a new strategy, suggest a
+[paper run](workflows/paper-trading.md) before the first live trade.
+Paper omits borrowing fees. Use the live confirmation rules when the person
+decides to trade live.
+
 ## Rules
 
 1. **Preview first.** With MCP tools, call the matching `preview_*` tool. In
@@ -53,7 +60,7 @@ the CLI or the MCP tools. A mistake here spends the person's money.
      gaps to 105, the contract rejects a fill outside that bound.
    - Keeper's full and partial close intents carry no slippage limit.
 4. **Follow the intent to its outcome.** `accepted` means Keeper admitted
-   the intent. Use the CLI command `sai intent wait KEY` or MCP tool
+   the intent. Use the CLI command `sai intent wait ADDR --key KEY` or MCP tool
    `intent_wait` with the same account. Add `--wait` to a live CLI trade
    to submit once and follow its key in the same command. A limit or stop
    intent returns `placed` when Keeper confirms placement. Its fill can
@@ -77,15 +84,18 @@ error after submission leaves the outcome unknown.
 
 - An unknown intent blocks new trades on that account until it is resolved.
 - Look up a missing key with `sai intent local ADDR` or tool `intent_local`.
-  Then run `sai --json intent wait KEY --addr ADDR --timeout 30` or call
+  Then run `sai --json intent wait ADDR --key KEY --timeout 30` or call
   `intent_wait` with `key` and `addr`. A timeout returns `unknown` with
   code `OUTCOME_UNKNOWN`. In the CLI this exits 5. Keep checking the same
   key.
 - The receipt's `requestTxHash` identifies the submission. For a
   next-oracle fill, cite `execution.block` for the fill. The receipt
   includes `positionNow` and cumulative `positionFeesUsd` when Keeper has
-  indexed them. Use `fill` for execution-time evidence. Each collateral
-  amount in base units has a dollar field beside it at $1 per USDC:
+  indexed them. Use `fill` for execution-time evidence. Close fills report
+  `fill.realizedPnl` when Keeper has the value. A placed order carries
+  `orderId` when Keeper identifies it.
+- Receipts value USDC at $1. When the corresponding base-unit amounts are
+  available, read the dollar fields
   `fill.sizeCollateralUsd`, `fill.escrowedCollateralUsd`,
   `positionNow.collateralUsd`, and `positionNow.openCollateralUsd`.
 - To see what happened on this machine, read the logs: `sai --json logs tail
@@ -152,7 +162,7 @@ fill at the confirmed price plus the slippage.
 
 The partial-close digest covers the close percentage, starting collateral,
 reduction amount, and leverage inputs, including the applicable after-hours
-cap.
+cap. A change to those inputs requires a fresh preview and confirmation.
 [mcp.md](mcp.md#preview-confirm-then-trade) lists what each digest covers.
 
 ## Reading the Estimates
@@ -218,7 +228,7 @@ sai --as 0xYOUR_ADDR --json trade margin 42 --direction add --amount 5 \
 sai --as 0xYOUR_ADDR --json trade close 42 --dry-run
 sai --as 0xYOUR_ADDR --json trade cancel 43 --dry-run
 sai --json intent local 0xYOUR_ADDR
-sai --json intent wait INTENT_KEY --addr 0xYOUR_ADDR --timeout 30
+sai --json intent wait 0xYOUR_ADDR --key INTENT_KEY --timeout 30
 ```
 
 Leverage and margin dry runs show collateral before and after in USDC and USD.
@@ -226,7 +236,6 @@ For a margin add, pass `--max-collateral-usd 5` with `--amount 1` to reduce
 the quoted add as needed to stay within $5 of estimated total collateral.
 Pass the same cap on submission. Perp settles the target leverage and can
 produce a different collateral amount if the position or oracle price moves.
-
 
 `--as ADDR` needs `ADDR` to be a connected account (`sai auth list`). Trade
 output names the account in field `addr`. Add the same `--endpoint URL` to

@@ -59,13 +59,13 @@ package.
 | Find out what a command, MCP tool call, or trade did, from `sai logs` | [cli.md](cli.md#logs) |
 | Register the MCP server with an agent client, or use Sai MCP tools | [mcp.md](mcp.md) |
 | Preview, submit, or follow a live trade through the CLI or MCP | [trading-safety.md](trading-safety.md) |
-| Simulate trades against Keeper prices | [Paper Trading](#paper-trading) |
+| Simulate trades against Keeper prices and inspect runs, fills, or the journal | [Paper Trading](#paper-trading) |
 | Live Perp and Oracle contract state: markets, collaterals, OI limits, fees, deposits, credits | [references/contracts.md](references/contracts.md) |
 | SLP Vault health, share price, deposit caps, epochs, raw vault state | [references/vaults.md](references/vaults.md) |
 | Sai Keeper GraphQL: indexed trades, LP history, prices, referrals, subscriptions | [references/graphql.md](references/graphql.md) |
 | DexPal REST: public stats, markets, yield, health checks | [references/rest.md](references/rest.md) |
 | Referral code ownership, redemptions, testnet balance and credit checks | [references/referrals.md](references/referrals.md) |
-| Why contract state, GraphQL, and REST disagree | [references/reconciliation.md](references/reconciliation.md) |
+| Why contract state, GraphQL, and REST disagree | [workflows/reconciliation.md](workflows/reconciliation.md) |
 
 Read [trading-safety.md](trading-safety.md) before the first live trade of a
 session, even when the person asks for one quick order.
@@ -105,7 +105,9 @@ Paper tools require no sign-in, preview, or preview digest.
    paper account and run in `account` and `runId`.
 
 The CLI equivalents are under `sai paper`. Run
-`sai paper trade open --help` for the order flags.
+`sai paper trade open --help` for the order flags. Read the
+[paper trading workflow](workflows/paper-trading.md) for fill rules, reports,
+and engine commands.
 
 ## Copies of This Skill
 

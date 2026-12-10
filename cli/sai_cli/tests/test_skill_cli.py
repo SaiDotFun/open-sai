@@ -66,6 +66,17 @@ def test_packaged_directory_is_the_repository_skill():
     assert files["SKILL.md"].startswith(b"---\nname: sai\n")
 
 
+def bundled_link(root: Path, page: str, target: str) -> str | None:
+    path = root / Path(page).parent
+    for part in Path(target).parts:
+        if not path.is_dir():
+            return None
+        path = (path / part).resolve()
+        if not path.is_relative_to(root):
+            return None
+    return path.relative_to(root).as_posix() if path.is_file() else None
+
+
 def test_skill_pages_link_only_to_files_that_ship():
     import re
 
@@ -73,11 +84,26 @@ def test_skill_pages_link_only_to_files_that_ship():
     for name, data in files.items():
         if not name.endswith(".md"):
             continue
-        base = Path(name).parent
         for target in re.findall(r"\]\(([^)#\s]+)", data.decode()):
             if "://" in target:
                 continue
-            assert (base / target).as_posix() in files, f"{name} links to {target}"
+            resolved = bundled_link(REPO_SKILL, name, target)
+            assert resolved in files, f"{name} links to {target}"
+
+
+@pytest.mark.parametrize(
+    ("target", "expected"),
+    [
+        ("../trading-safety.md", "trading-safety.md"),
+        ("../no-such-dir/../trading-safety.md", None),
+    ],
+)
+def test_skill_links_require_real_intermediate_directories(tmp_path, target, expected):
+    root = tmp_path.resolve()
+    (root / "workflows").mkdir()
+    (root / "trading-safety.md").touch()
+
+    assert bundled_link(root, "workflows/paper-trading.md", target) == expected
 
 
 def test_show_prints_skill_md_and_flag_is_an_alias(home):
@@ -97,6 +123,7 @@ def test_show_prints_skill_md_and_flag_is_an_alias(home):
         ("trading-safety", "trading-safety.md"),
         ("references/contracts", "references/contracts.md"),
         ("vaults", "references/vaults.md"),
+        ("paper-trading", "workflows/paper-trading.md"),
         ("SKILL", "SKILL.md"),
     ],
 )

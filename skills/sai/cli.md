@@ -348,6 +348,17 @@ If `sai skill` answers "No such command", the installed CLI predates it. Use
 leverage`, and `trade margin` submit intents. Add `--wait` to a live trade
 to wait for its outcome. In text mode, the CLI prints one progress line to
 stderr when polling starts. For an existing key, run
-`sai intent wait KEY --timeout 30`. The commands `intent local` and `intent status` show the
-local ledger and Keeper's latest records. [Trading safety](trading-safety.md)
-has the approval, dry-run, and follow-up steps.
+`sai intent wait ADDR --key KEY` to pin the account, or
+`sai intent wait KEY --timeout 30` to resolve it from the local ledger or the
+active session. The default wait is 60 seconds. The commands `intent local`
+and `intent status` show the local ledger and Keeper's latest records.
+[Trading safety](trading-safety.md) has the approval, dry-run, and follow-up
+steps.
+
+## Paper Trading
+
+Put `paper` in front of a `trade`, `account`, or `intent` command to use a
+simulated balance with live mainnet prices. For example,
+`sai paper trade open ...` requires no sign-in and sends nothing on chain.
+The [paper trading workflow](workflows/paper-trading.md) covers runs,
+simulated fills, results, and the paper engine.
