@@ -42,15 +42,10 @@ pub(crate) enum IntentCommand {
     },
 }
 
-pub(crate) fn run(
-    ctx: &PaperCtx,
-    args: IntentCommand,
-) -> Result<Value, SaiError> {
+pub(crate) fn run(ctx: &PaperCtx, args: IntentCommand) -> Result<Value, SaiError> {
     let (addr, key, timeout) = match &args {
         IntentCommand::Local { addr } => (addr.as_deref(), None, None),
-        IntentCommand::Status { addr, key } => {
-            (addr.as_deref(), key.as_deref(), None)
-        }
+        IntentCommand::Status { addr, key } => (addr.as_deref(), key.as_deref(), None),
         IntentCommand::Wait {
             identity,
             addr,
@@ -105,9 +100,7 @@ pub(crate) fn run(
             if let (Some(_), Some(record)) = (key, records.first()) {
                 let outcome = match record.outcome() {
                     Outcome::Unknown => "pending",
-                    Outcome::Failed
-                    | Outcome::Rejected
-                    | Outcome::Liquidated => "terminal-failed",
+                    Outcome::Failed | Outcome::Rejected | Outcome::Liquidated => "terminal-failed",
                     _ => "terminal-filled",
                 };
                 output["outcome"] = json!(outcome);
@@ -156,9 +149,7 @@ pub(super) fn wait_for(
         let records = records(&events, account, run_id, Some(key));
         let record = records.first();
         let left = timeout.saturating_sub(started.elapsed());
-        if let Some(record) =
-            record.filter(|record| record.outcome() != Outcome::Unknown)
-        {
+        if let Some(record) = record.filter(|record| record.outcome() != Outcome::Unknown) {
             return Ok(decorate(
                 ctx,
                 account,
@@ -169,14 +160,12 @@ pub(super) fn wait_for(
         if left.is_zero() {
             let mut receipt = wait::unknown_result(key).body;
             receipt["addr"] = json!(account);
-            receipt["message"] =
-                json!("The paper intent outcome is still unknown.");
+            receipt["message"] = json!("The paper intent outcome is still unknown.");
             receipt["hint"] = json!("Check this same paper intent again.");
             return Ok(decorate(
                 ctx,
                 account,
-                record
-                    .map_or(run_id, |record| Some(record.event.run_id.as_str())),
+                record.map_or(run_id, |record| Some(record.event.run_id.as_str())),
                 receipt,
             ));
         }
@@ -184,12 +173,7 @@ pub(super) fn wait_for(
     }
 }
 
-fn decorate(
-    ctx: &PaperCtx,
-    account: &str,
-    run_id: Option<&str>,
-    value: Value,
-) -> Value {
+fn decorate(ctx: &PaperCtx, account: &str, run_id: Option<&str>, value: Value) -> Value {
     let mut output = ctx.output(value);
     output["account"] = json!(account);
     output["runId"] = json!(run_id);
@@ -240,8 +224,7 @@ fn records<'a>(
     let mut records = Vec::<Record<'a>>::new();
     let mut indices = HashMap::new();
     for event in events.iter().filter(|event| {
-        event.account == account
-            && (key.is_some() || Some(event.run_id.as_str()) == run_id)
+        event.account == account && (key.is_some() || Some(event.run_id.as_str()) == run_id)
     }) {
         if let Some(intent) = &event.intent
             && key.is_none_or(|key| key == intent.intent_key)
@@ -253,9 +236,7 @@ fn records<'a>(
             });
         }
         match &event.kind {
-            EventKind::OrderPlaced(order)
-                if key.is_none_or(|key| key == order.order_id) =>
-            {
+            EventKind::OrderPlaced(order) if key.is_none_or(|key| key == order.order_id) => {
                 indices.insert(
                     (event.run_id.as_str(), order.order_id.as_str()),
                     records.len(),
@@ -270,9 +251,7 @@ fn records<'a>(
             | EventKind::OrderNotFilled { order_id, .. }
             | EventKind::OrderCancelled { order_id }
             | EventKind::OrderRejected { order_id, .. } => {
-                if let Some(&index) =
-                    indices.get(&(event.run_id.as_str(), order_id.as_str()))
-                {
+                if let Some(&index) = indices.get(&(event.run_id.as_str(), order_id.as_str())) {
                     records[index].terminal.get_or_insert(event);
                 }
             }
@@ -308,9 +287,7 @@ impl Record<'_> {
                 ..
             }) => Outcome::Liquidated,
             Some(EventKind::OrderNotFilled { .. }) => Outcome::Failed,
-            Some(EventKind::OrderCancelled { .. })
-                if self.event.intent.is_none() =>
-            {
+            Some(EventKind::OrderCancelled { .. }) if self.event.intent.is_none() => {
                 Outcome::Failed
             }
             Some(_) => Outcome::Succeeded,
@@ -329,8 +306,9 @@ impl Record<'_> {
         let event = self.terminal?;
         match &event.kind {
             EventKind::OrderFilled { block, .. } => Some(*block),
-            EventKind::PositionClosed(close)
-            | EventKind::PositionPartiallyClosed(close) => Some(close.block),
+            EventKind::PositionClosed(close) | EventKind::PositionPartiallyClosed(close) => {
+                Some(close.block)
+            }
             _ => event.intent.as_ref().map(|intent| intent.placed_block),
         }
     }
@@ -356,18 +334,14 @@ impl Record<'_> {
 
     fn error_code(&self) -> Option<&str> {
         match self.terminal.map(|event| &event.kind) {
-            Some(EventKind::OrderNotFilled { reason, .. }) => {
-                Some(match reason {
-                    NonFillReason::Slippage => "slippage",
-                    NonFillReason::Expired => "expired",
-                    NonFillReason::Liquidated => "liquidated",
-                    NonFillReason::Cancelled => "cancelled",
-                })
-            }
+            Some(EventKind::OrderNotFilled { reason, .. }) => Some(match reason {
+                NonFillReason::Slippage => "slippage",
+                NonFillReason::Expired => "expired",
+                NonFillReason::Liquidated => "liquidated",
+                NonFillReason::Cancelled => "cancelled",
+            }),
             Some(EventKind::OrderRejected { code, .. }) => Some(code),
-            Some(EventKind::OrderCancelled { .. })
-                if self.event.intent.is_none() =>
-            {
+            Some(EventKind::OrderCancelled { .. }) if self.event.intent.is_none() => {
                 Some("cancelled")
             }
             _ => None,
@@ -377,29 +351,17 @@ impl Record<'_> {
     fn history(&self) -> Option<Value> {
         let event = self.terminal?;
         let (change, id) = match &event.kind {
-            EventKind::OrderFilled { position_id, .. } => {
-                ("position_opened", position_id)
-            }
-            EventKind::OrderCancelled { order_id }
-                if self.event.intent.is_some() =>
-            {
+            EventKind::OrderFilled { position_id, .. } => ("position_opened", position_id),
+            EventKind::OrderCancelled { order_id } if self.event.intent.is_some() => {
                 ("order_closed_user", order_id)
             }
-            EventKind::PositionClosed(close) => {
-                ("position_closed_user", &close.position_id)
-            }
+            EventKind::PositionClosed(close) => ("position_closed_user", &close.position_id),
             EventKind::PositionPartiallyClosed(close) => {
                 ("trade_size_decrease", &close.position_id)
             }
-            EventKind::TpslChanged { position_id, .. } => {
-                ("tpsl_updated", position_id)
-            }
-            EventKind::LeverageChanged { position_id, .. } => {
-                ("leverage_updated", position_id)
-            }
-            EventKind::MarginChanged { position_id, .. } => {
-                ("leverage_updated", position_id)
-            }
+            EventKind::TpslChanged { position_id, .. } => ("tpsl_updated", position_id),
+            EventKind::LeverageChanged { position_id, .. } => ("leverage_updated", position_id),
+            EventKind::MarginChanged { position_id, .. } => ("leverage_updated", position_id),
             _ => return None,
         };
         Some(json!({
@@ -413,9 +375,7 @@ impl Record<'_> {
         let event = self.terminal.expect("terminal intent");
         let outcome = self.outcome();
         let (order_type, request_block) = match &self.event.kind {
-            EventKind::OrderPlaced(order) => {
-                (Some(order.order_type), Some(order.placed_block))
-            }
+            EventKind::OrderPlaced(order) => (Some(order.order_type), Some(order.placed_block)),
             _ => (
                 None,
                 self.event.intent.as_ref().map(|intent| intent.placed_block),
@@ -432,8 +392,7 @@ impl Record<'_> {
                 fill = fill_json(*price, size, Some(order.collateral_usd));
                 fees = json!({"opening": fee_usd.to_string(), "closing": null, "borrowing": null});
             }
-            EventKind::PositionClosed(close)
-            | EventKind::PositionPartiallyClosed(close) => {
+            EventKind::PositionClosed(close) | EventKind::PositionPartiallyClosed(close) => {
                 fill = fill_json(close.price, close.collateral_usd, None);
                 fill["realizedPnl"] = json!({
                     "basis": "grossBeforeFees",
@@ -468,8 +427,7 @@ impl Record<'_> {
         if let Some(reason) = self.error_code() {
             output["code"] = json!(outcome.code());
             output["keeperErrorCode"] = json!(reason);
-            output["message"] =
-                json!(format!("Paper intent did not fill: {reason}."));
+            output["message"] = json!(format!("Paper intent did not fill: {reason}."));
         }
         output
     }

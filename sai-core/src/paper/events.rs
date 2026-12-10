@@ -19,12 +19,7 @@ pub struct Event {
 }
 
 impl Event {
-    pub fn new(
-        account: &str,
-        run_id: &str,
-        origin: Origin,
-        kind: EventKind,
-    ) -> Self {
+    pub fn new(account: &str, run_id: &str, origin: Origin, kind: EventKind) -> Self {
         Self {
             v: VERSION,
             ts: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),

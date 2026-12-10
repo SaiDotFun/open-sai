@@ -3,8 +3,7 @@ use super::*;
 #[test]
 fn paper_snapshot_resolves_btc_by_symbol_and_usdc_market_id() {
     let data: Value =
-        serde_json::from_str(include_str!("fixtures/btc-keeper-snapshot.json"))
-            .unwrap();
+        serde_json::from_str(include_str!("fixtures/btc-keeper-snapshot.json")).unwrap();
     for market in ["btc", "0", "000"] {
         let snapshot = parse_snapshot(
             data["markets"].as_object().unwrap(),

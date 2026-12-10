@@ -114,11 +114,7 @@ impl PaperCtx {
     }
 }
 
-pub(crate) fn emit(
-    value: Value,
-    json: bool,
-    render: impl FnOnce(&Value),
-) -> Result<(), SaiError> {
+pub(crate) fn emit(value: Value, json: bool, render: impl FnOnce(&Value)) -> Result<(), SaiError> {
     if json {
         crate::local::emit(&value, true)
     } else {
@@ -139,11 +135,7 @@ pub(crate) fn journal_error(error: std::io::Error) -> SaiError {
 }
 
 impl PaperCommand {
-    pub(crate) fn run(
-        self,
-        ctx: &mut PaperCtx,
-        json: bool,
-    ) -> Result<ExitCode, SaiError> {
+    pub(crate) fn run(self, ctx: &mut PaperCtx, json: bool) -> Result<ExitCode, SaiError> {
         let value = match self {
             Self::Init(args) => run::init(ctx, args),
             Self::Reset(args) => run::reset(ctx, args),
@@ -152,18 +144,10 @@ impl PaperCommand {
             Self::Runs => run::runs(ctx),
             Self::Journal(args) => journal::run(ctx, args),
             Self::Trade(args) => {
-                return intent::emit_outcome(
-                    trade::run(ctx, args)?,
-                    json,
-                    trade::render,
-                );
+                return intent::emit_outcome(trade::run(ctx, args)?, json, trade::render);
             }
             Self::Intent(args) => {
-                return intent::emit_outcome(
-                    intent::run(ctx, args)?,
-                    json,
-                    intent::render,
-                );
+                return intent::emit_outcome(intent::run(ctx, args)?, json, intent::render);
             }
             Self::Account(args) => account::run(ctx, args),
             Self::Orders(args) => orders::orders(ctx, args),

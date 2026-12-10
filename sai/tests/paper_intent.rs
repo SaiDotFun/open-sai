@@ -2,8 +2,7 @@ use std::{path::Path, process::Command};
 
 use sai_core::paper::{
     events::{
-        Event, EventKind, MutationIntent, NonFillReason, Order, OrderType,
-        Origin, RunSource, Side,
+        Event, EventKind, MutationIntent, NonFillReason, Order, OrderType, Origin, RunSource, Side,
     },
     journal::{PaperPaths, append},
 };
@@ -119,15 +118,13 @@ fn local_status_and_wait_read_the_same_paper_fill() {
     assert_eq!(fill["receipt"]["requestBlock"], 51882248);
     assert_eq!(fill["receipt"]["execution"]["block"], 51882252);
 
-    let no_fill =
-        paper_exit(home.path(), &["wait", "slippage", "--addr", "local"], 1);
+    let no_fill = paper_exit(home.path(), &["wait", "slippage", "--addr", "local"], 1);
     assert_eq!(no_fill["outcome"], "failed");
     assert_eq!(no_fill["keeperErrorCode"], "slippage");
     assert_eq!(no_fill["receipt"]["fill"], Value::Null);
 
     for key in ["resting", "hidden"] {
-        let timeout =
-            paper_exit(home.path(), &["wait", key, "--timeout", "0.001"], 5);
+        let timeout = paper_exit(home.path(), &["wait", key, "--timeout", "0.001"], 5);
         assert_eq!(timeout["outcome"], "unknown");
         assert_eq!(timeout["account"], "local");
     }

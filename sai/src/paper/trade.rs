@@ -7,10 +7,7 @@ use sai_core::{
     log::EventContext,
     paper::{
         engine,
-        events::{
-            self, Close, CloseType, Event, EventKind, MutationIntent, Order,
-            Origin,
-        },
+        events::{self, Close, CloseType, Event, EventKind, MutationIntent, Order, Origin},
         journal::{append, read},
         rules::{self, RuleParams},
         state::{PaperBook, Position, Run, fold},
@@ -81,7 +78,7 @@ pub(crate) struct OpenArgs {
 #[derive(Args)]
 pub(crate) struct SubmitArgs {
     /// Record why you placed the paper trade.
-    #[arg(long)]
+    #[arg(long, value_name = "TEXT")]
     pub reason: Option<String>,
     /// Wait up to 60 seconds for the paper intent outcome.
     #[arg(long)]
@@ -150,9 +147,14 @@ pub(crate) struct MarginArgs {
     pub max_collateral_usd: Option<String>,
 }
 
-pub(crate) fn run(
+pub(crate) fn run(ctx: &PaperCtx, args: TradeCommand) -> Result<Value, SaiError> {
+    submit(ctx, args, Origin::Cli)
+}
+
+pub(crate) fn submit(
     ctx: &PaperCtx,
     args: TradeCommand,
+    origin: Origin,
 ) -> Result<Value, SaiError> {
     let run_id = ctx.run_id.as_deref().ok_or_else(no_run)?;
     let (action, market, options) = prepare(ctx, args)?;
@@ -181,7 +183,7 @@ pub(crate) fn run(
             (kind, Some(mutation))
         }
     };
-    let mut event = Event::new(&ctx.account, run_id, Origin::Cli, kind);
+    let mut event = Event::new(&ctx.account, run_id, origin, kind);
     event.intent = mutation;
     append(&ctx.paths, &[event]).map_err(journal_error)?;
     if let Err(mut error) = engine::ensure_running(&ctx.paths, &ctx.settings) {
@@ -210,17 +212,13 @@ pub(crate) fn run(
 }
 
 pub(super) fn render(value: &Value) {
-    if let (Some(key), Some(status)) =
-        (value["intentKey"].as_str(), value["status"].as_str())
-    {
+    if let (Some(key), Some(status)) = (value["intentKey"].as_str(), value["status"].as_str()) {
         println!("Paper intent {key}: {status}");
     }
     if !value["receipt"].is_null() {
         println!("{:#}", value["receipt"]);
     }
-    if let Some(message) =
-        value.get("code").and_then(|_| value["message"].as_str())
-    {
+    if let Some(message) = value.get("code").and_then(|_| value["message"].as_str()) {
         eprintln!("{message}");
     }
 }
@@ -262,10 +260,7 @@ impl PricePatch {
     }
 }
 
-fn prepare(
-    ctx: &PaperCtx,
-    args: TradeCommand,
-) -> Result<(Action, String, SubmitArgs), SaiError> {
+fn prepare(ctx: &PaperCtx, args: TradeCommand) -> Result<(Action, String, SubmitArgs), SaiError> {
     let (target, change) = match args {
         TradeCommand::Open(args) => {
             // Market symbols are resolved by the public snapshot. The live validator
@@ -280,15 +275,9 @@ fn prepare(
                 Side::Short => (trade::Side::Short, events::Side::Short),
             };
             let order_type = match args.order_type {
-                OrderType::Market => {
-                    (trade::OrderType::Market, events::OrderType::Market)
-                }
-                OrderType::Limit => {
-                    (trade::OrderType::Limit, events::OrderType::Limit)
-                }
-                OrderType::Stop => {
-                    (trade::OrderType::Stop, events::OrderType::Stop)
-                }
+                OrderType::Market => (trade::OrderType::Market, events::OrderType::Market),
+                OrderType::Limit => (trade::OrderType::Limit, events::OrderType::Limit),
+                OrderType::Stop => (trade::OrderType::Stop, events::OrderType::Stop),
             };
             OpenTrade {
                 market,
@@ -315,10 +304,7 @@ fn prepare(
                     .filter(|_| !matches!(args.order_type, OrderType::Market))
                     .map(|price| decimal(price, "Price"))
                     .transpose()?,
-                slippage_pct: args
-                    .slippage
-                    .parse()
-                    .map_err(|_| SaiError::internal())?,
+                slippage_pct: args.slippage.parse().map_err(|_| SaiError::internal())?,
                 tp: args
                     .take_profit
                     .as_deref()
@@ -335,9 +321,7 @@ fn prepare(
             };
             return Ok((Action::Open(order), args.market, args.options));
         }
-        TradeCommand::Close(args) if args.cancel_order => {
-            (args.trade, Change::Cancel)
-        }
+        TradeCommand::Close(args) if args.cancel_order => (args.trade, Change::Cancel),
         TradeCommand::Close(args) => (args.trade, Change::Close(1.0)),
         TradeCommand::Cancel(args) => (args, Change::Cancel),
         TradeCommand::PartialClose(args) => {
@@ -348,13 +332,7 @@ fn prepare(
             let tp = args.take_profit.as_deref();
             let sl = args.stop_loss.as_deref();
             // The live validator takes a numeric on-chain position ID.
-            trade::tpsl_preview(
-                "0",
-                tp,
-                sl,
-                args.clear_take_profit,
-                args.clear_stop_loss,
-            )?;
+            trade::tpsl_preview("0", tp, sl, args.clear_take_profit, args.clear_stop_loss)?;
             (
                 args.trade,
                 Change::Tpsl {
@@ -387,9 +365,7 @@ fn prepare(
             let cap = args
                 .max_collateral_usd
                 .as_deref()
-                .map(|cap| {
-                    trade::positive_decimal(cap, "Maximum collateral in USD")
-                })
+                .map(|cap| trade::positive_decimal(cap, "Maximum collateral in USD"))
                 .transpose()?
                 .map(|units| (units / 10u128.pow(12)) as f64 / 1e6);
             (args.trade, Change::Margin { delta, cap })
@@ -436,9 +412,7 @@ impl Change {
                     events::Side::Long => 1.0,
                     events::Side::Short => -1.0,
                 };
-                let pnl_usd = (snapshot.price / position.entry_price - 1.0)
-                    * size
-                    * direction;
+                let pnl_usd = (snapshot.price / position.entry_price - 1.0) * size * direction;
                 let close = Close {
                     position_id,
                     price: snapshot.price,
@@ -521,19 +495,14 @@ fn position<'a>(run: &'a Run, id: &str) -> Result<&'a Position, SaiError> {
         .ok_or_else(|| invalid("No open paper position with that ID"))
 }
 
-fn current_run<'a>(
-    book: &'a PaperBook,
-    ctx: &PaperCtx,
-) -> Result<&'a Run, SaiError> {
+fn current_run<'a>(book: &'a PaperBook, ctx: &PaperCtx) -> Result<&'a Run, SaiError> {
     book.current_run(&ctx.account)
         .filter(|run| Some(run.id.as_str()) == ctx.run_id.as_deref())
         .ok_or_else(no_run)
 }
 
 fn no_run() -> SaiError {
-    invalid(
-        "No active paper run. Run sai paper init or check whether the run was reset.",
-    )
+    invalid("No active paper run. Run sai paper init or check whether the run was reset.")
 }
 
 fn invalid(message: &str) -> SaiError {
@@ -597,23 +566,12 @@ fn snapshot(ctx: &PaperCtx, market: &str) -> Result<Snapshot, SaiError> {
         .build()
         .map_err(|_| SaiError::internal())?;
     let keeper = Keeper::new(ctx.settings.endpoint(), EventContext::quiet());
-    let (markets, prices) =
-        runtime.block_on(crate::repl::interruptible(async {
-            tokio::try_join!(
-                keeper.request(
-                    keeper::MARKETS,
-                    Map::new(),
-                    None,
-                    keeper::TIMEOUT
-                ),
-                keeper.request(
-                    keeper::PRICES,
-                    Map::new(),
-                    None,
-                    keeper::TIMEOUT
-                ),
-            )
-        }))?;
+    let (markets, prices) = runtime.block_on(crate::repl::interruptible(async {
+        tokio::try_join!(
+            keeper.request(keeper::MARKETS, Map::new(), None, keeper::TIMEOUT),
+            keeper.request(keeper::PRICES, Map::new(), None, keeper::TIMEOUT),
+        )
+    }))?;
     parse_snapshot(&markets, &prices, market)
 }
 
