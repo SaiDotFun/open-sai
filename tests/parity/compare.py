@@ -785,6 +785,7 @@ def stdout(raw: str, mode: str, command: str, normalize: Normalize) -> Any:
     if command.startswith("trade "):
         trade_estimate_clocks(value)
     if command == "skill source" and isinstance(value, dict):
+        value.pop("urls", None)  # Native GitHub links are covered by Rust tests.
         replace_if(value, "cliVersion", is_version)
         if isinstance(path := value.get("path"), str) and (
             Path(path).is_absolute() or path.startswith("<HOME>/")

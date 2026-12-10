@@ -12,40 +12,62 @@ use sai_core::{
     errors::{Code, SaiError},
     interrupt,
 };
+use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::local;
+use crate::{local, reads::runtime, repl::interruptible};
+
+mod remote;
 
 const FILES: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/skill.rs"));
 const CLI_REPOSITORY: &str = "https://github.com/SaiDotFun/open-sai";
 const SKILL_REPOSITORY: &str = "https://github.com/Unique-Divine/jiyuu";
+const SKILL_PATH: &str = "ai-skills/sai";
 const NPX_INSTALL: &str = "npx skills add SaiDotFun/open-sai --skill sai";
 
 #[derive(Subcommand)]
 pub enum SkillCommand {
-    /// Print SKILL.md or a bundled child page.
+    /// Print SKILL.md or a child page.
     Show {
         #[arg(long, value_name = "NAME")]
         page: Option<String>,
+        #[arg(long, value_name = "REF")]
+        r#ref: Option<String>,
     },
     /// Show where the bundled skill came from.
     Source,
-    /// Copy the bundled skill to where agents load skills.
+    /// Copy the skill to where agents load skills.
     Install {
         #[arg(long = "dir", value_name = "DIRECTORY")]
         target: Option<PathBuf>,
         #[arg(long)]
         force: bool,
+        #[arg(long, value_name = "REF")]
+        r#ref: Option<String>,
     },
 }
 
 impl SkillCommand {
     pub fn run(self, json_output: bool) -> Result<(), SaiError> {
         match self {
-            Self::Show { page } => show(page.as_deref()),
+            Self::Show { page, r#ref } => match r#ref {
+                Some(reference) => {
+                    let data = runtime()?.block_on(interruptible(remote::show(
+                        remote::RAW,
+                        &reference,
+                        page.as_deref(),
+                    )))?;
+                    print_page(&data)
+                }
+                None => show(page.as_deref()),
+            },
             Self::Source => source(json_output),
-            Self::Install { target, force } => {
+            Self::Install {
+                target,
+                force,
+                r#ref,
+            } => {
                 if let Some(path) = &target
                     && path.is_file()
                 {
@@ -57,7 +79,19 @@ impl SkillCommand {
                     Some(path) => expand_home(path)?,
                     None => default_dir()?,
                 };
-                install(&target, force, json_output)
+                let Some(reference) = r#ref else {
+                    return install(&target, force, json_output, FILES);
+                };
+                let files = runtime()?.block_on(interruptible(remote::download(
+                    remote::API,
+                    remote::RAW,
+                    &reference,
+                )))?;
+                let files: Vec<_> = files
+                    .iter()
+                    .map(|(name, data)| (name.as_str(), data.as_slice()))
+                    .collect();
+                install(&target, force, json_output, &files)
             }
         }
     }
@@ -120,6 +154,10 @@ pub fn show(page: Option<&str>) -> Result<(), SaiError> {
         let name = format!("{page}.md");
         FILES.iter().find(|&&(file, _)| file == name).unwrap().1
     };
+    print_page(data)
+}
+
+fn print_page(data: &[u8]) -> Result<(), SaiError> {
     io::stdout().lock().write_all(data).map_err(io_error)
 }
 
@@ -139,8 +177,8 @@ fn expand_home(path: PathBuf) -> Result<PathBuf, SaiError> {
     }
 }
 
-fn source_record() -> Value {
-    FILES
+fn source_record(files: &[(&str, &[u8])]) -> Value {
+    files
         .iter()
         .find(|&&(name, _)| name == ".source.json")
         .and_then(|&(_, bytes)| serde_json::from_slice(bytes).ok())
@@ -161,12 +199,38 @@ fn source_dir() -> Result<PathBuf, SaiError> {
     }
     let target =
         absolute(&cache.join(format!("sai/skills/{:x}", digest.finalize()))).map_err(io_error)?;
-    install_dir(&target, false)?;
+    install_dir(&target, false, FILES)?;
     Ok(target)
 }
 
+#[derive(Serialize)]
+struct SourceUrls {
+    folder: String,
+    pages: BTreeMap<&'static str, String>,
+}
+
+fn source_urls(reference: &str) -> SourceUrls {
+    let pages = FILES
+        .iter()
+        .filter(|(name, _)| name.ends_with(".md"))
+        .map(|&(name, _)| {
+            (
+                name,
+                format!("{SKILL_REPOSITORY}/blob/{reference}/{SKILL_PATH}/{name}"),
+            )
+        })
+        .collect();
+    SourceUrls {
+        folder: format!("{SKILL_REPOSITORY}/tree/{reference}/{SKILL_PATH}"),
+        pages,
+    }
+}
+
 fn source(json_output: bool) -> Result<(), SaiError> {
-    let record = source_record();
+    let record = source_record(FILES);
+    let commit = record["commit"].as_str();
+    let pinned = commit.map(source_urls);
+    let latest = source_urls("main");
     let directory = default_dir()?;
     let source = source_dir()?;
     let version = env!("CARGO_PKG_VERSION");
@@ -180,19 +244,34 @@ fn source(json_output: bool) -> Result<(), SaiError> {
                     "repository": record["repository"].as_str().unwrap_or(SKILL_REPOSITORY),
                     "path": record["path"], "ref": record["ref"], "commit": record["commit"]
                 },
+                "urls": {"pinned": pinned, "latest": latest},
                 "install": {"sai": "sai skill install", "npx": NPX_INSTALL, "defaultDir": directory}
             }),
             true,
         );
     }
     println!(
-        "Skill:      sai (packaged with sai {version})\nPath:       {}\nPages:      {}\nCLI repo:   {CLI_REPOSITORY}\nSkill repo: {SKILL_REPOSITORY}\nSynced at:  {}\nInstall:\n  sai skill install    (copies it to {})\n  {NPX_INSTALL}",
+        "Skill:      sai (packaged with sai {version})\nPath:       {}\nPages:      {}\nCLI repo:   {CLI_REPOSITORY}\nSkill repo: {SKILL_REPOSITORY}\nSynced at:  {}",
         source.display(),
         pages.join(", "),
-        record["commit"].as_str().unwrap_or("not recorded"),
+        commit.unwrap_or("not recorded")
+    );
+    if let Some(pinned) = pinned {
+        print_source_urls("Pinned", &pinned);
+    }
+    print_source_urls("Latest (main)", &latest);
+    println!(
+        "Install:\n  sai skill install    (copies it to {})\n  {NPX_INSTALL}",
         directory.display()
     );
     Ok(())
+}
+
+fn print_source_urls(label: &str, links: &SourceUrls) {
+    println!("{label}: {}", links.folder);
+    for (name, url) in &links.pages {
+        println!("  {name}  {url}");
+    }
 }
 
 fn absolute(path: &Path) -> io::Result<PathBuf> {
@@ -247,6 +326,7 @@ fn replace_dir(
     target: &Path,
     force: bool,
     flag: Option<&AtomicBool>,
+    files: &[(&str, &[u8])],
 ) -> Result<&'static str, SaiError> {
     let parent = target.parent().ok_or_else(SaiError::internal)?;
     let staging = tempfile::Builder::new()
@@ -255,7 +335,7 @@ fn replace_dir(
         .map_err(io_error)?;
     let staged = staging.path().join("skill");
     fs::create_dir(&staged).map_err(io_error)?;
-    for &(name, data) in FILES {
+    for &(name, data) in files {
         let path = staged.join(name);
         fs::create_dir_all(path.parent().unwrap()).map_err(io_error)?;
         fs::write(path, data).map_err(io_error)?;
@@ -265,7 +345,7 @@ fn replace_dir(
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&staged, fs::Permissions::from_mode(0o755)).map_err(io_error)?;
     }
-    let outcome = action(target, force)?;
+    let outcome = action(target, force, files)?;
     interrupt::check(flag).map_err(install_error)?;
     match outcome {
         "unchanged" => {}
@@ -302,7 +382,7 @@ fn exchange_dir(target: &Path, staging: tempfile::TempDir) -> Result<(), SaiErro
     }
 }
 
-fn action(target: &Path, force: bool) -> Result<&'static str, SaiError> {
+fn action(target: &Path, force: bool, files: &[(&str, &[u8])]) -> Result<&'static str, SaiError> {
     let where_ = "The skill directory";
     let info = match fs::symlink_metadata(target) {
         Ok(info) => info,
@@ -329,16 +409,16 @@ fn action(target: &Path, force: bool) -> Result<&'static str, SaiError> {
     } else {
         let mut existing = BTreeMap::new();
         let regular = existing_files(target, target, &mut existing).map_err(io_error)?;
-        let packaged: BTreeMap<_, _> = FILES
+        let desired: BTreeMap<_, _> = files
             .iter()
             .map(|&(name, data)| (PathBuf::from(name), data))
             .collect();
         let changed: Vec<_> = existing
             .keys()
-            .chain(packaged.keys())
+            .chain(desired.keys())
             .collect::<BTreeSet<_>>()
             .into_iter()
-            .filter(|&name| existing.get(name).map(Vec::as_slice) != packaged.get(name).copied())
+            .filter(|&name| existing.get(name).map(Vec::as_slice) != desired.get(name).copied())
             .collect();
         if regular && changed.is_empty() {
             return Ok("unchanged");
@@ -355,7 +435,7 @@ fn action(target: &Path, force: bool) -> Result<&'static str, SaiError> {
         }
         if !force {
             return Err(skill_error(format!(
-                "{where_} differs from the packaged skill in {} file(s). Pass --force to replace the whole directory.",
+                "{where_} differs from the requested skill in {} file(s). Pass --force to replace the whole directory.",
                 changed.len()
             )));
         }
@@ -374,7 +454,11 @@ fn action(target: &Path, force: bool) -> Result<&'static str, SaiError> {
     Ok(outcome)
 }
 
-fn install_dir(target: &Path, force: bool) -> Result<&'static str, SaiError> {
+fn install_dir(
+    target: &Path,
+    force: bool,
+    files: &[(&str, &[u8])],
+) -> Result<&'static str, SaiError> {
     let flag = crate::repl::interrupt_flag();
     let flag = flag.as_deref();
     interrupt::check(flag).map_err(install_error)?;
@@ -386,22 +470,27 @@ fn install_dir(target: &Path, force: bool) -> Result<&'static str, SaiError> {
         interrupt::lock(&directory, flag).map_err(install_error)?;
         directory
     };
-    if action(target, force)? == "unchanged" {
+    if action(target, force, files)? == "unchanged" {
         Ok("unchanged")
     } else {
-        replace_dir(target, force, flag)
+        replace_dir(target, force, flag, files)
     }
 }
 
-fn install(target: &Path, force: bool, json_output: bool) -> Result<(), SaiError> {
+fn install(
+    target: &Path,
+    force: bool,
+    json_output: bool,
+    files: &[(&str, &[u8])],
+) -> Result<(), SaiError> {
     let target = absolute(target).map_err(io_error)?;
-    let action = install_dir(&target, force)?;
-    let record = source_record();
+    let action = install_dir(&target, force, files)?;
+    let record = source_record(files);
     let commit = record["commit"].as_str();
     if json_output {
         return local::emit(
             &json!({
-                "action": action, "dir": target, "files": FILES.len(), "commit": commit
+                "action": action, "dir": target, "files": files.len(), "commit": commit
             }),
             true,
         );
@@ -417,7 +506,7 @@ fn install(target: &Path, force: bool, json_output: bool) -> Result<(), SaiError
     println!(
         "{message} at {} ({} files{synced}).",
         target.display(),
-        FILES.len()
+        files.len()
     );
     Ok(())
 }
@@ -427,35 +516,39 @@ pub fn help(command: &str) -> Option<&'static str> {
         "skill" => {
             r#"Usage: sai skill [OPTIONS] COMMAND [ARGS]...
 
-  Read, locate, and install the agent skill packaged with this CLI.
+  Read, locate, and install the Sai agent skill.
 
   The skill is a SKILL.md router plus child pages for the CLI, the MCP server,
   trading safety, and Sai protocol references. It is edited in jiyuu and
-  copied here; `sai skill source` names the commit.
+  packaged with this CLI. Use `sai skill source` for links to jiyuu.
 
 Options:
+  --json  Print machine-readable JSON for source and install.
   --help  Show this message and exit.
 
 Commands:
-  install  Copy the packaged skill directory to where agents load skills.
+  install  Copy the skill directory to where agents load skills.
   show     Print the skill's SKILL.md, or one child page with --page.
-  source   Show where the packaged skill lives and where it came from."#
+  source   Show the packaged path and links to the source on GitHub."#
         }
         "skill show" => {
             r#"Usage: sai skill show [OPTIONS]
 
   Print the skill's SKILL.md, or one child page with --page.
 
-  Output is the raw Markdown, also under --json.
+  Output is raw Markdown, also under --json. By default, read the packaged
+  copy offline. With --ref, fetch the page from jiyuu on GitHub.
 
   Examples:
     sai skill show
     sai skill show --page trading-safety
     sai skill show --page references/contracts
+    sai skill show --page cli --ref main
 
 Options:
   --page NAME  Print a child page instead, such as cli, mcp, trading-safety,
-               or references/contracts.
+               or references/contracts. With --ref, use its path in the skill.
+  --ref REF    Read a GitHub branch, tag, or commit. Use main for the latest copy.
   --help       Show this message and exit."#
         }
         "skill source" => {
@@ -464,30 +557,38 @@ Options:
   Show where the packaged skill lives and where it came from.
 
   Prints the packaged path, its pages, the CLI and skill repositories, the
-  jiyuu commit the skill was synced from, and the install commands.
+  install commands, and GitHub links to the folder and each packaged page
+  at the synced jiyuu commit and at main. Use --json for structured links.
 
 Options:
+  --json  Print machine-readable JSON.
   --help  Show this message and exit."#
         }
         "skill install" => {
             r#"Usage: sai skill install [OPTIONS]
 
-  Copy the packaged skill directory to where agents load skills.
+  Copy the skill directory to where agents load skills.
 
   Writes SKILL.md and every child page into DIR itself. Running it again with
   the same version reports `unchanged`. It refuses to replace a symlink or a
   directory that differs unless --force is given, and never replaces a
   directory that is not a sai skill.
 
+  By default, install the packaged copy offline. With --ref, download the
+  skill from GitHub, up to 64 files and 1 MiB.
+
   Examples:
     sai skill install
     sai skill install --dir ~/.claude/skills/sai
     sai skill install --force
+    sai skill install --ref main
 
 Options:
   --dir DIRECTORY  Directory to write the skill into. [default:
                    ~/.agents/skills/sai]
   --force          Replace a symlink, or a sai skill whose content differs.
+  --ref REF        Install a GitHub branch, tag, or commit. Use main for latest.
+  --json           Print machine-readable JSON.
   --help           Show this message and exit."#
         }
         _ => return None,

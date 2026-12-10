@@ -114,6 +114,8 @@ enum Command {
     Doctor(doctor::DoctorArgs),
     /// Read, locate, and install the bundled agent skill.
     Skill {
+        #[arg(long, global = true, help = "Print machine-readable JSON")]
+        json: bool,
         #[command(subcommand)]
         command: skill::SkillCommand,
     },
@@ -174,7 +176,7 @@ impl Cli {
                 command.run(self.account.as_deref(), &flags, env, json, events)
             }
             Some(Command::Watch { command }) => command.run(&flags, env, events),
-            Some(Command::Skill { command }) => command.run(json),
+            Some(Command::Skill { command, .. }) => command.run(json),
             Some(Command::Logs { command }) => {
                 command.run(env, &flags, self.account.as_deref(), json)
             }
@@ -308,7 +310,11 @@ fn execute(args: Vec<OsString>, environment: &Result<Environment, SettingsError>
             let quiet_update = cli.json
                 || matches!(
                     &cli.command,
-                    Some(Command::Intent { json: true, .. } | Command::Paper { json: true, .. })
+                    Some(
+                        Command::Intent { json: true, .. }
+                            | Command::Paper { json: true, .. }
+                            | Command::Skill { json: true, .. }
+                    )
                 );
             let explicit_json = quiet_update
                 || matches!(

@@ -145,6 +145,8 @@ fn review_worker_starts_with_connected_accounts_but_no_active_account() {
 }
 #[path = "../../sai-core/src/paper/engine/test_keeper.rs"]
 mod keeper;
+#[path = "paper_engine/lifecycle.rs"]
+mod lifecycle;
 
 #[tokio::test]
 async fn reset_settles_at_a_price_written_by_the_engine() {

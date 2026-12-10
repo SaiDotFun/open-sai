@@ -4,7 +4,7 @@ use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpStream,
 };
-use tokio_tungstenite::{accept_async, tungstenite::Message};
+use tokio_tungstenite::{WebSocketStream, accept_async, tungstenite::Message};
 
 use super::TapeWrite;
 
@@ -46,6 +46,16 @@ pub(super) fn payload(writes: &[TapeWrite]) -> Value {
 }
 
 pub(super) async fn send_snapshot(stream: TcpStream, snapshot: Value, disconnect: bool) {
+    let mut ws = subscribe(stream).await;
+    publish(&mut ws, snapshot).await;
+    if disconnect {
+        ws.close(None).await.unwrap();
+    } else {
+        let _ = ws.next().await;
+    }
+}
+
+pub(super) async fn subscribe(stream: TcpStream) -> WebSocketStream<TcpStream> {
     let mut ws = accept_async(stream).await.unwrap();
     let init = ws.next().await.unwrap().unwrap();
     let init: Value = serde_json::from_str(init.to_text().unwrap()).unwrap();
@@ -62,14 +72,13 @@ pub(super) async fn send_snapshot(stream: TcpStream, snapshot: Value, disconnect
             .unwrap()
             .contains("tokenPricesUsd")
     );
+    ws
+}
+
+pub(super) async fn publish(ws: &mut WebSocketStream<TcpStream>, snapshot: Value) {
     ws.send(Message::text(
         json!({"id":"1","type":"next","payload":snapshot}).to_string(),
     ))
     .await
     .unwrap();
-    if disconnect {
-        ws.close(None).await.unwrap();
-    } else {
-        let _ = ws.next().await;
-    }
 }

@@ -244,7 +244,7 @@ fn current_report(
     let window = args.parse()?;
     let events = ctx.read_events()?;
     let book = fold(&events);
-    let run = select_run(ctx, &book, ctx.run_id.as_deref())?;
+    let run = select_run(ctx, &book, None)?;
     let tape = if mark {
         load_prices(&ctx.paths.prices).map_err(price_error)?
     } else {
@@ -449,6 +449,15 @@ fn write_csv(mut writer: impl Write, rows: &[Value], initial: &[&str]) -> io::Re
     for row in rows {
         let cells = columns.iter().map(|column| match &row[*column] {
             Value::Null => String::new(),
+            Value::String(text)
+                if *column == "reason"
+                    && (text.starts_with(['\t', '\r', '\n'])
+                        || text
+                            .trim_start()
+                            .starts_with(['=', '+', '-', '@', '＝', '＋', '－', '＠'])) =>
+            {
+                format!("'{text}")
+            }
             Value::String(text) => text.clone(),
             value => value.to_string(),
         });
@@ -485,4 +494,38 @@ fn price_error(error: io::Error) -> SaiError {
 
 fn export_error(error: io::Error) -> SaiError {
     invalid(format!("Paper export: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use sai_core::settings::{Environment, Flags};
+
+    use super::*;
+    use crate::paper::{PaperCommand, run};
+
+    #[test]
+    fn report_selects_the_current_run_after_reset() {
+        let home = tempfile::tempdir().unwrap();
+        let env = Environment::new(home.path().to_owned(), |_| None);
+        let args = || run::StartArgs {
+            capital_usd: None,
+            relay_delay_blocks: None,
+        };
+        let load =
+            |command| PaperCtx::load(&env, &Flags::default(), Some("local"), &command).unwrap();
+        let mut ctx = load(PaperCommand::Init(args()));
+        let init = run::init(&mut ctx, args()).unwrap();
+        let verify_args = || WindowArgs {
+            since: None,
+            until: None,
+        };
+        let report_ctx = load(PaperCommand::Verify(verify_args()));
+        let reset = run::reset(&mut ctx, args()).unwrap();
+
+        assert_eq!(report_ctx.run_id.as_deref(), init["runId"].as_str());
+        assert_eq!(
+            verify(&report_ctx, verify_args()).unwrap()["runId"],
+            reset["runId"]
+        );
+    }
 }

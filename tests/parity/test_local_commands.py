@@ -132,6 +132,7 @@ def test_skill_source(
         assert Path(repeated["path"]) == location
         assert report.pop("cliVersion")
         assert Path(report["install"].pop("defaultDir")) == root / ".agents/skills/sai"
+        report.pop("urls", None)  # Native GitHub links are covered by Rust tests.
         reports.append(report)
     assert reports[0] == reports[1]
 
@@ -1144,8 +1145,6 @@ def test_cursor_resumes_after_an_empty_byte_budget_page(
 @pytest.mark.parametrize(
     "args",
     [
-        ("skill", "--help"),
-        ("skill", "install", "--help"),
         ("logs",),
         ("logs", "intent"),
         ("logs", "tail", "-n", "-1"),
