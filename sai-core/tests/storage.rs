@@ -82,31 +82,6 @@ fn sessions_are_private_and_reads_do_not_create_files() {
 }
 
 #[test]
-fn paper_active_address_tracks_account_selection() {
-    let home = tempdir().unwrap();
-    let storage = Storage::new(home.path());
-    let first = "0x0123456789012345678901234567890123456789";
-    let second = "0x012345678901234567890123456789012345678a";
-    for address in [first, second] {
-        storage
-            .save_session(Session::new(
-                Zeroizing::new("synthetic-session-token".into()),
-                address.into(),
-                "2099-01-01T00:00:00+00:00".into(),
-                ENDPOINT.into(),
-            ))
-            .unwrap();
-        assert_eq!(storage.active_address().unwrap().as_deref(), Some(address));
-    }
-    storage.use_session(first).unwrap();
-    assert_eq!(storage.active_address().unwrap().as_deref(), Some(first));
-    storage.delete_session(None).unwrap();
-    assert_eq!(storage.active_address().unwrap(), None);
-    storage.delete_session(Some(second)).unwrap();
-    assert_eq!(storage.active_address().unwrap(), None);
-}
-
-#[test]
 fn migrates_v0_rows_and_rejects_future_schemas() {
     let home = tempdir().unwrap();
     let trader = home.path().join("trader");

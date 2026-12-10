@@ -33,6 +33,44 @@ fn read_json(output: &Output) -> Value {
 }
 
 #[test]
+fn invalid_paper_settings_are_isolated_from_other_commands_and_logging() {
+    let home = tempdir().unwrap();
+    let path = home.path();
+    fs::write(
+        path.join("config.toml"),
+        "[keeper]\nendpoint = \"https://example.invalid/query\"\n[paper]\nengine_idle_minutes = 0\n",
+    )
+    .unwrap();
+    let output = sai(path)
+        .args(["--json", "config", "get", "keeper.endpoint"])
+        .output()
+        .unwrap();
+    assert_eq!(read_json(&output)["value"], "https://example.invalid/query");
+    let logs = fs::read_dir(path.join("logs")).unwrap();
+    assert!(logs.filter_map(Result::ok).any(|entry| {
+        entry.file_name().to_string_lossy().starts_with("cli-")
+            && fs::read_to_string(entry.path())
+                .unwrap()
+                .contains("\"command\":\"config get\"")
+    }));
+    for args in [
+        &["paper", "init"][..],
+        &["config", "get", "paper.engine_idle_minutes"],
+    ] {
+        let output = sai(path).arg("--json").args(args).output().unwrap();
+        assert!(!output.status.success());
+        let error: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert!(
+            error["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("paper.engine_idle_minutes")
+        );
+    }
+    assert!(!path.join("paper").exists());
+}
+
+#[test]
 fn prints_workspace_version_without_reading_config() {
     let root = tempdir().unwrap();
     fs::write(root.path().join("config.toml"), "invalid TOML").unwrap();

@@ -1380,9 +1380,6 @@ def snapshot(
         elif stat.S_ISDIR(mode):
             entry = Entry("directory", stat.S_IMODE(mode), None)
         elif stat.S_ISREG(mode):
-            # The native auth writer keeps an address-only index for paper.
-            if name == "trader/active-account":
-                continue
             try:
                 if match := LOG_FILE.fullmatch(name):
                     # paths() visits each surface's dated files in date order.
