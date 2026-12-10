@@ -30,7 +30,7 @@ native MCP server, and ships a native build for Windows x86-64.
   [#318](https://github.com/SaiDotFun/open-sai/pull/318)
 - Underfunded trade previews now exit 4 and count as `PREVIEW_MISMATCH` in
   `sai logs stats` in every format. See the
-  [CLI output guide](../cli-output.md) and the
+  [CLI output guide](https://github.com/SaiDotFun/open-sai/blob/sai-cli/v0.4.0/docs/cli-output.md) and the
   [differences from the pinned Python CLI](https://github.com/SaiDotFun/open-sai/issues/323).
 
 ## Paper Trading with MCP
@@ -50,7 +50,7 @@ native MCP server, and ships a native build for Windows x86-64.
   path. Older Windows Python installs may need one update to the full
   Python package before switching. Existing MCP registrations can keep the
   launcher path. For a new install, see the
-  [Windows instructions](../../README.md#trader-cli). Session files are
+  [Windows instructions](https://github.com/SaiDotFun/open-sai/blob/sai-cli/v0.4.0/README.md#trader-cli). Session files are
   owner-only on Windows.
   [#260](https://github.com/SaiDotFun/open-sai/issues/260),
   [#322](https://github.com/SaiDotFun/open-sai/pull/322)
