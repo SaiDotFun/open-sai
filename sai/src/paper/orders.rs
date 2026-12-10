@@ -13,7 +13,10 @@ use serde_json::{Value, json};
 
 use super::{
     PaperCtx,
-    account::{display, distance, marks, output, rows, run_events, text, trigger_above_mark},
+    account::{
+        display, distance, marks, output, render_price_error, rows, run_events, text,
+        trigger_above_mark,
+    },
 };
 
 #[derive(Args)]
@@ -116,7 +119,11 @@ pub(crate) fn orders(ctx: &PaperCtx, args: OrdersArgs) -> Result<Value, SaiError
             }
         }
     }
-    Ok(output(ctx, run, json!({"orders": orders})))
+    Ok(output(
+        ctx,
+        run,
+        snapshot.with_error(json!({"orders": orders})),
+    ))
 }
 
 fn entry_order(order: &Order, mark: Option<f64>) -> Value {
@@ -215,6 +222,11 @@ fn non_fill(reason: NonFillReason, block: Option<u64>) -> Value {
         "block": block,
         "reason": reason,
     })
+}
+
+pub(crate) fn render(value: &Value) {
+    render_price_error(value);
+    render_orders(&value["orders"], "Paper orders");
 }
 
 pub(crate) fn render_orders(value: &Value, heading: &str) {

@@ -295,6 +295,33 @@ fn review_5_ignores_a_stale_partial_close_in_both_history_and_cash() {
 }
 
 #[test]
+fn review_6_prices_by_market_index_and_leaves_ambiguous_symbols_unmarked() {
+    let btc = oracle_write(110.0);
+    let mut other = oracle_write(130.0);
+    other["token"] = json!({"id": 130, "symbol": "btc"});
+    let (endpoint, keeper) = serve_keeper(6, move |query| match query {
+        sai_core::keeper::PRICES => json!({"oracle": {"tokenPricesUsd": [btc, other]}}),
+        sai_core::keeper::MARKETS => json!({"perp": {"borrowings": [
+            {"marketId": 0, "baseToken": {"id": 3, "symbol": "BTC"}, "collateralToken": {"symbol": "USDC"}},
+            {"marketId": 9, "baseToken": {"id": 130, "symbol": "btc"}, "collateralToken": {"symbol": "USDC"}},
+        ]}}),
+        query => panic!("Unexpected Keeper query {query}"),
+    });
+    for (market, id, mark) in [
+        ("0", json!(0), json!(110.0)),
+        ("9", json!(9), json!(130.0)),
+        ("btc", Value::Null, Value::Null),
+    ] {
+        let home = review_position(market, Side::Long, 2.0);
+        let positions = read(&home, &["account", "positions", ACCOUNT], Some(&endpoint));
+        let row = &positions["perp"]["trades"][0];
+        assert_eq!(row["perpBorrowing"]["marketId"], id);
+        assert_eq!(row["markPriceUsd"], mark);
+    }
+    keeper.join().unwrap();
+}
+
+#[test]
 fn review_7_matches_live_base_unit_encoding_and_discriminators() {
     let home = review_position("BTC", Side::Long, 2.0);
     append_review(
@@ -358,6 +385,57 @@ fn review_7_matches_live_base_unit_encoding_and_discriminators() {
     assert_eq!(balance["token_info"], live_balance["token_info"]);
     assert!(balance["amount"].is_string());
     assert!(sai_core::overview::is_usdc_balance(balance));
+    keeper.join().unwrap();
+}
+
+#[test]
+fn review_9_reports_cash_and_orders_when_keeper_has_no_price_snapshot() {
+    let home = review_position("BTC", Side::Long, 2.0);
+    append_review(
+        &home,
+        [EventKind::TpslChanged {
+            position_id: "position".into(),
+            tp: Some(110.0),
+            sl: None,
+            armed_block: 51_882_141,
+        }],
+    );
+    let (endpoint, keeper) = serve_keeper(8, |query| match query {
+        sai_core::keeper::PRICES => json!({"oracle": null}),
+        sai_core::keeper::MARKETS => json!({"perp": {"borrowings": []}}),
+        query => panic!("Unexpected Keeper query {query}"),
+    });
+    let balances = read(&home, &["account", "balances", ACCOUNT], Some(&endpoint));
+    assert_eq!(balances["startingCapitalUsd"], 100.0);
+    assert_eq!(balances["balanceUsd"], 98.0);
+    assert_eq!(balances["marginInUseUsd"], 98.0);
+    assert_eq!(balances["availableUsd"], 0.0);
+    assert!(balances["equityUsd"].is_null());
+    assert_eq!(balances["prices"]["error"]["code"], "KEEPER_ERROR");
+
+    let overview = read(
+        &home,
+        &["account", "overview", "--as", ACCOUNT],
+        Some(&endpoint),
+    );
+    assert_eq!(overview["balances"]["paper"]["balanceUsd"], 98.0);
+    assert!(overview["positions"]["data"]["items"][0]["markPriceUsd"].is_null());
+    assert!(overview["positions"]["data"]["unrealizedPnlUsd"].is_null());
+    assert_eq!(overview["prices"]["error"], balances["prices"]["error"]);
+
+    let positions = read(&home, &["account", "positions", ACCOUNT], Some(&endpoint));
+    let row = &positions["perp"]["trades"][0];
+    assert_eq!(row["entryPriceUsd"], 100.0);
+    assert!(row["markPriceUsd"].is_null());
+    assert!(row["unrealizedPnlUsd"].is_null());
+    assert_eq!(positions["prices"]["error"], balances["prices"]["error"]);
+
+    let orders = read(&home, &["orders"], Some(&endpoint));
+    let row = &orders["orders"][0];
+    assert_eq!(row["type"], "tp");
+    assert_eq!(row["triggerPrice"], 110.0);
+    assert!(row["distancePercent"].is_null());
+    assert_eq!(orders["prices"]["error"], balances["prices"]["error"]);
     keeper.join().unwrap();
 }
 
@@ -466,9 +544,7 @@ fn keeper_fixture(requests: usize) -> (String, thread::JoinHandle<()>) {
 }
 
 fn keeper_with_price(requests: usize, price: f64) -> (String, thread::JoinHandle<()>) {
-    let mut oracle: Value =
-        serde_json::from_str(include_str!("fixtures/paper-oracle-btc.json")).unwrap();
-    oracle["priceUsd"] = json!(price);
+    let oracle = oracle_write(price);
     serve_keeper(requests, move |query| match query {
         sai_core::keeper::PRICES => json!({"oracle": {"tokenPricesUsd": [oracle]}}),
         sai_core::keeper::MARKETS => json!({"perp": {"borrowings": [{
@@ -478,6 +554,13 @@ fn keeper_with_price(requests: usize, price: f64) -> (String, thread::JoinHandle
         }]}}),
         query => panic!("Unexpected Keeper query {query}"),
     })
+}
+
+fn oracle_write(price: f64) -> Value {
+    let mut oracle: Value =
+        serde_json::from_str(include_str!("fixtures/paper-oracle-btc.json")).unwrap();
+    oracle["priceUsd"] = json!(price);
+    oracle
 }
 
 fn serve_keeper(

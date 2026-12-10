@@ -1,4 +1,7 @@
-use std::collections::BTreeMap;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    future::pending,
+};
 
 use chrono::{DateTime, FixedOffset, Utc};
 use clap::Subcommand;
@@ -133,7 +136,7 @@ fn account_snapshot(
                 },
                 "pendingOrders": {"fetchedAt": now, "data": resting},
                 "queuedMarketOrders": {"fetchedAt": now, "data": queued},
-                "prices": {"fetchedAt": snapshot.fetched_at, "data": snapshot.rows()},
+                "prices": snapshot.section(),
                 "blockingIntents": {"fetchedAt": now, "data": []},
                 "session": {"fetchedAt": now, "data": {"connected": false}},
             })
@@ -170,7 +173,7 @@ fn account_snapshot(
         }
         AccountCommand::History { .. } => unreachable!(),
     };
-    output(ctx, run, value)
+    output(ctx, run, snapshot.with_error(value))
 }
 
 pub(super) fn output(ctx: &PaperCtx, run: Option<&Run>, mut value: Value) -> Value {
@@ -214,7 +217,7 @@ fn order_fields(order: &Order, mark: Option<&Mark>, collateral: f64) -> Value {
         .ok();
     json!({
         "market": mark.map_or(order.market.as_str(), |mark| &mark.symbol),
-        "marketId": mark.and_then(|m| m.market_id).or_else(|| order.market.parse::<u64>().ok()),
+        "marketId": mark.map(|m| m.market_id).or_else(|| order.market.parse::<u64>().ok()),
         "side": order.side,
         "orderType": order.order_type,
         "collateralToken": "USDC",
@@ -383,17 +386,17 @@ pub(super) fn trigger_above_mark(order: &Order) -> bool {
 
 #[derive(Default)]
 pub(super) struct Marks {
-    by_symbol: BTreeMap<String, Mark>,
     by_market: BTreeMap<u64, Mark>,
+    market_ids_by_symbol: BTreeMap<String, BTreeSet<u64>>,
     fetched_at: Option<DateTime<Utc>>,
+    error: Option<SaiError>,
 }
 
-#[derive(Clone)]
 pub(super) struct Mark {
     pub price: f64,
-    market_id: Option<u64>,
+    market_id: u64,
     block: Value,
-    token_id: Value,
+    token_id: u64,
     symbol: String,
 }
 
@@ -405,21 +408,50 @@ impl Mark {
 
 impl Marks {
     pub(super) fn get(&self, market: &str) -> Option<&Mark> {
-        if let Ok(id) = market.parse::<u64>() {
-            self.by_market.get(&id)
-        } else {
-            self.by_symbol.get(&market.to_ascii_uppercase())
-        }
+        let market_id = match market.parse::<u64>() {
+            Ok(id) => id,
+            Err(_) => {
+                let ids = self
+                    .market_ids_by_symbol
+                    .get(&market.to_ascii_uppercase())?;
+                if ids.len() != 1 {
+                    return None;
+                }
+                *ids.first()?
+            }
+        };
+        self.by_market.get(&market_id)
     }
 
-    fn rows(&self) -> Vec<Value> {
-        self.by_symbol
+    fn section(&self) -> Value {
+        let tokens: BTreeMap<_, _> = self
+            .by_market
             .values()
+            .map(|mark| (mark.token_id, mark))
+            .collect();
+        let rows: Vec<_> = tokens
+            .into_values()
             .map(|mark| {
                 json!({"tokenId": mark.token_id, "token": mark.symbol, "usd": mark.price,
                 "sourceBlock": mark.block["block"], "sourceAt": mark.block["block_ts"]})
             })
-            .collect()
+            .collect();
+        let mut section = json!({"fetchedAt": self.fetched_at, "data": rows});
+        if let Some(error) = &self.error {
+            section["error"] = json!({
+                "code": error.code,
+                "message": error.message,
+                "retryable": error.retryable(),
+            });
+        }
+        section
+    }
+
+    pub(super) fn with_error(&self, mut value: Value) -> Value {
+        if self.error.is_some() && value.get("prices").is_none() {
+            value["prices"] = self.section();
+        }
+        value
     }
 }
 
@@ -439,22 +471,22 @@ pub(super) fn marks(
         .build()
         .map_err(|_| SaiError::internal())?;
     let result = runtime.block_on(async {
-        let (mut prices, markets) = tokio::try_join!(
-            keeper.read_until(
-                keeper::PRICES,
-                Map::new(),
-                keeper::TIMEOUT,
-                crate::reads::interrupted()
-            ),
-            keeper.read_until(
-                keeper::MARKETS,
-                Map::new(),
-                keeper::TIMEOUT,
-                crate::reads::interrupted()
-            ),
-        )?;
-        keeper::normalize_market_price_timestamps(&mut prices);
-        parse_marks(&prices, &markets)
+        let snapshot = async {
+            let (mut prices, markets) = tokio::try_join!(
+                keeper.read_until(keeper::PRICES, Map::new(), keeper::TIMEOUT, pending()),
+                keeper.read_until(keeper::MARKETS, Map::new(), keeper::TIMEOUT, pending()),
+            )?;
+            keeper::normalize_market_price_timestamps(&mut prices);
+            parse_marks(&prices, &markets)
+        };
+        tokio::select! {
+            biased;
+            error = crate::reads::interrupted() => Err(error),
+            result = snapshot => Ok(result.unwrap_or_else(|error| Marks {
+                error: Some(error),
+                ..Marks::default()
+            })),
+        }
     });
     runtime.shutdown_background();
     result
@@ -494,25 +526,29 @@ fn parse_marks(
         ) else {
             continue;
         };
+        marks
+            .market_ids_by_symbol
+            .entry(symbol.to_ascii_uppercase())
+            .or_default()
+            .insert(market_id);
         if let Some(&(price, block)) = prices.get(&id) {
-            let mark = Mark {
-                price,
-                market_id: Some(market_id),
-                block: block.clone(),
-                token_id: json!(id),
-                symbol: symbol.into(),
-            };
-            marks.by_market.insert(market_id, mark.clone());
-            marks
-                .by_symbol
-                .entry(symbol.to_ascii_uppercase())
-                .or_insert(mark);
+            marks.by_market.insert(
+                market_id,
+                Mark {
+                    price,
+                    market_id,
+                    block: block.clone(),
+                    token_id: id,
+                    symbol: symbol.into(),
+                },
+            );
         }
     }
     Ok(marks)
 }
 
 pub(crate) fn render(value: &Value) {
+    render_price_error(value);
     if value.get("positions").is_some() {
         render_balances(&value["balances"]["paper"]);
         render_positions(&value["positions"]["data"]["items"]);
@@ -549,6 +585,12 @@ pub(crate) fn render(value: &Value) {
         }
     } else {
         render_balances(value);
+    }
+}
+
+pub(super) fn render_price_error(value: &Value) {
+    if let Some(message) = value["prices"]["error"]["message"].as_str() {
+        eprintln!("Paper marks unavailable. {message}");
     }
 }
 
