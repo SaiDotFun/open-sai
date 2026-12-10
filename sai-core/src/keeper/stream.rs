@@ -35,12 +35,14 @@ const BALANCES: &str = "subscription($user:String!) { userBalances(where:{user:$
 const BALANCES_WITH_BLOCK: &str = "subscription($user:String!) { userBalances(where:{user:$user}) { amount usd_value lastUpdatedBlock token_info { name symbol decimals type } } }";
 const POSITIONS: &str = "subscription($user:String!) { perpTrades(where:{trader:$user}) { id trader isOpen isLong tradeType leverage openPrice tp sl } }";
 const PRICE: &str = "subscription($id:Int!) { tokenPricesUsd(where:{tokenId:$id}) { priceUsd token { id symbol } lastUpdatedBlock { block block_ts } } }";
+const PRICES: &str = "subscription { tokenPricesUsd { priceUsd token { id symbol } lastUpdatedBlock { block block_ts } } }";
 
 pub enum Subscription {
     Balances(String),
     BalancesWithBlock(String),
     Positions(String),
     Price(Number),
+    Prices,
 }
 
 impl Subscription {
@@ -52,6 +54,7 @@ impl Subscription {
             }
             Self::Positions(addr) => (POSITIONS, "perpTrades", json!({"user": addr})),
             Self::Price(id) => (PRICE, "tokenPricesUsd", json!({"id": id})),
+            Self::Prices => (PRICES, "tokenPricesUsd", json!({})),
         }
     }
 }
