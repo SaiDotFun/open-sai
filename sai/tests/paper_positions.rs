@@ -13,8 +13,8 @@ use sai_core::paper::{
     },
     journal::{PaperPaths, append},
 };
-use serde_json::{Value, json};
 use sai_core::storage::{Session, Storage};
+use serde_json::{Value, json};
 use tempfile::{TempDir, tempdir};
 use zeroize::Zeroizing;
 
@@ -290,12 +290,14 @@ fn keeper_fixture(requests: usize) -> (String, thread::JoinHandle<()>) {
 
 fn journal() -> TempDir {
     let home = tempdir().unwrap();
-    Storage::new(home.path()).save_session(Session::new(
-        Zeroizing::new("synthetic-session-token".into()),
-        ACCOUNT.into(),
-        "2099-01-01T00:00:00Z".into(),
-        "http://127.0.0.1/query".into(),
-    )).unwrap();
+    Storage::new(home.path())
+        .save_session(Session::new(
+            Zeroizing::new("synthetic-session-token".into()),
+            ACCOUNT.into(),
+            "2099-01-01T00:00:00Z".into(),
+            "http://127.0.0.1/query".into(),
+        ))
+        .unwrap();
     let start = || EventKind::RunStarted {
         capital_usd: 10_000.0,
         relay_delay_blocks: 2,

@@ -231,16 +231,21 @@ impl Run {
                 self.order_placed_at.remove(order_id);
                 self.orders.remove(order_id);
             }
-            EventKind::CloseRequested { position_id, percent } => {
+            EventKind::CloseRequested {
+                position_id,
+                percent,
+            } => {
                 if self.positions.contains_key(position_id)
                     && (1..=100).contains(percent)
                     && let Some(intent) = &event.intent
                 {
-                    self.pending_closes.entry(position_id.clone()).or_insert_with(|| PendingClose {
-                        percent: *percent,
-                        intent: intent.clone(),
-                        placed_at: DateTime::parse_from_rfc3339(&event.ts).ok(),
-                    });
+                    self.pending_closes
+                        .entry(position_id.clone())
+                        .or_insert_with(|| PendingClose {
+                            percent: *percent,
+                            intent: intent.clone(),
+                            placed_at: DateTime::parse_from_rfc3339(&event.ts).ok(),
+                        });
                 }
             }
             EventKind::CloseNotFilled { position_id, .. } => {

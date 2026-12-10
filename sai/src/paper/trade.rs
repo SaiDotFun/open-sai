@@ -400,7 +400,9 @@ fn prepare(ctx: &PaperCtx, args: TradeCommand) -> Result<(Action, String, Submit
     let run = current_run(&book, ctx)?;
     let id = target.trade_id;
     let order = change.order(run, &id)?;
-    let market = order.market_id.map_or_else(|| order.market.clone(), |id| id.to_string());
+    let market = order
+        .market_id
+        .map_or_else(|| order.market.clone(), |id| id.to_string());
     Ok((Action::Change { id, change }, market, target.options))
 }
 
@@ -433,9 +435,14 @@ impl Change {
                     return Err(invalid("Paper market is closed"));
                 }
                 if run.pending_closes.contains_key(id) {
-                    return Err(invalid("A paper close is already pending for that position"));
+                    return Err(invalid(
+                        "A paper close is already pending for that position",
+                    ));
                 }
-                EventKind::CloseRequested { position_id, percent }
+                EventKind::CloseRequested {
+                    position_id,
+                    percent,
+                }
             }
             Self::Tpsl { mut tp, sl } => {
                 let position = position(run, id)?;
@@ -452,7 +459,10 @@ impl Change {
                     changed_price(&tp),
                     changed_price(&sl),
                 )?;
-                let armed_block = snapshot.block.max(position.armed_block).max(position.opened_block);
+                let armed_block = snapshot
+                    .block
+                    .max(position.armed_block)
+                    .max(position.opened_block);
                 let tp_armed_block = (!matches!(tp, PricePatch::Keep)).then_some(armed_block);
                 let sl_armed_block = (!matches!(sl, PricePatch::Keep)).then_some(armed_block);
                 EventKind::TpslChanged {
@@ -472,7 +482,11 @@ impl Change {
                 }
                 projected.order.leverage = leverage;
                 projected.order.collateral_usd = collateral_usd;
-                rules::validate_position_change(&projected, snapshot.price, required_params(params)?)?;
+                rules::validate_position_change(
+                    &projected,
+                    snapshot.price,
+                    required_params(params)?,
+                )?;
                 EventKind::LeverageChanged {
                     position_id,
                     leverage,
@@ -501,7 +515,11 @@ impl Change {
                 let leverage = projected.leverage_at_collateral(collateral_usd);
                 projected.order.leverage = leverage;
                 projected.order.collateral_usd = collateral_usd;
-                rules::validate_position_change(&projected, snapshot.price, required_params(params)?)?;
+                rules::validate_position_change(
+                    &projected,
+                    snapshot.price,
+                    required_params(params)?,
+                )?;
                 EventKind::MarginChanged {
                     position_id,
                     collateral_usd,
@@ -541,7 +559,10 @@ fn required_params(params: Option<&RuleParams>) -> Result<&RuleParams, SaiError>
     params.ok_or_else(SaiError::internal)
 }
 
-fn placement_block(paths: &sai_core::paper::journal::PaperPaths, quote_block: u64) -> Result<u64, SaiError> {
+fn placement_block(
+    paths: &sai_core::paper::journal::PaperPaths,
+    quote_block: u64,
+) -> Result<u64, SaiError> {
     let seen = engine::read_status(paths)
         .map_err(engine::engine_error)?
         .and_then(|status| status.last_write_block);

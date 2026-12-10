@@ -156,8 +156,14 @@ impl PaperCommand {
         matches!(
             self,
             Self::Intent(
-                intent::IntentCommand::Status { addr: None, key: Some(_) }
-                | intent::IntentCommand::Wait { addr: None, key: None, .. }
+                intent::IntentCommand::Status {
+                    addr: None,
+                    key: Some(_)
+                } | intent::IntentCommand::Wait {
+                    addr: None,
+                    key: None,
+                    ..
+                }
             )
         )
     }
@@ -166,8 +172,13 @@ impl PaperCommand {
         match self {
             Self::Account(command) => command.account_override(),
             Self::Intent(command) => match command {
-                intent::IntentCommand::Local { addr } | intent::IntentCommand::Status { addr, .. } => addr.as_deref(),
-                intent::IntentCommand::Wait { identity, key: Some(_), .. } => Some(identity),
+                intent::IntentCommand::Local { addr }
+                | intent::IntentCommand::Status { addr, .. } => addr.as_deref(),
+                intent::IntentCommand::Wait {
+                    identity,
+                    key: Some(_),
+                    ..
+                } => Some(identity),
                 intent::IntentCommand::Wait { addr, .. } => addr.as_deref(),
             },
             _ => None,

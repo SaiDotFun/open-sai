@@ -1,6 +1,9 @@
 use std::{fs, path::Path, process::Command};
 
-use sai_core::{paper::{account::resolve, journal::PaperPaths}, storage::{Session, Storage}};
+use sai_core::{
+    paper::{account::resolve, journal::PaperPaths},
+    storage::{Session, Storage},
+};
 use serde_json::{Value, json};
 use tempfile::tempdir;
 use zeroize::Zeroizing;
@@ -95,20 +98,48 @@ fn review_worker_starts_with_connected_accounts_but_no_active_account() {
         "0x1111111111111111111111111111111111111111",
         "0x2222222222222222222222222222222222222222",
     ] {
-        store.save_session(Session::new(
-            Zeroizing::new("synthetic-session-token".into()), account.into(),
-            "2099-01-01T00:00:00Z".into(), "http://127.0.0.1/query".into(),
-        )).unwrap();
+        store
+            .save_session(Session::new(
+                Zeroizing::new("synthetic-session-token".into()),
+                account.into(),
+                "2099-01-01T00:00:00Z".into(),
+                "http://127.0.0.1/query".into(),
+            ))
+            .unwrap();
     }
     store.delete_session(None).unwrap();
     assert!(resolve(home.path(), None).is_err());
-    let engine = |action| sai(home.path())
-        .args(["--as", "local", "--endpoint", "http://127.0.0.1:1/query",
-               "--ws-endpoint", "ws://127.0.0.1:1/query", "paper", "engine", action, "--json"])
-        .output().unwrap();
+    let engine = |action| {
+        sai(home.path())
+            .args([
+                "--as",
+                "local",
+                "--endpoint",
+                "http://127.0.0.1:1/query",
+                "--ws-endpoint",
+                "ws://127.0.0.1:1/query",
+                "paper",
+                "engine",
+                action,
+                "--json",
+            ])
+            .output()
+            .unwrap()
+    };
     let started = engine("start");
     let stopped = engine("stop");
-    assert!(started.status.success(), "{}", String::from_utf8_lossy(&started.stdout));
-    assert_eq!(serde_json::from_slice::<Value>(&started.stdout).unwrap()["running"], true);
-    assert!(stopped.status.success(), "{}", String::from_utf8_lossy(&stopped.stdout));
+    assert!(
+        started.status.success(),
+        "{}",
+        String::from_utf8_lossy(&started.stdout)
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&started.stdout).unwrap()["running"],
+        true
+    );
+    assert!(
+        stopped.status.success(),
+        "{}",
+        String::from_utf8_lossy(&stopped.stdout)
+    );
 }

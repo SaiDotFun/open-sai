@@ -294,8 +294,11 @@ impl Engine<'_> {
     fn has_exposure(&self, market: &Market) -> bool {
         let matches = |order: &Order| match order.market_id {
             Some(id) => id == market.id,
-            None => order.market.parse::<u64>() == Ok(market.id)
-                || (self.is_legacy_market(market) && market.symbol.eq_ignore_ascii_case(&order.market)),
+            None => {
+                order.market.parse::<u64>() == Ok(market.id)
+                    || (self.is_legacy_market(market)
+                        && market.symbol.eq_ignore_ascii_case(&order.market))
+            }
         };
         self.book.accounts.keys().any(|account| {
             self.book.current_run(account).is_some_and(|run| {
@@ -309,7 +312,9 @@ impl Engine<'_> {
     }
 
     fn is_legacy_market(&self, market: &Market) -> bool {
-        self.markets.values().find(|candidate| candidate.token == market.token)
+        self.markets
+            .values()
+            .find(|candidate| candidate.token == market.token)
             .is_some_and(|candidate| candidate.id == market.id)
     }
 
@@ -357,7 +362,11 @@ impl Engine<'_> {
             let missing: Vec<_> = writes
                 .iter()
                 .filter(|write| self.prices.is_new(write))
-                .flat_map(|write| self.markets.values().filter(|market| market.token == write.token))
+                .flat_map(|write| {
+                    self.markets
+                        .values()
+                        .filter(|market| market.token == write.token)
+                })
                 .filter(|market| self.has_exposure(market) && !self.params.contains_key(&market.id))
                 .map(|market| market.id)
                 .collect();
@@ -369,7 +378,9 @@ impl Engine<'_> {
             let mut events: Vec<_> = self.take_gap(&timestamp(now)).into_iter().collect();
             let mut projected = Vec::new();
             for write in writes {
-                let market_ids: Vec<_> = self.markets.values()
+                let market_ids: Vec<_> = self
+                    .markets
+                    .values()
                     .filter(|market| market.token == write.token)
                     .map(|market| market.id)
                     .collect();
@@ -380,7 +391,12 @@ impl Engine<'_> {
                     };
                     let include_legacy = self.is_legacy_market(&self.markets[&id]);
                     let settled = rules::on_market_price(
-                        &self.book, &write, params, &mut self.triggers, Some(id), include_legacy,
+                        &self.book,
+                        &write,
+                        params,
+                        &mut self.triggers,
+                        Some(id),
+                        include_legacy,
                     );
                     if !settled.is_empty() {
                         if projected.is_empty() {
