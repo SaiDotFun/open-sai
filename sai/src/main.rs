@@ -5,6 +5,7 @@ mod local;
 mod logs;
 mod mcp;
 mod mcp_registration;
+mod paper;
 mod reads;
 mod repl;
 mod skill;
@@ -123,6 +124,13 @@ enum Command {
         #[command(subcommand)]
         command: trade::TradeCommand,
     },
+    /// Simulate trades using a local paper account.
+    Paper {
+        #[arg(long, global = true, help = "Print machine-readable JSON")]
+        json: bool,
+        #[command(subcommand)]
+        command: paper::PaperCommand,
+    },
 }
 
 impl Cli {
@@ -169,6 +177,10 @@ impl Cli {
             }
             Some(Command::Trade { command }) => {
                 return trade::run(command, self.account.as_deref(), &flags, env, json, events);
+            }
+            Some(Command::Paper { command, .. }) => {
+                let mut ctx = paper::PaperCtx::load(env, &flags, self.account.as_deref())?;
+                command.run(&mut ctx, json)
             }
             None if self.skill => skill::show(None),
             None if json => Err(SaiError::usage("Pass a command when using --json.")),
@@ -274,7 +286,11 @@ fn execute(args: Vec<OsString>, environment: &Result<Environment, SettingsError>
     let dispatched = parsed.is_ok();
     let outcome = match parsed {
         Ok(cli) => {
-            let json = cli.json || matches!(&cli.command, Some(Command::Intent { json: true, .. }));
+            let json = cli.json
+                || matches!(
+                    &cli.command,
+                    Some(Command::Intent { json: true, .. } | Command::Paper { json: true, .. })
+                );
             let usage_command =
                 (!matches!(&cli.command, Some(Command::Doctor(_)))).then_some(command);
             let result = environment
@@ -341,7 +357,7 @@ fn json_requested(args: &[String]) -> bool {
                 args.next();
             }
             "--" => break,
-            "intent" => {
+            "intent" | "paper" => {
                 return args
                     .take_while(|arg| *arg != "--")
                     .any(|arg| arg == "--json");
