@@ -31,11 +31,16 @@ async fn send_markets(mut stream: TcpStream) {
 }
 
 fn payload(writes: &[TapeWrite]) -> Value {
-    let rows: Vec<_> = writes.iter().map(|write| json!({
-        "token": {"id":write.token, "symbol":write.symbol},
-        "priceUsd": write.price,
-        "lastUpdatedBlock": {"block":write.block,"block_ts":write.block_ts}
-    })).collect();
+    let rows: Vec<_> = writes
+        .iter()
+        .map(|write| {
+            json!({
+                "token": {"id":write.token, "symbol":write.symbol},
+                "priceUsd": write.price,
+                "lastUpdatedBlock": {"block":write.block,"block_ts":write.block_ts}
+            })
+        })
+        .collect();
     json!({"data":{"tokenPricesUsd":rows}})
 }
 
@@ -48,8 +53,7 @@ async fn send_snapshot(stream: TcpStream, snapshot: Value, disconnect: bool) {
         .await
         .unwrap();
     let subscription = ws.next().await.unwrap().unwrap();
-    let subscription: Value =
-        serde_json::from_str(subscription.to_text().unwrap()).unwrap();
+    let subscription: Value = serde_json::from_str(subscription.to_text().unwrap()).unwrap();
     assert_eq!(subscription["type"], "subscribe");
     assert!(
         subscription["payload"]["query"]
@@ -97,8 +101,7 @@ async fn engine_records_oracle_writes_and_journals_reconnects() {
     let later_block = later.block;
     let day = Utc::now().date_naive();
 
-    let prior =
-        EngineStatus::new(Utc::now() - chrono::Duration::minutes(5), None);
+    let prior = EngineStatus::new(Utc::now() - chrono::Duration::minutes(5), None);
     {
         let _lock = try_lock(&paths).unwrap().unwrap();
         prior.save(&paths).unwrap();
@@ -124,8 +127,7 @@ async fn engine_records_oracle_writes_and_journals_reconnects() {
     });
     let server = async {
         send_markets(listener.accept().await.unwrap().0).await;
-        send_snapshot(listener.accept().await.unwrap().0, payload(&first), true)
-            .await;
+        send_snapshot(listener.accept().await.unwrap().0, payload(&first), true).await;
         send_snapshot(
             listener.accept().await.unwrap().0,
             payload(&[later, first[1].clone()]),
@@ -139,10 +141,7 @@ async fn engine_records_oracle_writes_and_journals_reconnects() {
                 && writes.len() == 2
             {
                 assert_eq!(writes[0].block, first_block);
-                assert_eq!(
-                    writes[0].block_ts.as_deref(),
-                    Some("1970-01-01T00:00:00Z")
-                );
+                assert_eq!(writes[0].block_ts.as_deref(), Some("1970-01-01T00:00:00Z"));
                 break;
             }
             time::sleep(Duration::from_millis(10)).await;

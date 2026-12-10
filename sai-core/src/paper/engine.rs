@@ -91,22 +91,18 @@ pub async fn run(
             relay_delay_blocks: paper.relay_delay_blocks,
         },
         idle_since: Instant::now(),
-        idle_timeout: Duration::from_secs(
-            paper.engine_idle_minutes.saturating_mul(60),
-        ),
+        idle_timeout: Duration::from_secs(paper.engine_idle_minutes.saturating_mul(60)),
         recording,
         markets: BTreeMap::new(),
     };
     engine.refresh().map_err(engine_error)?;
-    journal::append(paths, &[engine_event(EventKind::EngineStarted)])
-        .map_err(engine_error)?;
+    journal::append(paths, &[engine_event(EventKind::EngineStarted)]).map_err(engine_error)?;
     engine.status.save(paths).map_err(engine_error)?;
     eprintln!("Paper engine started (PID {})", engine.status.pid);
 
     let result = engine.watch(settings, interrupt).await;
     let stopped = if engine.lock.is_some() {
-        journal::append(paths, &engine.stopped_events())
-            .and_then(|()| engine.heartbeat())
+        journal::append(paths, &engine.stopped_events()).and_then(|()| engine.heartbeat())
     } else {
         Ok(())
     };
@@ -160,8 +156,7 @@ impl Engine<'_> {
         interrupt: impl Future<Output = ()>,
     ) -> Result<(), SaiError> {
         let (send, mut updates) = mpsc::channel(1);
-        let stream =
-            oracle_stream(settings.endpoint(), settings.ws_endpoint(), send);
+        let stream = oracle_stream(settings.endpoint(), settings.ws_endpoint(), send);
         tokio::pin!(stream, interrupt);
         let mut tick = time::interval(TICK);
         tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
@@ -249,9 +244,7 @@ impl Engine<'_> {
     }
 
     fn stop_if_idle(&mut self) -> io::Result<bool> {
-        if self.recording.is_some()
-            || self.idle_since.elapsed() < self.idle_timeout
-        {
+        if self.recording.is_some() || self.idle_since.elapsed() < self.idle_timeout {
             return Ok(false);
         }
         journal::update(self.paths, |existing| {
@@ -313,12 +306,10 @@ impl Engine<'_> {
         journal::update(self.paths, |existing| {
             self.project(existing);
             let writes = self.store(payload, now)?;
-            let mut events: Vec<_> =
-                self.take_gap(&timestamp(now)).into_iter().collect();
+            let mut events: Vec<_> = self.take_gap(&timestamp(now)).into_iter().collect();
             let mut projected = Vec::new();
             for write in writes {
-                let settled =
-                    rules::on_price(&self.book, &write.into(), &self.params);
+                let settled = rules::on_price(&self.book, &write.into(), &self.params);
                 if !settled.is_empty() {
                     if projected.is_empty() {
                         projected.extend_from_slice(existing);
@@ -332,11 +323,7 @@ impl Engine<'_> {
         })
     }
 
-    fn store(
-        &mut self,
-        payload: &Value,
-        now: DateTime<Utc>,
-    ) -> io::Result<Vec<TapeWrite>> {
+    fn store(&mut self, payload: &Value, now: DateTime<Utc>) -> io::Result<Vec<TapeWrite>> {
         let seen_at = timestamp(now);
         let writes = payload["data"]["tokenPricesUsd"]
             .as_array()
@@ -369,9 +356,8 @@ impl Engine<'_> {
             .collect();
         let writes = self.prices.record(self.paths, now.date_naive(), writes)?;
         if let Some(block) = writes.iter().map(|write| write.block).max() {
-            self.status.last_write_block = Some(
-                self.status.last_write_block.unwrap_or_default().max(block),
-            );
+            self.status.last_write_block =
+                Some(self.status.last_write_block.unwrap_or_default().max(block));
             self.status.last_write_at = Some(seen_at);
         }
         Ok(writes)
@@ -394,8 +380,7 @@ impl From<TapeWrite> for PriceWrite {
         let ts = write
             .block_ts
             .filter(|value| {
-                chrono::DateTime::parse_from_rfc3339(value)
-                    .is_ok_and(|time| time.timestamp() > 0)
+                chrono::DateTime::parse_from_rfc3339(value).is_ok_and(|time| time.timestamp() > 0)
             })
             .unwrap_or(write.seen_at);
         Self {
@@ -437,13 +422,7 @@ async fn oracle_stream(http: &str, ws: &str, send: mpsc::Sender<Update>) {
     backoff = Duration::from_secs(1);
     let mut interrupt = std::pin::pin!(pending());
     loop {
-        let failure = match Connection::open(
-            ws,
-            &Subscription::Prices,
-            interrupt.as_mut(),
-        )
-        .await
-        {
+        let failure = match Connection::open(ws, &Subscription::Prices, interrupt.as_mut()).await {
             Ok(mut connection) => loop {
                 match connection.next(None).await {
                     Ok(payload) => {
@@ -473,9 +452,7 @@ async fn oracle_stream(http: &str, ws: &str, send: mpsc::Sender<Update>) {
     }
 }
 
-fn parse_markets(
-    data: Map<String, Value>,
-) -> Result<BTreeMap<u64, Market>, SaiError> {
+fn parse_markets(data: Map<String, Value>) -> Result<BTreeMap<u64, Market>, SaiError> {
     let markets = usdc_markets(&data)?
         .map(|row| {
             let id = row["marketId"].as_u64().ok_or_else(SaiError::internal)?;

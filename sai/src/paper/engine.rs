@@ -55,19 +55,12 @@ pub(crate) fn dispatch_engine(
     emit(ctx.output(value), json, render_engine)
 }
 
-pub(crate) fn dispatch_tape(
-    ctx: &PaperCtx,
-    args: TapeCommand,
-    json: bool,
-) -> Result<(), SaiError> {
+pub(crate) fn dispatch_tape(ctx: &PaperCtx, args: TapeCommand, json: bool) -> Result<(), SaiError> {
     let value = tape(ctx, args)?;
     emit(ctx.output(value), json, render_tape)
 }
 
-pub(crate) fn engine(
-    ctx: &PaperCtx,
-    args: EngineCommand,
-) -> Result<Value, SaiError> {
+pub(crate) fn engine(ctx: &PaperCtx, args: EngineCommand) -> Result<Value, SaiError> {
     match args {
         EngineCommand::Run => {
             let ran = foreground(ctx, None)?;
@@ -88,9 +81,7 @@ pub(crate) fn engine(
         EngineCommand::Logs { .. } => {
             let log = match fs::read_to_string(&ctx.paths.engine_log) {
                 Ok(log) => log,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                    String::new()
-                }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
                 Err(error) => return Err(core::engine_error(error)),
             };
             Ok(json!({"lines": log.lines().collect::<Vec<_>>()}))
@@ -98,10 +89,7 @@ pub(crate) fn engine(
     }
 }
 
-pub(crate) fn tape(
-    ctx: &PaperCtx,
-    args: TapeCommand,
-) -> Result<Value, SaiError> {
+pub(crate) fn tape(ctx: &PaperCtx, args: TapeCommand) -> Result<Value, SaiError> {
     match args {
         TapeCommand::Record { markets } => {
             if !foreground(ctx, Some(&markets))? {
@@ -112,9 +100,9 @@ pub(crate) fn tape(
             }
             Ok(json!({"recording": false}))
         }
-        TapeCommand::List => Ok(
-            json!({"days": core::list_prices(&ctx.paths).map_err(core::engine_error)?}),
-        ),
+        TapeCommand::List => {
+            Ok(json!({"days": core::list_prices(&ctx.paths).map_err(core::engine_error)?}))
+        }
     }
 }
 
@@ -162,8 +150,7 @@ fn render_engine(value: &Value) {
             status["openOrders"], status["openPositions"]
         );
         if let Some(markets) = status["marketsWatched"].as_array() {
-            let names =
-                markets.iter().filter_map(Value::as_str).collect::<Vec<_>>();
+            let names = markets.iter().filter_map(Value::as_str).collect::<Vec<_>>();
             println!("  Markets {}", names.join(", "));
         }
     }
@@ -197,16 +184,8 @@ fn render_tape(value: &Value) {
     }
 }
 
-fn foreground(
-    ctx: &PaperCtx,
-    recording: Option<&[String]>,
-) -> Result<bool, SaiError> {
-    runtime()?.block_on(core::run(
-        &ctx.paths,
-        &ctx.settings,
-        recording,
-        shutdown(),
-    ))
+fn foreground(ctx: &PaperCtx, recording: Option<&[String]>) -> Result<bool, SaiError> {
+    runtime()?.block_on(core::run(&ctx.paths, &ctx.settings, recording, shutdown()))
 }
 
 fn runtime() -> Result<tokio::runtime::Runtime, SaiError> {
@@ -251,13 +230,8 @@ async fn follow_logs(ctx: &PaperCtx, json: bool) -> Result<(), SaiError> {
                 }
                 let text = line.trim_end_matches(['\r', '\n']);
                 if json {
-                    crate::local::emit(
-                        &ctx.output(json!({"line": text})),
-                        true,
-                    )?;
-                } else if let Err(error) =
-                    writeln!(io::stdout().lock(), "{text}")
-                {
+                    crate::local::emit(&ctx.output(json!({"line": text})), true)?;
+                } else if let Err(error) = writeln!(io::stdout().lock(), "{text}") {
                     if error.kind() == io::ErrorKind::BrokenPipe {
                         return Ok(());
                     }

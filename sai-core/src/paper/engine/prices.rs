@@ -34,13 +34,9 @@ fn path(paths: &PaperPaths, day: NaiveDate) -> PathBuf {
     paths.prices.join(format!("{day}.jsonl"))
 }
 
-pub fn read_prices(
-    paths: &PaperPaths,
-    day: NaiveDate,
-) -> io::Result<Vec<TapeWrite>> {
+pub fn read_prices(paths: &PaperPaths, day: NaiveDate) -> io::Result<Vec<TapeWrite>> {
     let mut writes = Vec::new();
-    let file = journal::open_if_present(&path(paths, day))?
-        .ok_or(io::ErrorKind::NotFound)?;
+    let file = journal::open_if_present(&path(paths, day))?.ok_or(io::ErrorKind::NotFound)?;
     scan(file, |write| writes.push(write))?;
     Ok(writes)
 }
@@ -119,8 +115,7 @@ impl PriceStore {
         // The first snapshot after UTC midnight can still contain yesterday's writes.
         if self.file.is_none()
             && let Some(yesterday) = day.pred_opt()
-            && let Some(file) =
-                journal::open_if_present(&path(paths, yesterday))?
+            && let Some(file) = journal::open_if_present(&path(paths, yesterday))?
         {
             scan(file, |write| {
                 self.remember(&write);
@@ -156,9 +151,7 @@ impl PriceStore {
 
     fn remember(&mut self, write: &TapeWrite) -> bool {
         let (block, prices) = self.latest.entry(write.token).or_default();
-        if write.block < *block
-            || (write.block == *block && prices.contains(&write.price))
-        {
+        if write.block < *block || (write.block == *block && prices.contains(&write.price)) {
             return false;
         }
         if write.block > *block {

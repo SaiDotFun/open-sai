@@ -36,10 +36,8 @@ impl EngineStatus {
             version: env!("CARGO_PKG_VERSION").into(),
             started_at: timestamp(now),
             heartbeat_at: timestamp(now),
-            last_write_block: previous
-                .and_then(|status| status.last_write_block),
-            last_write_at: previous
-                .and_then(|status| status.last_write_at.clone()),
+            last_write_block: previous.and_then(|status| status.last_write_block),
+            last_write_at: previous.and_then(|status| status.last_write_at.clone()),
             markets_watched: Vec::new(),
             open_orders: 0,
             open_positions: 0,
@@ -58,9 +56,7 @@ impl EngineStatus {
 
 pub fn read_status(paths: &PaperPaths) -> io::Result<Option<EngineStatus>> {
     journal::open_if_present(&paths.engine_status)?
-        .map(|file| {
-            serde_json::from_reader(BufReader::new(file)).map_err(Into::into)
-        })
+        .map(|file| serde_json::from_reader(BufReader::new(file)).map_err(Into::into))
         .transpose()
 }
 
@@ -96,10 +92,7 @@ pub fn stop(paths: &PaperPaths) -> io::Result<()> {
     Ok(())
 }
 
-pub fn ensure_running(
-    paths: &PaperPaths,
-    settings: &Settings,
-) -> Result<(), SaiError> {
+pub fn ensure_running(paths: &PaperPaths, settings: &Settings) -> Result<(), SaiError> {
     start(paths, settings).map_err(engine_error)
 }
 
@@ -135,8 +128,7 @@ fn start(paths: &PaperPaths, settings: &Settings) -> io::Result<()> {
                 "paper engine exited during startup. See paper engine logs",
             ));
         }
-        if is_running(paths)?
-            && read_status(paths)?.is_some_and(|status| status.pid == child.id())
+        if is_running(paths)? && read_status(paths)?.is_some_and(|status| status.pid == child.id())
         {
             break Ok(());
         }
@@ -159,9 +151,7 @@ fn detach(command: &mut Command) {
 
     // SAFETY: setsid is the only operation in the child before exec.
     unsafe {
-        command.pre_exec(|| {
-            rustix::process::setsid().map(drop).map_err(Into::into)
-        });
+        command.pre_exec(|| rustix::process::setsid().map(drop).map_err(Into::into));
     }
 }
 
