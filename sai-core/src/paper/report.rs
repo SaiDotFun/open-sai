@@ -10,7 +10,7 @@ use super::{
     engine::PriceWrite,
     events::{Close, CloseType, Event, EventKind, Origin, Side},
     rules::{MAX_PROFIT_MULTIPLE, remaining_collateral, unrealized_pnl_usd},
-    state::{PaperBook, Position, Run, fold_into},
+    state::{PaperBook, Position, Run, fold_into, usd, usd_display},
 };
 
 type Time = DateTime<Utc>;
@@ -202,9 +202,22 @@ impl<'a> Report<'a> {
     ) -> Result<Self, String> {
         let started = timestamp(&run.started_at)?;
         let since = window.since.map_or(started, |time| time.max(started));
-        let ended = run.ended_at.as_deref().map(timestamp).transpose()?;
-        let until = window.until.unwrap_or(as_of).min(ended.unwrap_or(as_of));
         let mut run_events = Vec::new();
+        let mut ledger_time = started;
+        let mut ended = run.ended_at.as_deref().map(timestamp).transpose()?;
+        for event in events
+            .iter()
+            .filter(|event| event.account == account && event.run_id == run.id)
+        {
+            // Oracle and wall-clock times can run backward. Preserve ledger order in report windows.
+            ledger_time = ledger_time.max(timestamp(&event.ts)?);
+            run_events.push((ledger_time, event));
+            if matches!(event.kind, EventKind::RunEnded) {
+                ended = Some(ledger_time);
+                break;
+            }
+        }
+        let until = window.until.unwrap_or(as_of).min(ended.unwrap_or(as_of));
         for event in events {
             if let (Origin::Engine, EventKind::Gap { from_ts, to_ts, .. }) =
                 (&event.origin, &event.kind)
@@ -213,8 +226,6 @@ impl<'a> Report<'a> {
                     // A gap can be recorded after an overlapping run or window ended.
                     run_events.push((timestamp(&event.ts)?.clamp(since, until), event));
                 }
-            } else if event.account == account && event.run_id == run.id {
-                run_events.push((timestamp(&event.ts)?, event));
             }
         }
         run_events.sort_by_key(|&(time, _)| time);
@@ -846,15 +857,15 @@ impl Report<'_> {
         };
         let mut orders = BTreeMap::new();
         let mut positions = BTreeMap::new();
-        let mut balance = 0.0;
+        let mut balance = usd(0.0);
         let mut fees = 0.0;
         let mut realized = 0.0;
         for &(ts, event) in &self.events[..self.index(until, true)] {
             audits.event = (ts >= since).then_some(event);
             match &event.kind {
-                EventKind::RunStarted { capital_usd, .. } => balance = *capital_usd,
-                EventKind::Funded { amount_usd } => balance += amount_usd,
-                EventKind::Withdrawn { amount_usd } => balance -= amount_usd,
+                EventKind::RunStarted { capital_usd, .. } => balance = usd(*capital_usd),
+                EventKind::Funded { amount_usd } => balance += usd(*amount_usd),
+                EventKind::Withdrawn { amount_usd } => balance -= usd(*amount_usd),
                 EventKind::OrderPlaced(order) => {
                     orders.insert(&order.order_id, order);
                 }
@@ -877,7 +888,7 @@ impl Report<'_> {
                         continue;
                     };
                     audits.fee(*fee_usd);
-                    balance -= fee_usd;
+                    balance -= usd(*fee_usd);
                     if ts >= since {
                         fees += fee_usd;
                     }
@@ -944,7 +955,7 @@ impl Report<'_> {
                     if fee == close.fee_usd {
                         audits.fee(close.fee_usd);
                     }
-                    balance += pnl - fee;
+                    balance += usd(pnl) - usd(fee);
                     if ts >= since {
                         fees += fee;
                         realized += pnl;
@@ -992,6 +1003,7 @@ impl Report<'_> {
             }
         }
         audits.event = None;
+        let balance = usd_display(&balance);
         if let Some(run) = self.snapshot(until, true) {
             audits.number("balanceUsd", balance, run.balance_usd);
             for (id, position) in positions {

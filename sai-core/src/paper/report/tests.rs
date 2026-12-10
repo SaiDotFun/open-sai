@@ -330,6 +330,43 @@ fn liquidation_loses_remaining_margin_and_checks_both_fee_components() {
 }
 
 #[test]
+fn report_preserves_journal_order_when_cash_and_oracle_times_move_backward() {
+    let mut liquidation = close(59.0, 100.0, -89.1, 9.9);
+    liquidation.close_type = CloseType::Liquidation;
+    let (journal, book) = load_journal(&[
+        start(),
+        event("07:59:59", EventKind::Funded { amount_usd: 100.0 }),
+        event("08:04:00", order("order,1", 100.0, 100.0, 2.0)),
+        event("08:05:00", fill(100.0)),
+        event("08:04:59", EventKind::PositionClosed(liquidation)),
+    ]);
+    let tape = PriceTape::default();
+    let run = report(&journal, &book, &tape, Window::default(), "09:00:00");
+    assert_eq!(run.pnl(None)["fundedUsd"], 100.0);
+    assert_eq!(run.pnl(None)["balanceUsd"], 1000.0);
+    assert_eq!(run.stats()["closedPositions"], 1);
+    assert_eq!(run.verify()["ok"], true);
+}
+
+#[test]
+fn verify_preserves_cents_across_a_large_deposit_and_withdrawal() {
+    let mut start = start();
+    let EventKind::RunStarted { capital_usd, .. } = &mut start.kind else {
+        unreachable!();
+    };
+    *capital_usd = 1000.01;
+    let (journal, book) = load_journal(&[
+        start,
+        event("08:01:00", EventKind::Funded { amount_usd: 1e16 }),
+        event("08:02:00", EventKind::Withdrawn { amount_usd: 1e16 }),
+    ]);
+    let tape = PriceTape::default();
+    let verify = report(&journal, &book, &tape, Window::default(), "09:00:00").verify();
+    assert_eq!(verify["ok"], true, "{verify:#}");
+    assert_eq!(verify["computed"]["balanceUsd"], 1000.01);
+}
+
+#[test]
 fn late_block_99_does_not_displace_block_101_for_a_position_opened_at_100() {
     let mut opening_order = order("order,1", 48000.0, 480.0, 10.0);
     if let EventKind::OrderPlaced(order) = &mut opening_order {
