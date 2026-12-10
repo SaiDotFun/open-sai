@@ -79,6 +79,7 @@ pub(crate) enum PaperCommand {
 pub(crate) struct PaperCtx {
     pub paths: PaperPaths,
     pub account: String,
+    pub account_explicit: bool,
     pub run_id: Option<String>,
     pub settings: Settings,
     pub origin: Origin,
@@ -89,11 +90,12 @@ impl PaperCtx {
         env: &Environment,
         flags: &Flags,
         requested: Option<&str>,
+        key_only_intent: bool,
     ) -> Result<Self, SaiError> {
         let settings = crate::load_settings(flags, env)?;
         settings.validate_paper()?;
         let paths = PaperPaths::new(&env.home);
-        let account = resolve(&env.home, requested)?;
+        let account = resolve(&env.home, requested.or(key_only_intent.then_some("local")))?;
         let events = read(&paths).map_err(journal_error)?;
         let run_id = fold(&events)
             .current_run(&account)
@@ -101,6 +103,7 @@ impl PaperCtx {
         Ok(Self {
             paths,
             account,
+            account_explicit: requested.is_some(),
             run_id,
             settings,
             origin: Origin::Cli,
@@ -149,9 +152,24 @@ pub(crate) fn journal_error(error: std::io::Error) -> SaiError {
 }
 
 impl PaperCommand {
+    pub(crate) fn key_only_intent(&self) -> bool {
+        matches!(
+            self,
+            Self::Intent(
+                intent::IntentCommand::Status { addr: None, key: Some(_) }
+                | intent::IntentCommand::Wait { addr: None, key: None, .. }
+            )
+        )
+    }
+
     pub(crate) fn account_override(&self) -> Option<&str> {
         match self {
             Self::Account(command) => command.account_override(),
+            Self::Intent(command) => match command {
+                intent::IntentCommand::Local { addr } | intent::IntentCommand::Status { addr, .. } => addr.as_deref(),
+                intent::IntentCommand::Wait { identity, key: Some(_), .. } => Some(identity),
+                intent::IntentCommand::Wait { addr, .. } => addr.as_deref(),
+            },
             _ => None,
         }
     }

@@ -9,8 +9,8 @@ use sai_core::{
     errors::{Code, ExitCode, SaiError},
     paper::{
         account::resolve,
-        events::{Event, EventKind, NonFillReason},
-        state::fold,
+        events::{Close, Event, EventKind, NonFillReason, Side},
+        state::{Position, fold},
     },
     wait::{self, Outcome},
 };
@@ -72,11 +72,12 @@ pub(crate) fn run(ctx: &PaperCtx, args: IntentCommand) -> Result<Value, SaiError
     };
     let book = fold(&events);
     let run_id = book.current_run(&account).map(|run| run.id.as_str());
+    let scope = (key.is_none() || addr.is_some() || ctx.account_explicit).then_some(account.as_str());
     if let (Some(key), Some(timeout)) = (key, timeout) {
-        return wait_for(ctx, &account, run_id, key, timeout);
+        return wait_for(ctx, scope, run_id, key, timeout);
     }
 
-    let records = records(&events, &account, run_id, key);
+    let records = records(&events, scope, run_id, key);
     let mut output = match args {
         IntentCommand::Local { .. } => {
             let rows: Vec<_> = records
@@ -111,7 +112,7 @@ pub(crate) fn run(ctx: &PaperCtx, args: IntentCommand) -> Result<Value, SaiError
             unreachable!("wait was handled before reading status")
         }
     };
-    output["account"] = json!(account);
+    output["account"] = json!(records.first().map_or(account.as_str(), |record| &record.event.account));
     output["runId"] = json!(
         records
             .first()
@@ -122,7 +123,7 @@ pub(crate) fn run(ctx: &PaperCtx, args: IntentCommand) -> Result<Value, SaiError
 
 pub(super) fn wait_for(
     ctx: &PaperCtx,
-    account: &str,
+    account: Option<&str>,
     run_id: Option<&str>,
     key: &str,
     timeout: Duration,
@@ -132,23 +133,24 @@ pub(super) fn wait_for(
         let events = ctx.read_events()?;
         let records = records(&events, account, run_id, Some(key));
         let record = records.first();
+        let owner = record.map_or(account.unwrap_or(&ctx.account), |record| &record.event.account);
         let left = timeout.saturating_sub(started.elapsed());
         if let Some(record) = record.filter(|record| record.outcome() != Outcome::Unknown) {
             return Ok(decorate(
                 ctx,
-                account,
+                owner,
                 Some(&record.event.run_id),
-                record.receipt(),
+                record.receipt(&events),
             ));
         }
         if left.is_zero() {
             let mut receipt = wait::unknown_result(key).body;
-            receipt["addr"] = json!(account);
+            receipt["addr"] = json!(owner);
             receipt["message"] = json!("The paper intent outcome is still unknown.");
             receipt["hint"] = json!("Check this same paper intent again.");
             return Ok(decorate(
                 ctx,
-                account,
+                owner,
                 record.map_or(run_id, |record| Some(record.event.run_id.as_str())),
                 receipt,
             ));
@@ -201,28 +203,35 @@ struct Record<'a> {
 
 fn records<'a>(
     events: &'a [Event],
-    account: &str,
+    account: Option<&str>,
     run_id: Option<&str>,
     key: Option<&str>,
 ) -> Vec<Record<'a>> {
     let mut records = Vec::<Record<'a>>::new();
-    let mut indices = HashMap::new();
+    let mut indices = HashMap::<(&str, &str, &str), usize>::new();
     for event in events.iter().filter(|event| {
-        event.account == account && (key.is_some() || Some(event.run_id.as_str()) == run_id)
+        account.is_none_or(|account| account == event.account)
+            && (key.is_some() || Some(event.run_id.as_str()) == run_id)
     }) {
+        let identity = |key| (event.account.as_str(), event.run_id.as_str(), key);
         if let Some(intent) = &event.intent
             && key.is_none_or(|key| key == intent.intent_key)
         {
-            records.push(Record {
-                key: &intent.intent_key,
-                event,
-                terminal: Some(event),
-            });
+            let intent_key = intent.intent_key.as_str();
+            if let Some(&index) = indices.get(&identity(intent_key)) {
+                records[index].terminal.get_or_insert(event);
+            } else {
+                let pending = matches!(event.kind, EventKind::CloseRequested { .. });
+                if pending {
+                    indices.insert(identity(intent_key), records.len());
+                }
+                records.push(Record { key: intent_key, event, terminal: (!pending).then_some(event) });
+            }
         }
         match &event.kind {
             EventKind::OrderPlaced(order) if key.is_none_or(|key| key == order.order_id) => {
                 indices.insert(
-                    (event.run_id.as_str(), order.order_id.as_str()),
+                    identity(order.order_id.as_str()),
                     records.len(),
                 );
                 records.push(Record {
@@ -235,7 +244,7 @@ fn records<'a>(
             | EventKind::OrderNotFilled { order_id, .. }
             | EventKind::OrderCancelled { order_id }
             | EventKind::OrderRejected { order_id, .. } => {
-                if let Some(&index) = indices.get(&(event.run_id.as_str(), order_id.as_str())) {
+                if let Some(&index) = indices.get(&identity(order_id.as_str())) {
                     records[index].terminal.get_or_insert(event);
                 }
             }
@@ -251,8 +260,8 @@ impl Record<'_> {
         match self.event.kind {
             EventKind::OrderPlaced(_) => "OPEN_TRADE",
             EventKind::OrderCancelled { .. } => "CANCEL_PENDING_TRADE",
-            EventKind::PositionClosed(_) => "CLOSE_POSITION",
-            EventKind::PositionPartiallyClosed(_) => "DECREASE_POSITION_SIZE",
+            EventKind::PositionClosed(_) | EventKind::CloseRequested { percent: 100, .. } => "CLOSE_POSITION",
+            EventKind::PositionPartiallyClosed(_) | EventKind::CloseRequested { .. } => "DECREASE_POSITION_SIZE",
             _ => "UPDATE_TRADE",
         }
     }
@@ -269,8 +278,8 @@ impl Record<'_> {
             Some(EventKind::OrderNotFilled {
                 reason: NonFillReason::Liquidated,
                 ..
-            }) => Outcome::Liquidated,
-            Some(EventKind::OrderNotFilled { .. }) => Outcome::Failed,
+            } | EventKind::CloseNotFilled { reason: NonFillReason::Liquidated, .. }) => Outcome::Liquidated,
+            Some(EventKind::OrderNotFilled { .. } | EventKind::CloseNotFilled { .. }) => Outcome::Failed,
             Some(EventKind::OrderCancelled { .. }) if self.event.intent.is_none() => {
                 Outcome::Failed
             }
@@ -291,6 +300,7 @@ impl Record<'_> {
         match &event.kind {
             EventKind::OrderFilled { block, .. } => Some(*block),
             EventKind::OrderNotFilled { block, .. } => *block,
+            EventKind::CloseNotFilled { block, .. } => Some(*block),
             EventKind::TpslChanged { armed_block, .. } => Some(*armed_block),
             EventKind::PositionClosed(close) | EventKind::PositionPartiallyClosed(close) => {
                 Some(close.block)
@@ -320,7 +330,7 @@ impl Record<'_> {
 
     fn error_code(&self) -> Option<&str> {
         match self.terminal.map(|event| &event.kind) {
-            Some(EventKind::OrderNotFilled { reason, .. }) => Some(match reason {
+            Some(EventKind::OrderNotFilled { reason, .. } | EventKind::CloseNotFilled { reason, .. }) => Some(match reason {
                 NonFillReason::Slippage => "slippage",
                 NonFillReason::InvalidTpSl => "invalid_tp_sl",
                 NonFillReason::Expired => "expired",
@@ -358,7 +368,7 @@ impl Record<'_> {
         }))
     }
 
-    fn receipt(&self) -> Value {
+    fn receipt(&self, events: &[Event]) -> Value {
         let event = self.terminal.expect("terminal intent");
         let outcome = self.outcome();
         let (order_type, request_block) = match &self.event.kind {
@@ -369,6 +379,38 @@ impl Record<'_> {
             ),
         };
         let history = self.history().unwrap_or_default();
+        let through_execution = events.split_inclusive(|entry| std::ptr::eq(entry, event))
+            .next().unwrap_or_default();
+        let book = fold(through_execution);
+        let run = book.accounts.get(&event.account).and_then(|account| account.runs.get(&event.run_id));
+        let position_id = history["trade"]["id"].as_str();
+        let position = run.zip(position_id).and_then(|(run, id)| {
+            run.positions.get(id).or_else(|| {
+                run.closed_positions.iter().rev().find(|closed| closed.position.id == id)
+                    .map(|closed| &closed.position)
+            })
+        });
+        let closed = match &event.kind {
+            EventKind::PositionClosed(close) => Some(close),
+            _ => None,
+        };
+        let position_now = position.map_or_else(|| history["trade"].clone(), |position| {
+            let mut escrow = None;
+            let mut opening_fee = None;
+            for entry in through_execution.iter().filter(|entry| entry.account == event.account && entry.run_id == event.run_id) {
+                match &entry.kind {
+                    EventKind::OrderPlaced(order) if order.order_id == position.order.order_id => {
+                        escrow = Some(order.collateral_usd);
+                    }
+                    EventKind::OrderFilled { position_id, fee_usd, .. } if position_id == &position.id => {
+                        opening_fee = Some(*fee_usd);
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            position_json(position, &event.account, closed, escrow.zip(opening_fee).map(|(escrow, fee)| escrow - fee))
+        });
         let (mut fill, mut fees) = (Value::Null, Value::Null);
         match &event.kind {
             EventKind::OrderFilled { price, fee_usd, .. } => {
@@ -376,17 +418,25 @@ impl Record<'_> {
                     unreachable!()
                 };
                 let size = (order.collateral_usd - fee_usd) * order.leverage;
-                fill = fill_json(*price, size, Some(order.collateral_usd));
+                fill = fill_json(*price, Some(size), Some(order.collateral_usd));
                 fees = json!({"opening": fee_usd.to_string(), "closing": null, "borrowing": null});
             }
             EventKind::PositionClosed(close) | EventKind::PositionPartiallyClosed(close) => {
-                fill = fill_json(close.price, close.collateral_usd, None);
-                fill["realizedPnl"] = json!({
-                    "basis": "grossBeforeFees",
-                    "collateralBaseUnits": (close.pnl_usd * 1_000_000.0).round() as i64,
-                    "usd": close.pnl_usd.to_string(),
-                    "percent": (close.pnl_usd / close.collateral_usd * 100.0).to_string(),
-                });
+                let size = if closed.is_some() {
+                    None
+                } else {
+                    position.filter(|position| position.order.collateral_usd > 0.0).map(|position| {
+                        let net_fraction = 1.0 - position.open_fee_usd / position.order.collateral_usd;
+                        close.collateral_usd * net_fraction * position.order.leverage
+                    })
+                };
+                fill = fill_json(close.price, size, None);
+                fill["realizedPnl"] = closed.map_or(Value::Null, |close| json!({
+                        "basis": "grossBeforeFees",
+                        "collateralBaseUnits": (close.pnl_usd * 1_000_000.0).round() as i64,
+                        "usd": close.pnl_usd.to_string(),
+                        "percent": (close.pnl_usd / close.collateral_usd * 100.0).to_string(),
+                    }));
                 fees = json!({"opening": null, "closing": close.fee_usd.to_string(), "borrowing": null});
             }
             _ => {}
@@ -408,7 +458,7 @@ impl Record<'_> {
                 "requestTxHash": null, "requestBlock": request_block,
                 "action": {"kind": self.kind(), "orderType": order_type},
                 "execution": execution, "fill": fill,
-                "positionNow": history["trade"], "positionFeesUsd": fees,
+                "positionNow": position_now, "positionFeesUsd": fees,
             },
         });
         if let Some(reason) = self.error_code() {
@@ -420,11 +470,41 @@ impl Record<'_> {
     }
 }
 
-fn fill_json(price: f64, size: f64, escrow: Option<f64>) -> Value {
+fn position_json(position: &Position, account: &str, close: Option<&Close>, open_collateral: Option<f64>) -> Value {
+    let order = &position.order;
+    let units = |usd: f64| (usd * 1_000_000.0).round() as i64;
+    let collateral = units((order.collateral_usd - position.open_fee_usd).max(0.0));
+    let open_collateral = open_collateral.map(units);
+    let dollars = |units| (units as f64 / 1_000_000.0).to_string();
+    json!({
+        "id": position.id,
+        "trader": account,
+        "isOpen": close.is_none(),
+        "isLong": order.side == Side::Long,
+        "tradeType": "trade",
+        "collateralAmount": collateral,
+        "collateralUsd": dollars(collateral),
+        "openCollateralAmount": open_collateral,
+        "openCollateralUsd": open_collateral.map(dollars),
+        "leverage": order.leverage,
+        "openPrice": position.entry_price,
+        "openBlock": {"block": position.opened_block},
+        "closePrice": close.map(|close| close.price),
+        "closeBlock": close.map(|close| json!({"block": close.block})),
+        "tp": order.tp,
+        "sl": order.sl,
+        "perpBorrowing": {
+            "marketId": order.market_id.or_else(|| order.market.parse().ok()),
+            "collateralToken": {"symbol": "USDC"},
+        },
+    })
+}
+
+fn fill_json(price: f64, size: Option<f64>, escrow: Option<f64>) -> Value {
     json!({
         "price": price.to_string(),
-        "sizeCollateralBaseUnits": (size * 1_000_000.0).floor() as i64,
-        "sizeCollateralUsd": size.to_string(),
+        "sizeCollateralBaseUnits": size.map(|size| (size * 1_000_000.0).floor() as i64),
+        "sizeCollateralUsd": size.map(|size| size.to_string()),
         "oraclePrice": price.to_string(),
         "escrowedCollateralBaseUnits": escrow.map(|usd| (usd * 1_000_000.0).round() as i64),
         "escrowedCollateralUsd": escrow.map(|usd| usd.to_string()),

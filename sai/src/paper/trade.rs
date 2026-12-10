@@ -219,7 +219,7 @@ pub(crate) fn run(ctx: &PaperCtx, args: TradeCommand) -> Result<Value, SaiError>
     if wait {
         let mut result = intent::wait_for(
             ctx,
-            &ctx.account,
+            Some(&ctx.account),
             Some(run_id),
             &intent_key,
             Duration::from_secs_f64(wait::DEFAULT_TIMEOUT),

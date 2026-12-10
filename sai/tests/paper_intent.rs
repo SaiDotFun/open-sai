@@ -142,7 +142,7 @@ fn local_status_and_wait_read_the_same_paper_fill() {
     assert_eq!(no_fill["receipt"]["fill"], Value::Null);
 
     for key in ["resting", "hidden"] {
-        let timeout = paper_exit(home.path(), &["wait", key, "--timeout", "0.001"], 5);
+        let timeout = paper_exit(home.path(), &["wait", key, "--addr", "local", "--timeout", "0.001"], 5);
         assert_eq!(timeout["outcome"], "unknown");
         assert_eq!(timeout["account"], "local");
     }
@@ -287,4 +287,95 @@ fn margin_and_leverage_keep_position_size_until_partial_close() {
     assert!((position.order.leverage - 2.0).abs() < 1e-9);
     assert_eq!(position.order.collateral_usd, 75.0);
     assert!((position.open_fee_usd - 0.075).abs() < 1e-9);
+}
+
+#[test]
+fn review_6_key_only_status_and_wait_find_a_foreign_accounts_cancellation() {
+    let home = tempfile::tempdir().unwrap();
+    let paths = PaperPaths::new(home.path());
+    let account = "0x1111111111111111111111111111111111111111";
+    let event = |kind| Event::new(account, "foreign-run", Origin::Cli, kind);
+    append(&paths, &[
+        event(EventKind::RunStarted { capital_usd: 1000.0, relay_delay_blocks: 2, source: RunSource::Init }),
+        event(order("foreign")),
+        event(EventKind::OrderCancelled { order_id: "foreign".into() }),
+    ]).unwrap();
+
+    let status = paper(home.path(), &["status", "--key", "foreign"]);
+    assert_eq!(status["account"], account);
+    assert_eq!(status["runId"], "foreign-run");
+    assert_eq!(status["outcome"], "terminal-failed");
+    let wait = paper_exit(home.path(), &["wait", "foreign", "--timeout", "0.1"], 1);
+    assert_eq!(wait["addr"], account);
+    assert_eq!(wait["keeperErrorCode"], "cancelled");
+    let explicit = paper_exit(home.path(), &["wait", "foreign", "--addr", "local", "--timeout", "0.001"], 5);
+    assert_eq!(explicit["outcome"], "unknown");
+    assert_eq!(explicit["account"], "local");
+}
+
+#[test]
+fn review_7_receipts_keep_margin_projection_close_fields_and_leveraged_size() {
+    let home = tempfile::tempdir().unwrap();
+    let paths = PaperPaths::new(home.path());
+    let event = |origin, kind| Event::new("local", "test-run", origin, kind);
+    let change = |key: &str, origin, kind| {
+        let mut event = event(origin, kind);
+        event.intent = Some(MutationIntent {
+            intent_key: key.into(), reference_price: 47673.895, placed_block: 51882972, reason: None,
+        });
+        event
+    };
+    let EventKind::OrderPlaced(mut order) = order("open") else { unreachable!() };
+    order.collateral_usd = 10.0;
+    let EventKind::OrderFilled { price, block, .. } = fill("open") else { unreachable!() };
+    let resulting_leverage = 2.0 * (10.0 - 0.01) / (15.0 - 0.01);
+    let later_leverage = 2.0 * (10.0 - 0.01) / (14.0 - 0.01);
+    append(&paths, &[
+        event(Origin::Cli, EventKind::RunStarted {
+            capital_usd: 1000.0, relay_delay_blocks: 2, source: RunSource::Init,
+        }),
+        event(Origin::Cli, EventKind::OrderPlaced(order)),
+        event(Origin::Engine, EventKind::OrderFilled {
+            order_id: "open".into(), position_id: "position".into(), price, block,
+            fee_usd: 0.01, fill_slippage_usd: 0.0,
+        }),
+        change("margin", Origin::Cli, EventKind::MarginChanged {
+            position_id: "position".into(), collateral_usd: 15.0, leverage: Some(resulting_leverage),
+        }),
+        change("later", Origin::Cli, EventKind::MarginChanged {
+            position_id: "position".into(), collateral_usd: 14.0, leverage: Some(later_leverage),
+        }),
+        change("close", Origin::Cli, EventKind::CloseRequested { position_id: "position".into(), percent: 100 }),
+    ]).unwrap();
+
+    let pending = paper(home.path(), &["status", "--key", "close"]);
+    assert_eq!(pending["outcome"], "pending");
+    assert_eq!(pending["userIntents"][0]["lifecycleStep"], "pending_exec");
+    append(&paths, &[change("close", Origin::Engine, EventKind::PositionClosed(Close {
+        position_id: "position".into(), price: 47959.3, block: 51882975, close_type: CloseType::User,
+        collateral_usd: 14.0, pnl_usd: 0.12, fee_usd: 0.00999,
+    }))]).unwrap();
+
+    let opening = paper(home.path(), &["wait", "open"]);
+    assert_eq!(opening["receipt"]["fill"]["sizeCollateralBaseUnits"], 19_980_000);
+    assert_eq!(opening["receipt"]["positionNow"]["collateralUsd"], "9.99");
+    assert_eq!(opening["receipt"]["positionNow"]["leverage"], 2.0);
+
+    let margin = paper(home.path(), &["wait", "margin"]);
+    let position = &margin["receipt"]["positionNow"];
+    assert_eq!(position["collateralAmount"], 14_990_000);
+    assert_eq!(position["collateralUsd"], "14.99");
+    assert!((position["leverage"].as_f64().unwrap() - resulting_leverage).abs() < 1e-12);
+    assert_eq!(position["isOpen"], true);
+
+    let close = paper(home.path(), &["wait", "close"]);
+    let receipt = &close["receipt"];
+    assert_eq!(receipt["action"]["kind"], "CLOSE_POSITION");
+    assert_eq!(receipt["requestBlock"], 51882972);
+    assert_eq!(receipt["execution"]["block"], 51882975);
+    assert_eq!(receipt["positionNow"]["isOpen"], false);
+    assert_eq!(receipt["positionNow"]["closePrice"], 47959.3);
+    assert_eq!(receipt["positionNow"]["closeBlock"]["block"], 51882975);
+    assert_eq!(receipt["fill"]["sizeCollateralBaseUnits"], Value::Null);
+    assert_eq!(receipt["fill"]["sizeCollateralUsd"], Value::Null);
 }
