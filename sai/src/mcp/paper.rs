@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use clap::ValueEnum;
 use rmcp::model::Tool;
 use sai_core::{
-    errors::SaiError,
+    errors::{Code, SaiError},
     log,
     paper::{engine::engine_error, events::Origin},
     wait,
@@ -15,7 +15,7 @@ use crate::paper::{
     PaperCommand, PaperCtx,
     account::AccountCommand,
     engine,
-    intent::IntentCommand,
+    intent::{IntentCommand, outcome_error},
     journal::JournalArgs,
     orders::{FillsArgs, OrdersArgs},
     report::{PnlArgs, WindowArgs},
@@ -221,7 +221,7 @@ fn tool(
             "mode": {"const": "paper"},
             "account": {"type": ["string", "null"]},
             "runId": {"type": ["string", "null"]},
-            "error": {"type": "string"},
+            "error": {"type": ["string", "object"]},
             "code": {"type": "string"}
         },
         "required": ["mode", "account", "runId"],
@@ -255,7 +255,12 @@ impl SaiMcp {
                 PaperCtx::from_settings(&home, settings, addr.as_deref(), &command, Origin::Mcp);
             Ok(match ctx {
                 Ok(mut ctx) => match command.result(&mut ctx) {
-                    Ok((value, _)) => value,
+                    Ok((mut value, _)) => {
+                        if let Some((Code::OutcomeUnknown, error)) = outcome_error(&value) {
+                            value["error"] = error;
+                        }
+                        value
+                    }
                     Err(error) => failure(error, Some(&ctx)),
                 },
                 Err(error) => failure(error, None),

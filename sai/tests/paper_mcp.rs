@@ -311,6 +311,17 @@ fn paper_stdio_trade_tools_validate_and_intents_read_recorded_fills() {
     assert_eq!(mcp.call("paper_trade_open", invalid)["isError"], true);
     let invalid = json!({"trade_id": {"id": "order"}});
     assert_eq!(mcp.call("paper_trade_cancel", invalid)["isError"], true);
+    for reason in [r#"{"signal":"breakout"}"#, "null"] {
+        let mut open = open.clone();
+        open["reason"] = json!(reason);
+        let value = mcp.paper("paper_trade_open", open, &Value::Null);
+        assert!(
+            value["error"]
+                .as_str()
+                .unwrap()
+                .contains("No active paper run")
+        );
+    }
     for (name, args) in [
         ("paper_trade_open", open),
         ("paper_trade_close", json!({"trade_id": "position"})),
@@ -347,6 +358,27 @@ fn paper_stdio_trade_tools_validate_and_intents_read_recorded_fills() {
 
     let started = mcp.value("paper_init", json!({}));
     let run_id = started["runId"].as_str().unwrap();
+    let unknown = mcp.paper(
+        "paper_intent_wait",
+        json!({"key": "missing", "timeout": 0.001}),
+        &started["runId"],
+    );
+    let cli = sai(home.path())
+        .args([
+            "paper",
+            "--json",
+            "intent",
+            "wait",
+            "missing",
+            "--timeout",
+            "0.001",
+        ])
+        .output()
+        .unwrap();
+    let cli: Value = serde_json::from_slice(&cli.stdout).unwrap();
+    assert_eq!(unknown["code"], "OUTCOME_UNKNOWN");
+    assert!(unknown["error"]["retryable"].is_boolean());
+    assert_eq!(unknown, cli);
     let recorded: Value = serde_json::from_str(include_str!(
         "../src/paper/trade/fixtures/btc-fill-write.json"
     ))

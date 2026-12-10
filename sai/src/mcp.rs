@@ -620,7 +620,9 @@ impl ServerHandler for SaiMcp {
         };
         let result = match call {
             Ok(value) => {
-                let error = value.get("error").and_then(Value::as_str);
+                let error = value
+                    .get("error")
+                    .and_then(|error| error.as_str().or_else(|| error["message"].as_str()));
                 let level = if error.is_some() {
                     Level::Warn
                 } else {

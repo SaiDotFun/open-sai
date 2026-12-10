@@ -25,9 +25,10 @@ pub(super) fn arguments<'a>(
         };
         // FastMCP interprets JSON containers and null for fields other than
         // plain strings. Keep the original value available for log metadata.
+        let literal_reason = name == "reason" && tool.name.starts_with("paper_trade_");
         let parsed = value
             .as_str()
-            .filter(|_| schema["type"] != "string")
+            .filter(|_| schema["type"] != "string" && !literal_reason)
             .and_then(|text| serde_json::from_str::<Value>(text).ok())
             .filter(|value| matches!(value, Value::Null | Value::Array(_) | Value::Object(_)));
         let value = parsed.as_ref().unwrap_or(value);
