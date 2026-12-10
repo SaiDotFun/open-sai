@@ -1,8 +1,9 @@
 use std::{
     fs,
-    io::{self, Cursor},
+    io::{self, Cursor, Write},
     os::windows::fs::MetadataExt,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 use semver::Version;
@@ -114,7 +115,11 @@ impl Standalone {
 }
 
 // The caller holds the launcher lock and checks ownership of any existing file.
-pub(in crate::update) async fn install_windows_launcher(launcher: &Path) -> Result<()> {
+pub(in crate::update) async fn install_windows_launcher(
+    launcher: &Path,
+    uv_prefix: Option<&Path>,
+    home: &Path,
+) -> Result<()> {
     let root = launcher
         .parent()
         .filter(|path| launcher.is_absolute() && path.is_dir())
@@ -137,21 +142,125 @@ pub(in crate::update) async fn install_windows_launcher(launcher: &Path) -> Resu
     let version = release::version(RUNNING).ok_or("Invalid Sai version")?;
     smoke::verify(&binary, profile.path(), &version, None).await?;
 
+    sai_core::storage::Storage::new(home)
+        .restrict_session_files()
+        .map_err(message)?;
+    // uv uninstall and upgrade read the receipt under this same tool-directory lock.
+    let _uv_lock = if let Some(prefix) = uv_prefix {
+        let tools = prefix
+            .parent()
+            .filter(|_| prefix.is_absolute() && prefix.ends_with("sai-cli"))
+            .ok_or("Invalid uv tool directory")?;
+        Some(
+            state::lock(&tools.join(".lock"), Duration::from_secs(30))
+                .await
+                .map_err(message)?
+                .ok_or("The uv tool directory is busy")?,
+        )
+    } else {
+        None
+    };
     let marker = root.join(MANAGED);
+    if let Some(prefix) = uv_prefix
+        && launcher.is_file()
+        && !marker.is_file()
+    {
+        let source = fs::read(prefix.join("Scripts/sai.exe")).map_err(message)?;
+        if source != fs::read(launcher).map_err(message)? {
+            return Err("The public launcher changed before migration".into());
+        }
+    }
+    let receipt = uv_prefix
+        .map(|prefix| retire_receipt_entry(prefix, launcher))
+        .transpose()?
+        .flatten();
     let new_marker = match fs::File::create_new(&marker) {
         Ok(_) => true,
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => false,
-        Err(error) => return Err(message(error)),
+        Err(error) => {
+            restore_receipt(receipt)?;
+            return Err(message(error));
+        }
     };
     match replace_launcher(&binary, launcher, profile.path(), &version).await {
         Ok(()) => Ok(()),
-        Err((error, _)) => {
+        Err((error, rolled_back)) => {
+            if rolled_back || binary.exists() {
+                restore_receipt(receipt)?;
+            }
             if new_marker {
                 let _ = fs::remove_file(marker);
             }
             Err(error)
         }
     }
+}
+
+fn write_receipt(path: &Path, contents: &str) -> Result<()> {
+    let parent = path.parent().ok_or("Missing uv receipt directory")?;
+    let mut staged = sai_core::files::private_tempfile(parent, ".uv-receipt-").map_err(message)?;
+    staged.write_all(contents.as_bytes()).map_err(message)?;
+    staged.as_file().sync_all().map_err(message)?;
+    staged.persist(path).map_err(|error| message(error.error))?;
+    Ok(())
+}
+
+fn retire_receipt_entry(prefix: &Path, launcher: &Path) -> Result<Option<(PathBuf, String)>> {
+    let path = prefix.join("uv-receipt.toml");
+    let original = match fs::read_to_string(&path) {
+        Ok(contents) => contents,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(message(error)),
+    };
+    let mut receipt = original
+        .parse::<toml_edit::DocumentMut>()
+        .map_err(|error| error.to_string())?;
+    let entries = receipt
+        .get_mut("tool")
+        .and_then(|tool| tool.get_mut("entrypoints"))
+        .and_then(toml_edit::Item::as_array_mut)
+        .ok_or("The uv receipt has no entrypoint list")?;
+    let parent = launcher
+        .parent()
+        .expect("launcher has a parent")
+        .canonicalize()
+        .map_err(message)?;
+    let mut stale = Vec::new();
+    for (index, entry) in entries.iter().enumerate() {
+        let path = entry
+            .as_inline_table()
+            .and_then(|entry| entry.get("install-path"))
+            .and_then(toml_edit::Value::as_str)
+            .map(Path::new)
+            .ok_or("The uv receipt has an invalid entrypoint")?;
+        // A receipt can include other executables. Retire only Sai's public path.
+        if path
+            .file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case("sai.exe"))
+            && path
+                .parent()
+                .and_then(|path| path.canonicalize().ok())
+                .as_ref()
+                == Some(&parent)
+        {
+            stale.push(index);
+        }
+    }
+    if stale.is_empty() {
+        return Ok(None);
+    }
+    for index in stale.into_iter().rev() {
+        entries.remove(index);
+    }
+    write_receipt(&path, &receipt.to_string())?;
+    Ok(Some((path, original)))
+}
+
+fn restore_receipt(receipt: Option<(PathBuf, String)>) -> Result<()> {
+    if let Some((path, original)) = receipt {
+        write_receipt(&path, &original)?;
+    }
+    Ok(())
 }
 
 async fn replace_launcher(

@@ -1302,14 +1302,14 @@ def uv_directory(uv: str, *options: str) -> Path:
     return directory.resolve()
 
 
-def windows_launcher_owner(launcher: Path, uv: str | None) -> None:
+def windows_launcher_owner(launcher: Path, uv: str | None) -> Path | None:
     if not launcher.exists() and not launcher.is_symlink():
-        return
+        return uv_directory(uv) / "sai-cli" if uv is not None else None
     marker = launcher.with_name(WINDOWS_MARKER)
     if launcher.is_symlink() or not launcher.is_file():
         raise LookupFailed(f"{launcher} is not a regular file")
     if marker.is_file() and not marker.is_symlink():
-        return
+        return uv_directory(uv) / "sai-cli" if uv is not None else None
     if uv is not None:
         prefix = uv_directory(uv) / "sai-cli"
         source = prefix / "Scripts" / "sai.exe"
@@ -1318,7 +1318,7 @@ def windows_launcher_owner(launcher: Path, uv: str | None) -> None:
             and source.is_file()
             and file_digest(source) == file_digest(launcher)
         ):
-            return
+            return prefix
     raise LookupFailed(f"{launcher} belongs to a different installation")
 
 
@@ -1409,16 +1409,19 @@ def install_windows(
                 raise LookupFailed(
                     "another Sai install or update is running"
                 ) from error
-            windows_launcher_owner(launcher, uv)
+            prefix = windows_launcher_owner(launcher, uv)
+            command: list[str | Path] = [
+                binary,
+                "update",
+                "--install-windows-launcher",
+                launcher,
+            ]
+            if prefix is not None and prefix.is_dir():
+                command.extend(["--windows-uv-prefix", prefix])
             try:
                 subprocess.run(
-                    [binary, "update", "--install-windows-launcher", launcher],
-                    env={
-                        **os.environ,
-                        "SAI_HOME": profile,
-                        "SAI_LOG": "false",
-                        "CI": "1",
-                    },
+                    command,
+                    env={**os.environ, "SAI_LOG": "false", "CI": "1"},
                     stdin=subprocess.DEVNULL,
                     timeout=VERIFY_TIMEOUT * 2,
                     check=True,

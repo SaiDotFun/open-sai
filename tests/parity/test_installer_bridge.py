@@ -1665,6 +1665,18 @@ def test_windows_native_migrates_the_uv_launcher(
     version = wheel_version(wheel)
     profile, contents = save_profile(install, replay)
     python_launcher = install.launcher.read_bytes()
+    cursor = install.home / ".cursor"
+    cursor.mkdir()
+    config = cursor / "mcp.json"
+    config.write_text(
+        json.dumps(
+            {
+                "mcpServers": {
+                    "sai": {"command": str(install.launcher), "args": ["mcp", "serve"]}
+                },
+            }
+        )
+    )
 
     replay.add(version, {package.name: package.read_bytes()})
     result = install.install(replay) if entry == "install" else install.update(replay)
@@ -1690,6 +1702,11 @@ def test_windows_native_migrates_the_uv_launcher(
     checked = json.loads(ok(install.update(replay, "--check")))
     assert checked["install"]["kind"] == "standalone"
     assert checked["latest"] == version
+    ok(install.run("uv", "tool", "uninstall", "sai-cli"))
+    assert not (install.tools / "sai-cli").exists()
+    registered = json.loads(config.read_text())["mcpServers"]["sai"]["command"]
+    assert Path(registered) == install.launcher
+    assert ok(install.run(registered, "--version")).strip() == f"sai {version}"
     if entry == "install":
         # The native updater also has to move its own running image aside.
         ok(

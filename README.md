@@ -39,9 +39,10 @@ sai update
 
 On Windows x86-64, use the standalone installer to verify the native ZIP
 and install `sai.exe` in the directory reported by `uv tool dir --bin`.
-It can replace a Sai launcher already installed by uv. Add that directory
-to PATH if needed. The installed executable uses `sai update` for future
-releases.
+It can replace a Sai launcher already installed by uv and retain the same
+path for MCP clients. After migration, `uv tool uninstall sai-cli` removes
+the Python environment and leaves the native launcher in place. Add the
+launcher directory to PATH if needed. Use `sai update` for future releases.
 
 ```powershell
 uv run https://raw.githubusercontent.com/SaiDotFun/open-sai/main/scripts/install.py --native

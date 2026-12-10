@@ -53,6 +53,9 @@ pub(crate) struct UpdateCommand {
     #[cfg(windows)]
     #[arg(long, hide = true, conflicts_with_all = ["check", "recover", "to", "source", "background"])]
     install_windows_launcher: Option<std::path::PathBuf>,
+    #[cfg(windows)]
+    #[arg(long, hide = true, requires = "install_windows_launcher")]
+    windows_uv_prefix: Option<std::path::PathBuf>,
     #[arg(long, hide = true, default_value = API)]
     api_base: String,
     #[arg(long, hide = true, default_value = WEB)]
@@ -89,7 +92,11 @@ impl UpdateCommand {
         #[cfg(windows)]
         if let Some(launcher) = &self.install_windows_launcher {
             return runtime
-                .block_on(install::install_windows_launcher(launcher))
+                .block_on(install::install_windows_launcher(
+                    launcher,
+                    self.windows_uv_prefix.as_deref(),
+                    &env.home,
+                ))
                 .map_err(|error| SaiError::new(Code::InternalError, error));
         }
         let install = if self.recover {

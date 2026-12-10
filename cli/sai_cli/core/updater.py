@@ -1289,11 +1289,18 @@ def finish_windows_migration(
             deadline = time.monotonic() + VERIFY_TIMEOUT
             while True:
                 result = subprocess.run(
-                    [binary, "update", "--install-windows-launcher", public],
+                    [
+                        binary,
+                        "update",
+                        "--install-windows-launcher",
+                        public,
+                        "--windows-uv-prefix",
+                        prefix_path,
+                    ],
                     cwd=profile,
                     env={
                         **os.environ,
-                        "SAI_HOME": profile,
+                        "SAI_HOME": str(update.sai_home()),
                         "SAI_LOG": "false",
                         "CI": "1",
                     },
