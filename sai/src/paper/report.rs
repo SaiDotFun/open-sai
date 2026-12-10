@@ -11,7 +11,6 @@ use sai_core::{
     errors::{Code, SaiError},
     paper::{
         engine::PriceWrite,
-        journal::read,
         report::{self, Interval, PriceTape, Report, Window},
         state::{PaperBook, Run, fold},
     },
@@ -20,7 +19,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tempfile::NamedTempFile;
 
-use super::{PaperCtx, journal_error};
+use super::PaperCtx;
 
 #[derive(Args)]
 pub(crate) struct WindowArgs {
@@ -34,8 +33,7 @@ pub(crate) struct WindowArgs {
 
 impl WindowArgs {
     fn parse(&self) -> Result<Window, SaiError> {
-        Window::parse(self.since.as_deref(), self.until.as_deref())
-            .map_err(invalid)
+        Window::parse(self.since.as_deref(), self.until.as_deref()).map_err(invalid)
     }
 }
 
@@ -113,10 +111,7 @@ pub(crate) fn pnl(ctx: &PaperCtx, args: PnlArgs) -> Result<Value, SaiError> {
     })
 }
 
-pub(crate) fn equity(
-    ctx: &PaperCtx,
-    args: EquityArgs,
-) -> Result<Value, SaiError> {
+pub(crate) fn equity(ctx: &PaperCtx, args: EquityArgs) -> Result<Value, SaiError> {
     let interval = match args.interval.as_deref() {
         Some("1h") => Interval::Hour,
         Some("1d") | None => Interval::Day,
@@ -129,19 +124,13 @@ pub(crate) fn equity(
     })
 }
 
-pub(crate) fn stats(
-    ctx: &PaperCtx,
-    args: WindowArgs,
-) -> Result<Value, SaiError> {
+pub(crate) fn stats(ctx: &PaperCtx, args: WindowArgs) -> Result<Value, SaiError> {
     current_report(ctx, args, true, |run| Ok(run.stats()))
 }
 
-pub(crate) fn compare(
-    ctx: &PaperCtx,
-    args: CompareArgs,
-) -> Result<Value, SaiError> {
+pub(crate) fn compare(ctx: &PaperCtx, args: CompareArgs) -> Result<Value, SaiError> {
     let window = args.window.parse()?;
-    let events = read(&ctx.paths).map_err(journal_error)?;
+    let events = ctx.read_events()?;
     let book = fold(&events);
     let runs = args
         .runs
@@ -152,12 +141,9 @@ pub(crate) fn compare(
     let as_of = Utc::now();
     let reports = runs
         .into_iter()
-        .map(|run| {
-            Report::new(&ctx.account, run, &events, &tape, window, as_of)
-                .map_err(invalid)
-        })
+        .map(|run| Report::new(&ctx.account, run, &events, &tape, window, as_of).map_err(invalid))
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(json!({"runs": report::compare_reports(&reports)}))
+    Ok(ctx.output(json!({"runs": report::compare_reports(&reports)})))
 }
 
 pub(crate) fn render_compare(value: &Value) {
@@ -218,10 +204,7 @@ pub(crate) fn render_compare(value: &Value) {
     }
 }
 
-pub(crate) fn export(
-    ctx: &PaperCtx,
-    args: ExportArgs,
-) -> Result<Value, SaiError> {
+pub(crate) fn export(ctx: &PaperCtx, args: ExportArgs) -> Result<Value, SaiError> {
     current_report(ctx, args.window, true, |run| {
         let data = run.export();
         let default_dir = if args.out.is_none() {
@@ -240,8 +223,7 @@ pub(crate) fn export(
             .as_deref()
             .or(default_dir.as_ref().map(|dir| dir.path()))
             .expect("explicit or default export directory");
-        let files =
-            write_exports(dir, args.format, data).map_err(export_error)?;
+        let files = write_exports(dir, args.format, data).map_err(export_error)?;
         if let Some(dir) = default_dir {
             let _ = dir.keep();
         }
@@ -249,10 +231,7 @@ pub(crate) fn export(
     })
 }
 
-pub(crate) fn verify(
-    ctx: &PaperCtx,
-    args: WindowArgs,
-) -> Result<Value, SaiError> {
+pub(crate) fn verify(ctx: &PaperCtx, args: WindowArgs) -> Result<Value, SaiError> {
     current_report(ctx, args, false, |run| Ok(run.verify()))
 }
 
@@ -263,7 +242,7 @@ fn current_report(
     command: impl FnOnce(&Report<'_>) -> Result<Value, SaiError>,
 ) -> Result<Value, SaiError> {
     let window = args.parse()?;
-    let events = read(&ctx.paths).map_err(journal_error)?;
+    let events = ctx.read_events()?;
     let book = fold(&events);
     let run = select_run(ctx, &book, ctx.run_id.as_deref())?;
     let tape = if mark {
@@ -272,9 +251,10 @@ fn current_report(
         PriceTape::default()
     };
     let report =
-        Report::new(&ctx.account, run, &events, &tape, window, Utc::now())
-            .map_err(invalid)?;
-    command(&report)
+        Report::new(&ctx.account, run, &events, &tape, window, Utc::now()).map_err(invalid)?;
+    let mut value = command(&report)?;
+    value["runId"] = json!(run.id);
+    Ok(ctx.output(value))
 }
 
 fn select_run<'a>(
@@ -293,9 +273,9 @@ fn select_run<'a>(
                     ctx.account
                 ))
             }),
-        None => book.current_run(&ctx.account).ok_or_else(|| {
-            invalid("No current paper run. Start one with `sai paper init`.")
-        }),
+        None => book
+            .current_run(&ctx.account)
+            .ok_or_else(|| invalid("No current paper run. Start one with `sai paper init`.")),
     }
 }
 
@@ -352,15 +332,10 @@ fn load_prices(dir: &Path) -> io::Result<PriceTape> {
             }
         }
     }
-    PriceTape::new(writes)
-        .map_err(|message| io::Error::new(io::ErrorKind::InvalidData, message))
+    PriceTape::new(writes).map_err(|message| io::Error::new(io::ErrorKind::InvalidData, message))
 }
 
-fn write_exports(
-    dir: &Path,
-    format: ExportFormat,
-    data: report::Export,
-) -> io::Result<Value> {
+fn write_exports(dir: &Path, format: ExportFormat, data: report::Export) -> io::Result<Value> {
     fs::create_dir_all(dir)?;
     let context = &["v", "ts", "account", "runId", "origin", "kind"];
     let tables = [
@@ -459,11 +434,7 @@ fn write_exports(
     ))
 }
 
-fn write_csv(
-    mut writer: impl Write,
-    rows: &[Value],
-    initial: &[&str],
-) -> io::Result<()> {
+fn write_csv(mut writer: impl Write, rows: &[Value], initial: &[&str]) -> io::Result<()> {
     let mut columns = initial.to_vec();
     let mut seen: BTreeSet<_> = initial.iter().copied().collect();
     for row in rows {

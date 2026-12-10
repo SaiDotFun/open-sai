@@ -113,8 +113,7 @@ fn report_cli_scopes_the_current_run_and_compares_historical_runs() {
     assert_eq!(compared["runs"][1]["startingCapitalUsd"], 2000.0);
     assert_eq!(compared["runs"][1]["fills"], 1);
 
-    let verify =
-        success(home.path(), &["verify", "--since", "2026-12-10T08:30:00Z"]);
+    let verify = success(home.path(), &["verify", "--since", "2026-12-10T08:30:00Z"]);
     assert_eq!(verify["ok"], true);
     assert_eq!(verify["eventsChecked"], 1);
     assert!(
@@ -153,10 +152,9 @@ fn report_exports_jsonl_and_csv_and_preserves_existing_files() {
     let files = result["files"].as_array().unwrap();
     assert_eq!(files.len(), 4);
     assert_eq!(files[0]["rows"], 1);
-    let fill: Value = serde_json::from_str(
-        &fs::read_to_string(files[1]["path"].as_str().unwrap()).unwrap(),
-    )
-    .unwrap();
+    let fill: Value =
+        serde_json::from_str(&fs::read_to_string(files[1]["path"].as_str().unwrap()).unwrap())
+            .unwrap();
     assert_eq!(fill["market"], "BTC");
     assert_eq!(fill["fillSlippageUsd"], 0.5);
     assert_eq!(files[2]["rows"], 0);

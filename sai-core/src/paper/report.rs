@@ -22,10 +22,7 @@ pub struct Window {
 
 impl Window {
     /// RFC 3339 timestamps are inclusive. Dates include the whole UTC day.
-    pub fn parse(
-        since: Option<&str>,
-        until: Option<&str>,
-    ) -> Result<Self, String> {
+    pub fn parse(since: Option<&str>, until: Option<&str>) -> Result<Self, String> {
         let since = since.map(|value| boundary(value, false)).transpose()?;
         let until = until.map(|value| boundary(value, true)).transpose()?;
         if since.zip(until).is_some_and(|(since, until)| since > until) {
@@ -87,9 +84,7 @@ pub struct PriceTape {
 }
 
 impl PriceTape {
-    pub fn new(
-        writes: impl IntoIterator<Item = PriceWrite>,
-    ) -> Result<Self, String> {
+    pub fn new(writes: impl IntoIterator<Item = PriceWrite>) -> Result<Self, String> {
         let mut tape = Self::default();
         for write in writes {
             if !write.price.is_finite() || write.price <= 0.0 {
@@ -110,16 +105,9 @@ impl PriceTape {
         Ok(tape)
     }
 
-    fn mark(
-        &self,
-        position: &Position,
-        time: Time,
-        inclusive: bool,
-    ) -> Option<f64> {
+    fn mark(&self, position: &Position, time: Time, inclusive: bool) -> Option<f64> {
         let writes = self.markets.get(&position.order.market)?;
-        let index = writes.partition_point(|&(ts, _, _)| {
-            ts < time || (inclusive && ts == time)
-        });
+        let index = writes.partition_point(|&(ts, _, _)| ts < time || (inclusive && ts == time));
         let &(_, block, price) = writes.get(index.checked_sub(1)?)?;
         (block >= position.opened_block).then_some(price)
     }
@@ -158,12 +146,7 @@ fn position_pnl(side: Side, entry: f64, price: f64, notional: f64) -> f64 {
     difference / entry * notional
 }
 
-fn valuation(
-    run: &Run,
-    tape: &PriceTape,
-    time: Time,
-    inclusive: bool,
-) -> Valuation {
+fn valuation(run: &Run, tape: &PriceTape, time: Time, inclusive: bool) -> Valuation {
     let mut value = Valuation {
         balance_usd: run.balance_usd,
         ..Valuation::default()
@@ -191,12 +174,9 @@ impl Activity {
     fn record(&mut self, event: &EventKind) {
         match event {
             EventKind::Funded { amount_usd } => self.funded_usd += amount_usd,
-            EventKind::Withdrawn { amount_usd } => {
-                self.withdrawn_usd += amount_usd
-            }
+            EventKind::Withdrawn { amount_usd } => self.withdrawn_usd += amount_usd,
             EventKind::OrderFilled { fee_usd, .. } => self.fees_usd += fee_usd,
-            EventKind::PositionClosed(close)
-            | EventKind::PositionPartiallyClosed(close) => {
+            EventKind::PositionClosed(close) | EventKind::PositionPartiallyClosed(close) => {
                 self.realized_pnl_usd += close.pnl_usd;
                 self.fees_usd += close.fee_usd;
             }
@@ -251,9 +231,7 @@ impl<'a> Report<'a> {
 
     fn selected(&self) -> &[(Time, &'a Event)] {
         match self.bounds {
-            Some((since, until)) => {
-                &self.events[self.index(since, false)..self.index(until, true)]
-            }
+            Some((since, until)) => &self.events[self.index(since, false)..self.index(until, true)],
             None => &[],
         }
     }
@@ -300,10 +278,7 @@ impl<'a> Report<'a> {
             .remove(&self.run.id)
     }
 
-    fn capital_and_return(
-        &self,
-        activity: &Activity,
-    ) -> (Option<f64>, Option<f64>) {
+    fn capital_and_return(&self, activity: &Activity) -> (Option<f64>, Option<f64>) {
         let opening = self.opening().map(|value| value.equity_usd);
         let ending = self.ending().map(|(_, _, value)| value.equity_usd);
         capital_and_return(opening, ending, activity)
@@ -318,9 +293,7 @@ fn capital_and_return(
     let capital = opening.map(|equity| equity + activity.funded_usd);
     let rate = capital
         .filter(|&capital| capital > 0.0)
-        .and_then(|capital| {
-            Some(100.0 * (ending? + activity.withdrawn_usd - capital) / capital)
-        });
+        .and_then(|capital| Some(100.0 * (ending? + activity.withdrawn_usd - capital) / capital));
     (capital, rate)
 }
 
@@ -333,10 +306,7 @@ struct EquityPoint {
     value: Valuation,
 }
 
-fn serialize_time<S: Serializer>(
-    time: &Time,
-    serializer: S,
-) -> Result<S::Ok, S::Error> {
+fn serialize_time<S: Serializer>(time: &Time, serializer: S) -> Result<S::Ok, S::Error> {
     serializer.serialize_str(&time.to_rfc3339_opts(SecondsFormat::AutoSi, true))
 }
 
@@ -369,12 +339,8 @@ impl Report<'_> {
         });
         if let Some(by) = by {
             let (name, groups) = match by {
-                GroupBy::Market => {
-                    ("market", self.trade_groups(by, ending.as_ref()))
-                }
-                GroupBy::Position => {
-                    ("position", self.trade_groups(by, ending.as_ref()))
-                }
+                GroupBy::Market => ("market", self.trade_groups(by, ending.as_ref())),
+                GroupBy::Position => ("position", self.trade_groups(by, ending.as_ref())),
                 GroupBy::Day => ("day", self.day_groups(opening)),
             };
             result["by"] = json!(name);
@@ -383,11 +349,7 @@ impl Report<'_> {
         result
     }
 
-    fn trade_groups(
-        &self,
-        by: GroupBy,
-        ending: Option<&(Time, Run, Valuation)>,
-    ) -> Vec<Value> {
+    fn trade_groups(&self, by: GroupBy, ending: Option<&(Time, Run, Valuation)>) -> Vec<Value> {
         #[derive(Default, Serialize)]
         #[serde(rename_all = "camelCase")]
         struct Group {
@@ -412,8 +374,7 @@ impl Report<'_> {
         for &(ts, event) in &self.events[..self.index(until, true)] {
             match &event.kind {
                 EventKind::OrderPlaced(order) => {
-                    orders
-                        .insert(order.order_id.as_str(), order.market.as_str());
+                    orders.insert(order.order_id.as_str(), order.market.as_str());
                 }
                 EventKind::OrderFilled {
                     order_id,
@@ -421,29 +382,20 @@ impl Report<'_> {
                     fee_usd,
                     ..
                 } => {
-                    let market = orders
-                        .get(order_id.as_str())
-                        .copied()
-                        .unwrap_or("unknown");
+                    let market = orders.get(order_id.as_str()).copied().unwrap_or("unknown");
                     positions.insert(position_id.as_str(), market);
                     if ts >= since {
-                        groups
-                            .entry(key(market, position_id))
-                            .or_default()
-                            .fees_usd += fee_usd;
+                        groups.entry(key(market, position_id)).or_default().fees_usd += fee_usd;
                     }
                 }
-                EventKind::PositionClosed(close)
-                | EventKind::PositionPartiallyClosed(close)
+                EventKind::PositionClosed(close) | EventKind::PositionPartiallyClosed(close)
                     if ts >= since =>
                 {
                     let market = positions
                         .get(close.position_id.as_str())
                         .copied()
                         .unwrap_or("unknown");
-                    let group = groups
-                        .entry(key(market, &close.position_id))
-                        .or_default();
+                    let group = groups.entry(key(market, &close.position_id)).or_default();
                     group.realized_pnl_usd += close.pnl_usd;
                     group.fees_usd += close.fee_usd;
                 }
@@ -489,8 +441,7 @@ impl Report<'_> {
 
     fn day_groups(&self, opening: Option<Valuation>) -> Vec<Value> {
         let mut previous = opening.map(|value| value.equity_usd);
-        let mut next_event =
-            self.bounds.map_or(0, |(since, _)| self.index(since, false));
+        let mut next_event = self.bounds.map_or(0, |(since, _)| self.index(since, false));
         self.equity_points(Interval::Day)
             .into_iter()
             .map(|point| {
@@ -500,11 +451,8 @@ impl Report<'_> {
                     activity.record(&event.kind);
                 }
                 next_event = end;
-                let (capital, rate) = capital_and_return(
-                    previous,
-                    Some(point.value.equity_usd),
-                    &activity,
-                );
+                let (capital, rate) =
+                    capital_and_return(previous, Some(point.value.equity_usd), &activity);
                 let mut row = json!(activity);
                 row["day"] = json!(point.ts.date_naive().to_string());
                 row["openingEquityUsd"] = json!(previous);
@@ -531,10 +479,7 @@ impl Report<'_> {
         let step = interval.duration();
         let day = midnight(since.date_naive());
         let elapsed = since.signed_duration_since(day).num_seconds();
-        let start = day
-            + Duration::seconds(
-                elapsed / step.num_seconds() * step.num_seconds(),
-            );
+        let start = day + Duration::seconds(elapsed / step.num_seconds() * step.num_seconds());
         let mut boundary = start.checked_add_signed(step);
         let times = std::iter::from_fn(move || {
             let next = boundary?;
@@ -598,9 +543,7 @@ impl Report<'_> {
                 | EventKind::OrderNotFilled { order_id, .. } => {
                     not_filled.insert(order_id);
                 }
-                EventKind::PositionClosed(close)
-                    if close.close_type == CloseType::Liquidation =>
-                {
+                EventKind::PositionClosed(close) if close.close_type == CloseType::Liquidation => {
                     liquidations += 1;
                 }
                 _ => {}
@@ -665,20 +608,16 @@ impl Report<'_> {
                     positions.insert(position_id, (ts, -*fee_usd));
                 }
                 EventKind::PositionPartiallyClosed(close) => {
-                    if let Some((_, pnl)) = positions.get_mut(&close.position_id)
-                    {
+                    if let Some((_, pnl)) = positions.get_mut(&close.position_id) {
                         *pnl += close.pnl_usd - close.fee_usd;
                     }
                 }
                 EventKind::PositionClosed(close) => {
-                    if let Some((opened, pnl)) =
-                        positions.remove(&close.position_id)
+                    if let Some((opened, pnl)) = positions.remove(&close.position_id)
                         && ts >= since
                     {
-                        let hold =
-                            ts.signed_duration_since(opened).as_seconds_f64();
-                        outcomes
-                            .push((pnl + close.pnl_usd - close.fee_usd, hold));
+                        let hold = ts.signed_duration_since(opened).as_seconds_f64();
+                        outcomes.push((pnl + close.pnl_usd - close.fee_usd, hold));
                     }
                 }
                 _ => {}
@@ -716,13 +655,10 @@ impl Report<'_> {
         let mut flows = Activity::default();
         let mut events = self.selected().iter().peekable();
         for point in self.equity_at(times) {
-            while let Some((_, event)) =
-                events.next_if(|(ts, _)| *ts <= point.ts)
-            {
+            while let Some((_, event)) = events.next_if(|(ts, _)| *ts <= point.ts) {
                 flows.record(&event.kind);
             }
-            let value =
-                point.value.equity_usd - flows.funded_usd + flows.withdrawn_usd;
+            let value = point.value.equity_usd - flows.funded_usd + flows.withdrawn_usd;
             peak = peak.max(value);
             drawdown = drawdown.max(peak - value);
             if peak > 0.0 {
@@ -734,8 +670,7 @@ impl Report<'_> {
 }
 
 fn average(values: &[f64]) -> Option<f64> {
-    (!values.is_empty())
-        .then(|| values.iter().sum::<f64>() / values.len() as f64)
+    (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64)
 }
 
 fn median(sorted: &[f64]) -> Option<f64> {
@@ -745,9 +680,7 @@ fn median(sorted: &[f64]) -> Option<f64> {
     Some((left + right) / 2.0)
 }
 
-pub fn compare_reports<'a>(
-    reports: impl IntoIterator<Item = &'a Report<'a>>,
-) -> Value {
+pub fn compare_reports<'a>(reports: impl IntoIterator<Item = &'a Report<'a>>) -> Value {
     json!(
         reports
             .into_iter()
@@ -764,13 +697,11 @@ pub fn compare_reports<'a>(
 
 // The default entry points also support callers that already have a folded book.
 pub fn pnl(book: &PaperBook, events: &[Event]) -> Value {
-    default_report(book, events, |report| report.pnl(None))
-        .unwrap_or(Value::Null)
+    default_report(book, events, |report| report.pnl(None)).unwrap_or(Value::Null)
 }
 
 pub fn equity(book: &PaperBook, events: &[Event]) -> Value {
-    default_report(book, events, |report| report.equity(Interval::Day))
-        .unwrap_or_else(|| json!([]))
+    default_report(book, events, |report| report.equity(Interval::Day)).unwrap_or_else(|| json!([]))
 }
 
 pub fn stats(book: &PaperBook, events: &[Event]) -> Value {
@@ -786,10 +717,7 @@ pub fn compare(book: &PaperBook, events: &[Event]) -> Value {
     let reports: Vec<_> = book.accounts[account]
         .runs
         .values()
-        .filter_map(|run| {
-            Report::new(account, run, events, &tape, Window::default(), as_of)
-                .ok()
-        })
+        .filter_map(|run| Report::new(account, run, events, &tape, Window::default(), as_of).ok())
         .collect();
     compare_reports(&reports)
 }
@@ -802,9 +730,7 @@ fn default_report(
     let tape = PriceTape::default();
     let (account, run) = sole_account(book)?;
     let as_of = latest_timestamp(events, account);
-    let report =
-        Report::new(account, run, events, &tape, Window::default(), as_of)
-            .ok()?;
+    let report = Report::new(account, run, events, &tape, Window::default(), as_of).ok()?;
     Some(render(&report))
 }
 
@@ -854,13 +780,10 @@ impl Report<'_> {
         if selected.is_empty() {
             return result;
         }
-        let start = self
-            .index(self.bounds.expect("selected events have bounds").0, false);
+        let start = self.index(self.bounds.expect("selected events have bounds").0, false);
         let mut orders = BTreeMap::new();
         let mut positions = BTreeMap::new();
-        for (index, (ts, event)) in
-            self.events[..start + selected.len()].iter().enumerate()
-        {
+        for (index, (ts, event)) in self.events[..start + selected.len()].iter().enumerate() {
             match &event.kind {
                 EventKind::OrderPlaced(order) => {
                     orders.insert(&order.order_id, order);
@@ -883,21 +806,16 @@ impl Report<'_> {
                         result.fills.push(row);
                     }
                 }
-                EventKind::PositionClosed(close)
-                | EventKind::PositionPartiallyClosed(close)
+                EventKind::PositionClosed(close) | EventKind::PositionPartiallyClosed(close)
                     if index >= start =>
                 {
                     let mut row = json!(event);
-                    if let Some((opened, entry, order)) =
-                        positions.get(&close.position_id)
-                    {
-                        row["openedAt"] = json!(
-                            opened.to_rfc3339_opts(SecondsFormat::AutoSi, true)
-                        );
+                    if let Some((opened, entry, order)) = positions.get(&close.position_id) {
+                        row["openedAt"] =
+                            json!(opened.to_rfc3339_opts(SecondsFormat::AutoSi, true));
                         row["entryPrice"] = json!(entry);
-                        row["holdSeconds"] = json!(
-                            ts.signed_duration_since(*opened).as_seconds_f64()
-                        );
+                        row["holdSeconds"] =
+                            json!(ts.signed_duration_since(*opened).as_seconds_f64());
                         if let Some(order) = order {
                             row["orderId"] = json!(order.order_id);
                             row["market"] = json!(order.market);
@@ -930,9 +848,7 @@ impl Report<'_> {
         for &(ts, event) in &self.events[..self.index(until, true)] {
             audits.event = (ts >= since).then_some(event);
             match &event.kind {
-                EventKind::RunStarted { capital_usd, .. } => {
-                    balance = *capital_usd
-                }
+                EventKind::RunStarted { capital_usd, .. } => balance = *capital_usd,
                 EventKind::Funded { amount_usd } => balance += amount_usd,
                 EventKind::Withdrawn { amount_usd } => balance -= amount_usd,
                 EventKind::OrderPlaced(order) => {
@@ -962,40 +878,27 @@ impl Report<'_> {
                             },
                         );
                     } else {
-                        unchecked.insert("Cannot derive PnL for fills with no matching order placement.");
+                        unchecked.insert(
+                            "Cannot derive PnL for fills with no matching order placement.",
+                        );
                     }
                 }
-                EventKind::PositionClosed(close)
-                | EventKind::PositionPartiallyClosed(close) => {
+                EventKind::PositionClosed(close) | EventKind::PositionPartiallyClosed(close) => {
                     let mut pnl = close.pnl_usd;
                     let mut fee = close.fee_usd;
-                    let partial = matches!(
-                        event.kind,
-                        EventKind::PositionPartiallyClosed(_)
-                    );
-                    if let Some(position) = positions.get_mut(&close.position_id)
-                    {
+                    let partial = matches!(event.kind, EventKind::PositionPartiallyClosed(_));
+                    if let Some(position) = positions.get_mut(&close.position_id) {
                         let collateral = if partial {
                             close.collateral_usd
                         } else {
                             position.collateral
                         };
                         if ts >= since {
-                            audits.number(
-                                "collateralUsd",
-                                collateral,
-                                close.collateral_usd,
-                            );
-                            if partial
-                                && !(0.0 < collateral
-                                    && collateral < position.collateral)
-                            {
+                            audits.number("collateralUsd", collateral, close.collateral_usd);
+                            if partial && !(0.0 < collateral && collateral < position.collateral) {
                                 audits.mismatch(
                                     "collateralUsd",
-                                    json!(format!(
-                                        "between 0 and {}",
-                                        position.collateral
-                                    )),
+                                    json!(format!("between 0 and {}", position.collateral)),
                                     collateral,
                                 );
                             }
@@ -1017,7 +920,8 @@ impl Report<'_> {
                             positions.remove(&close.position_id);
                         }
                     } else {
-                        unchecked.insert("Cannot derive PnL for closes with no matching open position.");
+                        unchecked
+                            .insert("Cannot derive PnL for closes with no matching open position.");
                     }
                     if fee == close.fee_usd {
                         audits.fee(close.fee_usd);
@@ -1045,7 +949,8 @@ impl Report<'_> {
                     }
                 }
                 EventKind::Gap { .. } => {
-                    unchecked.insert("A recorded price gap leaves some oracle activity unavailable.");
+                    unchecked
+                        .insert("A recorded price gap leaves some oracle activity unavailable.");
                 }
                 EventKind::Unknown => {
                     unchecked.insert("The journal contains events this version cannot interpret.");
@@ -1059,17 +964,9 @@ impl Report<'_> {
             for (id, position) in positions {
                 if let Some(recorded) = run.positions.get(id) {
                     let field = format!("positions.{id}.collateralUsd");
-                    audits.number(
-                        &field,
-                        position.collateral,
-                        recorded.order.collateral_usd,
-                    );
+                    audits.number(&field, position.collateral, recorded.order.collateral_usd);
                     let field = format!("positions.{id}.leverage");
-                    audits.number(
-                        &field,
-                        position.leverage,
-                        recorded.order.leverage,
-                    );
+                    audits.number(&field, position.leverage, recorded.order.leverage);
                 } else {
                     audits.mismatches.push(json!({"field": format!("positions.{id}"), "expected": "open", "actual": null}));
                 }
@@ -1100,20 +997,13 @@ struct AuditPosition {
 
 impl AuditPosition {
     fn settlement(&self, close: &Close, collateral: f64) -> Option<(f64, f64)> {
-        if self.entry <= 0.0
-            || close.price <= 0.0
-            || collateral <= 0.0
-            || self.leverage <= 0.0
-        {
+        if self.entry <= 0.0 || close.price <= 0.0 || collateral <= 0.0 || self.leverage <= 0.0 {
             return None;
         }
         let direction = if self.side == Side::Long { 1.0 } else { -1.0 };
         let price_return = direction * (close.price / self.entry - 1.0);
         if close.close_type == CloseType::User {
-            return Some((
-                price_return * self.leverage * collateral,
-                close.fee_usd,
-            ));
+            return Some((price_return * self.leverage * collateral, close.fee_usd));
         }
         // Automatic closes settle against margin remaining after the opening fee.
         let margin = (collateral - self.open_fee).max(0.0);
@@ -1143,17 +1033,13 @@ impl Audit<'_> {
 
     fn number(&mut self, field: &str, expected: f64, actual: f64) {
         let tolerance = 1e-6 + 1e-12 * expected.abs().max(actual.abs());
-        if !actual.is_finite()
-            || !expected.is_finite()
-            || (actual - expected).abs() > tolerance
-        {
+        if !actual.is_finite() || !expected.is_finite() || (actual - expected).abs() > tolerance {
             self.mismatch(field, json!(expected), actual);
         }
     }
 
     fn mismatch(&mut self, field: &str, expected: Value, actual: f64) {
-        let mut row =
-            json!({"field": field, "expected": expected, "actual": actual});
+        let mut row = json!({"field": field, "expected": expected, "actual": actual});
         if let Some(event) = self.event {
             row["ts"] = json!(event.ts);
             row["kind"] = json!(event.kind)["kind"].clone();
@@ -1165,8 +1051,7 @@ impl Audit<'_> {
                 } => {
                     json!({"orderId": order_id, "positionId": position_id})
                 }
-                EventKind::PositionClosed(close)
-                | EventKind::PositionPartiallyClosed(close) => {
+                EventKind::PositionClosed(close) | EventKind::PositionPartiallyClosed(close) => {
                     json!({"positionId": close.position_id})
                 }
                 _ => json!({}),

@@ -2,9 +2,7 @@ use super::*;
 
 #[test]
 fn window_normalizes_offsets_and_includes_the_full_utc_day() {
-    let window =
-        Window::parse(Some("2026-12-10T01:00:00+01:00"), Some("2026-12-10"))
-            .unwrap();
+    let window = Window::parse(Some("2026-12-10T01:00:00+01:00"), Some("2026-12-10")).unwrap();
     assert_eq!(
         window.since.unwrap(),
         timestamp("2026-12-10T00:00:00Z").unwrap()
@@ -216,8 +214,7 @@ fn totals_and_groups_reconcile_partial_closes_and_external_cash() {
 fn a_window_keeps_opening_state_and_counts_only_activity_inside_its_bounds() {
     let (events, book) = load_journal(&lifecycle());
     let tape = PriceTape::default();
-    let window =
-        Window::parse(Some(&utc("09:05:00")), Some(&utc("10:05:00"))).unwrap();
+    let window = Window::parse(Some(&utc("09:05:00")), Some(&utc("10:05:00"))).unwrap();
     let run = report(&events, &book, &tape, window, "11:00:00");
     let pnl = run.pnl(None);
     near(&pnl["openingEquityUsd"], 1049.0);
@@ -244,9 +241,12 @@ fn equity_marks_with_a_recorded_write_and_never_looks_ahead() {
         event("08:30:00", fill(48000.0)),
     ]);
     // BTC oracle write recorded from Keeper at block 51882414.
-    let writes = serde_json::from_str::<Vec<PriceWrite>>(r#"[
+    let writes = serde_json::from_str::<Vec<PriceWrite>>(
+        r#"[
         {"market":"BTC/USD","price":48013.85,"block":51882414,"ts":"2026-12-10T08:44:18.587475Z"}
-    ]"#).unwrap();
+    ]"#,
+    )
+    .unwrap();
     let tape = PriceTape::new(writes).unwrap();
     let window = Window::parse(Some(&utc("08:40:00")), None).unwrap();
     let run = report(&events, &book, &tape, window, "09:45:00");
@@ -265,8 +265,7 @@ fn equity_marks_with_a_recorded_write_and_never_looks_ahead() {
 #[test]
 fn verification_names_bad_close_fields_and_reconciles_their_ledger_effects() {
     let mut events = lifecycle();
-    let EventKind::PositionClosed(close) = &mut events.last_mut().unwrap().kind
-    else {
+    let EventKind::PositionClosed(close) = &mut events.last_mut().unwrap().kind else {
         panic!("fixture must end with a full close");
     };
     close.pnl_usd = 19.0;
@@ -274,8 +273,7 @@ fn verification_names_bad_close_fields_and_reconciles_their_ledger_effects() {
     close.collateral_usd = 61.0;
     let (events, book) = load_journal(&events);
     let tape = PriceTape::default();
-    let verify =
-        report(&events, &book, &tape, Window::default(), "11:00:00").verify();
+    let verify = report(&events, &book, &tape, Window::default(), "11:00:00").verify();
     assert_eq!(verify["ok"], false);
     let fields: Vec<_> = verify["mismatches"]
         .as_array()
@@ -316,8 +314,7 @@ fn liquidation_loses_remaining_margin_and_checks_both_fee_components() {
     liquidation.fee_usd = 10.0;
     events.last_mut().unwrap().kind = EventKind::PositionClosed(liquidation);
     let (journal, book) = load_journal(&events);
-    let verify =
-        report(&journal, &book, &tape, Window::default(), "09:00:00").verify();
+    let verify = report(&journal, &book, &tape, Window::default(), "09:00:00").verify();
     assert_eq!(verify["ok"], false);
     let fee = verify["mismatches"]
         .as_array()

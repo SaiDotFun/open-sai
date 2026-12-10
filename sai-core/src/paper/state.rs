@@ -107,10 +107,7 @@ pub fn fold(events: &[Event]) -> PaperBook {
     book
 }
 
-pub(super) fn fold_into<'a>(
-    book: &mut PaperBook,
-    events: impl IntoIterator<Item = &'a Event>,
-) {
+pub(super) fn fold_into<'a>(book: &mut PaperBook, events: impl IntoIterator<Item = &'a Event>) {
     for event in events {
         if let EventKind::RunStarted {
             capital_usd,
@@ -118,8 +115,7 @@ pub(super) fn fold_into<'a>(
             source,
         } = event.kind
         {
-            let account =
-                book.accounts.entry(event.account.clone()).or_default();
+            let account = book.accounts.entry(event.account.clone()).or_default();
             if !account.runs.contains_key(&event.run_id) {
                 account.current_run_id = Some(event.run_id.clone());
                 account.runs.insert(
@@ -201,8 +197,7 @@ impl Run {
                 self.orders.remove(order_id);
             }
             EventKind::PositionClosed(close) => {
-                if let Some(position) = self.positions.remove(&close.position_id)
-                {
+                if let Some(position) = self.positions.remove(&close.position_id) {
                     self.adjust_cash(close.pnl_usd);
                     self.adjust_cash(-close.fee_usd);
                     self.closed_positions.push(ClosedPosition {
@@ -213,12 +208,9 @@ impl Run {
                 }
             }
             EventKind::PositionPartiallyClosed(close) => {
-                if let Some(position) =
-                    self.positions.get_mut(&close.position_id)
-                {
+                if let Some(position) = self.positions.get_mut(&close.position_id) {
                     position.order.collateral_usd = usd_display(
-                        &(usd(position.order.collateral_usd)
-                            - usd(close.collateral_usd)),
+                        &(usd(position.order.collateral_usd) - usd(close.collateral_usd)),
                     );
                     self.adjust_cash(close.pnl_usd);
                     self.adjust_cash(-close.fee_usd);
