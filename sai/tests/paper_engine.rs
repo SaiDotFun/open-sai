@@ -100,37 +100,72 @@ async fn reset_settles_at_a_price_written_by_the_engine() {
         },
         settings::{Environment, Flags, Settings},
     };
-    use tokio::{net::TcpListener, time::{Duration, sleep, timeout}};
+    use tokio::{
+        net::TcpListener,
+        time::{Duration, sleep, timeout},
+    };
 
     let home = tempdir().unwrap();
     let paths = PaperPaths::new(home.path());
-    let init = sai(home.path()).args(["paper", "--json", "init"]).output().unwrap();
-    assert!(init.status.success(), "{}", String::from_utf8_lossy(&init.stderr));
+    let init = sai(home.path())
+        .args(["paper", "--json", "init"])
+        .output()
+        .unwrap();
+    assert!(
+        init.status.success(),
+        "{}",
+        String::from_utf8_lossy(&init.stderr)
+    );
     let init: Value = serde_json::from_slice(&init.stdout).unwrap();
     let event = |kind| Event::new("local", init["runId"].as_str().unwrap(), Origin::Cli, kind);
     let mark: TapeWrite = serde_json::from_str(
-        include_str!("../../sai-core/src/paper/engine/oracle.jsonl").lines().next().unwrap(),
-    ).unwrap();
+        include_str!("../../sai-core/src/paper/engine/oracle.jsonl")
+            .lines()
+            .next()
+            .unwrap(),
+    )
+    .unwrap();
     let entry_price = 48_000.0;
     let entry_block = mark.block - 1;
-    append(&paths, &[
-        event(EventKind::OrderPlaced(Order {
-            order_id: "seed".into(), market: "BTC".into(), side: Side::Long,
-            order_type: OrderType::Market, collateral_usd: 100.0, leverage: 2.0,
-            trigger_price: None, slippage_pct: 1.0, tp: None, sl: None,
-            reference_price: entry_price, placed_block: entry_block - 3, reason: None,
-        })),
-        event(EventKind::OrderFilled {
-            order_id: "seed".into(), position_id: "seed".into(), price: entry_price,
-            block: entry_block, fee_usd: 0.0, fill_slippage_usd: 0.0,
-        }),
-    ]).unwrap();
+    append(
+        &paths,
+        &[
+            event(EventKind::OrderPlaced(Order {
+                order_id: "seed".into(),
+                market: "BTC".into(),
+                side: Side::Long,
+                order_type: OrderType::Market,
+                collateral_usd: 100.0,
+                leverage: 2.0,
+                trigger_price: None,
+                slippage_pct: 1.0,
+                tp: None,
+                sl: None,
+                reference_price: entry_price,
+                placed_block: entry_block - 3,
+                reason: None,
+            })),
+            event(EventKind::OrderFilled {
+                order_id: "seed".into(),
+                position_id: "seed".into(),
+                price: entry_price,
+                block: entry_block,
+                fee_usd: 0.0,
+                fill_slippage_usd: 0.0,
+            }),
+        ],
+    )
+    .unwrap();
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let settings = Settings::load(
-        &Flags { endpoint: Some(format!("http://{}", listener.local_addr().unwrap())), ..Flags::default() },
+        &Flags {
+            endpoint: Some(format!("http://{}", listener.local_addr().unwrap())),
+            ..Flags::default()
+        },
         &Environment::new(home.path().to_owned(), |_| None),
-    ).unwrap();
+    )
+    .unwrap();
     let snapshot = keeper::payload(std::slice::from_ref(&mark));
     let server = async {
         keeper::send_markets(listener.accept().await.unwrap().0).await;
@@ -138,7 +173,13 @@ async fn reset_settles_at_a_price_written_by_the_engine() {
         std::future::pending::<()>().await;
     };
     let recorded = async {
-        while list_prices(&paths).unwrap().iter().map(|day| day.writes).sum::<usize>() != 1 {
+        while list_prices(&paths)
+            .unwrap()
+            .iter()
+            .map(|day| day.writes)
+            .sum::<usize>()
+            != 1
+        {
             sleep(Duration::from_millis(10)).await;
         }
     };
@@ -147,49 +188,96 @@ async fn reset_settles_at_a_price_written_by_the_engine() {
             result = run(&paths, &settings, Some(&[]), recorded) => assert!(result.unwrap()),
             () = server => unreachable!(),
         }
-    }).await.unwrap();
+    })
+    .await
+    .unwrap();
 
-    let reset = sai(home.path()).args(["paper", "--json", "reset"]).output().unwrap();
-    assert!(reset.status.success(), "{}", String::from_utf8_lossy(&reset.stderr));
+    let reset = sai(home.path())
+        .args(["paper", "--json", "reset"])
+        .output()
+        .unwrap();
+    assert!(
+        reset.status.success(),
+        "{}",
+        String::from_utf8_lossy(&reset.stderr)
+    );
     let reset: Value = serde_json::from_slice(&reset.stdout).unwrap();
     assert_eq!(reset["closedPositions"], 1);
     assert_eq!(reset["endedRunId"], init["runId"]);
     let events = read(&paths).unwrap();
-    let close = events.iter().find_map(|event| match &event.kind {
-        EventKind::PositionClosed(close) => Some(close),
-        _ => None,
-    }).unwrap();
+    let close = events
+        .iter()
+        .find_map(|event| match &event.kind {
+            EventKind::PositionClosed(close) => Some(close),
+            _ => None,
+        })
+        .unwrap();
     assert_eq!((close.block, close.price), (mark.block, mark.price));
-    assert_eq!(close.pnl_usd, (mark.price - entry_price) / entry_price * 200.0);
+    assert_eq!(
+        close.pnl_usd,
+        (mark.price - entry_price) / entry_price * 200.0
+    );
 }
 
 #[cfg(unix)]
 #[tokio::test]
 async fn stop_signals_an_engine_blocked_on_the_journal_with_invalid_settings() {
+    use sai_core::paper::{
+        engine::read_status,
+        events::{Event, EventKind, Origin},
+    };
     use std::{io::Write, os::unix::process::ExitStatusExt, process::Stdio};
-    use sai_core::paper::{engine::read_status, events::{Event, EventKind, Origin}};
-    use tokio::{process::Command, time::{Duration, sleep, timeout}};
+    use tokio::{
+        process::Command,
+        time::{Duration, sleep, timeout},
+    };
 
     let home = tempdir().unwrap();
     let paths = PaperPaths::new(home.path());
     let mut engine = Command::from(sai(home.path()));
     let mut engine = engine
-        .args(["--endpoint", "http://127.0.0.1:1/query", "paper", "engine", "run"])
-        .stdout(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true)
-        .spawn().unwrap();
+        .args([
+            "--endpoint",
+            "http://127.0.0.1:1/query",
+            "--as",
+            "local",
+            "paper",
+            "engine",
+            "run",
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
     timeout(Duration::from_secs(5), async {
         while read_status(&paths).unwrap().is_none() {
             assert!(engine.try_wait().unwrap().is_none());
             sleep(Duration::from_millis(10)).await;
         }
-    }).await.unwrap();
+    })
+    .await
+    .unwrap();
 
-    let journal_lock = fs::OpenOptions::new().read(true).write(true).open(&paths.journal_lock).unwrap();
+    let journal_lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&paths.journal_lock)
+        .unwrap();
     journal_lock.lock().unwrap();
-    let mut journal = fs::OpenOptions::new().append(true).open(&paths.journal).unwrap();
-    let event = Event::new("local", "engine", Origin::Cli, EventKind::Command {
-        name: "test".into(), args: json!({}),
-    });
+    let mut journal = fs::OpenOptions::new()
+        .append(true)
+        .open(&paths.journal)
+        .unwrap();
+    let event = Event::new(
+        "local",
+        "engine",
+        Origin::Cli,
+        EventKind::Command {
+            name: "test".into(),
+            args: json!({}),
+        },
+    );
     serde_json::to_writer(&mut journal, &event).unwrap();
     journal.write_all(b"\n").unwrap();
     journal.sync_all().unwrap();
@@ -200,12 +288,28 @@ async fn stop_signals_an_engine_blocked_on_the_journal_with_invalid_settings() {
     let mut stop = Command::from(sai(home.path()));
     let output = timeout(
         Duration::from_secs(6),
-        stop.args(["paper", "--json", "engine", "stop"]).kill_on_drop(true).output(),
-    ).await.unwrap().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        stop.args(["paper", "--json", "engine", "stop"])
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let value: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(value["running"], false);
     assert_eq!(value["runId"], Value::Null);
-    assert_eq!(engine.wait().await.unwrap().signal(), Some(libc::SIGKILL));
+    assert_eq!(
+        timeout(Duration::from_secs(1), engine.wait())
+            .await
+            .unwrap()
+            .unwrap()
+            .signal(),
+        Some(libc::SIGKILL)
+    );
     drop(journal_lock);
 }

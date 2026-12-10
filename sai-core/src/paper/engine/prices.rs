@@ -80,7 +80,9 @@ pub fn latest_prices<'a>(
             }
             for &market in markets {
                 if (write.symbol.eq_ignore_ascii_case(market) || market.parse() == Ok(write.token))
-                    && latest.get(market).is_none_or(|last| write.at_least_as_recent_as(last))
+                    && latest
+                        .get(market)
+                        .is_none_or(|last| write.at_least_as_recent_as(last))
                 {
                     latest.insert(market, write.clone());
                 }
@@ -261,16 +263,28 @@ mod tests {
     fn restart_skips_a_quiet_markets_write_from_an_older_day() {
         let home = tempfile::tempdir().unwrap();
         let paths = PaperPaths::new(home.path());
-        let writes: Vec<TapeWrite> = WRITES.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+        let writes: Vec<TapeWrite> = WRITES
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
         let day = writes[0].seen_at.date_naive();
         let mut store = PriceStore::default();
         store.record(&paths, day, vec![writes[0].clone()]).unwrap();
-        store.record(&paths, day.succ_opt().unwrap(), vec![writes[1].clone()]).unwrap();
+        store
+            .record(&paths, day.succ_opt().unwrap(), vec![writes[1].clone()])
+            .unwrap();
         drop(store);
 
         let mut restarted = PriceStore::default();
         let later = day + chrono::Days::new(3);
         assert!(restarted.record(&paths, later, writes).unwrap().is_empty());
-        assert_eq!(list_prices(&paths).unwrap().iter().map(|day| day.writes).sum::<usize>(), 2);
+        assert_eq!(
+            list_prices(&paths)
+                .unwrap()
+                .iter()
+                .map(|day| day.writes)
+                .sum::<usize>(),
+            2
+        );
     }
 }

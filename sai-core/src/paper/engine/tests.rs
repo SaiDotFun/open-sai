@@ -1,7 +1,7 @@
 use tokio::net::TcpListener;
 
-use super::*;
 use super::test_keeper::{payload, send_markets, send_snapshot};
+use super::*;
 
 const ORACLE_WRITES: &str = include_str!("oracle.jsonl");
 const LATER_BTC: &str = r#"{"token":3,"symbol":"BTC","price":48015.465,"block":51882516,"blockTs":"2026-12-10T08:45:50.573972Z","seenAt":"2026-12-10T08:45:53Z"}"#;

@@ -109,7 +109,11 @@ pub(crate) fn stop_cli(home: &Path, requested: Option<&str>, json: bool) -> Resu
     let account = match requested {
         None | Some("local") => "local".into(),
         Some(address) if is_evm_address(address) => address.to_ascii_lowercase(),
-        Some(_) => return Err(SaiError::usage("Expected an EVM address or local for --as.")),
+        Some(_) => {
+            return Err(SaiError::usage(
+                "Expected an EVM address or local for --as.",
+            ));
+        }
     };
     let mut value = stop(&PaperPaths::new(home))?;
     value["mode"] = json!("paper");
