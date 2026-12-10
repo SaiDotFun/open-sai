@@ -42,7 +42,7 @@ fn fixture() -> TempDir {
     fs::create_dir_all(paper.join("prices")).unwrap();
     let mut journal = File::create(paper.join("journal.jsonl")).unwrap();
     let start = |capital, source| json!({"kind":"run_started", "capitalUsd":capital, "source":source, "relayDelayBlocks":2});
-    let place = json!({"kind":"order_placed", "orderId":"order,one", "market":"BTC/USD", "side":"long", "type":"market", "collateralUsd":480.0,
+    let place = json!({"kind":"order_placed", "orderId":"order,one", "market":"BTC", "side":"long", "type":"market", "collateralUsd":480.0,
         "leverage":10.0, "slippagePct":1.0, "referencePrice":48000.0, "placedBlock":51882400, "reason":"quote, \"watch\"\nline"});
     let fill = json!({"kind":"order_filled", "orderId":"order,one", "positionId":"position-1", "price":48000.0, "block":51882403, "feeUsd":1.0, "fillSlippageUsd":0.5});
     for row in [
@@ -73,8 +73,8 @@ fn fixture() -> TempDir {
     }
     // BTC oracle write recorded from Keeper at block 51882414.
     fs::write(paper.join("prices/2026-12-10.jsonl"), concat!(
-        "{\"market\":\"BTC/USD\",\"price\":48013.85,\"block\":51882414,\"ts\":\"2026-12-10T08:44:18.587475Z\"}\n",
-        "{\"market\":\"BTC/USD\""
+        "{\"token\":3,\"symbol\":\"BTC\",\"price\":48013.85,\"block\":51882414,\"blockTs\":\"2026-12-10T08:44:18.587475Z\",\"seenAt\":\"2026-12-10T08:44:19Z\"}\n",
+        "{\"token\":3"
     )).unwrap();
     home
 }
@@ -157,7 +157,7 @@ fn report_exports_jsonl_and_csv_and_preserves_existing_files() {
         &fs::read_to_string(files[1]["path"].as_str().unwrap()).unwrap(),
     )
     .unwrap();
-    assert_eq!(fill["market"], "BTC/USD");
+    assert_eq!(fill["market"], "BTC");
     assert_eq!(fill["fillSlippageUsd"], 0.5);
     assert_eq!(files[2]["rows"], 0);
     assert_eq!(files[3]["rows"], 1);

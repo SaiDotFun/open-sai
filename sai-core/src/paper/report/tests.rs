@@ -19,6 +19,7 @@ fn window_normalizes_offsets_and_includes_the_full_utc_day() {
 use crate::paper::{
     events::{Close, NonFillReason, Order, OrderType, Origin, RunSource},
     journal::{PaperPaths, append, read},
+    state::fold,
 };
 
 fn utc(clock: &str) -> String {
@@ -291,4 +292,39 @@ fn verification_names_bad_close_fields_and_reconciles_their_ledger_effects() {
     ] {
         assert!(fields.contains(&field), "missing {field} in {verify}");
     }
+}
+
+#[test]
+fn liquidation_loses_remaining_margin_and_checks_both_fee_components() {
+    let mut liquidation = close(25.0, 100.0, -89.1, 9.9);
+    liquidation.close_type = CloseType::Liquidation;
+    let mut events = vec![
+        start(),
+        event("08:04:00", order("order,1", 100.0, 100.0, 2.0)),
+        event("08:05:00", fill(100.0)),
+        event("08:10:00", EventKind::PositionClosed(liquidation.clone())),
+    ];
+    let tape = PriceTape::default();
+    let (journal, book) = load_journal(&events);
+    let run = report(&journal, &book, &tape, Window::default(), "09:00:00");
+    let verify = run.verify();
+    assert_eq!(verify["ok"], true);
+    near(&verify["computed"]["balanceUsd"], 900.0);
+    assert_eq!(run.stats()["liquidations"], 1);
+    near(&run.stats()["averageLossUsd"], -100.0);
+
+    liquidation.fee_usd = 10.0;
+    events.last_mut().unwrap().kind = EventKind::PositionClosed(liquidation);
+    let (journal, book) = load_journal(&events);
+    let verify =
+        report(&journal, &book, &tape, Window::default(), "09:00:00").verify();
+    assert_eq!(verify["ok"], false);
+    let fee = verify["mismatches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|mismatch| mismatch["field"] == "feeUsd")
+        .unwrap();
+    near(&fee["expected"], 9.9);
+    near(&fee["actual"], 10.0);
 }

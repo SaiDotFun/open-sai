@@ -8,8 +8,8 @@ use serde_json::{Value, json};
 
 use super::{
     engine::PriceWrite,
-    events::{CloseType, Event, EventKind, Side},
-    state::{PaperBook, Position, Run, fold},
+    events::{Close, CloseType, Event, EventKind, Side},
+    state::{PaperBook, Position, Run, fold_into},
 };
 
 type Time = DateTime<Utc>;
@@ -287,11 +287,17 @@ impl<'a> Report<'a> {
     }
 
     fn snapshot(&self, time: Time, inclusive: bool) -> Option<Run> {
-        let events: Vec<_> = self.events[..self.index(time, inclusive)]
-            .iter()
-            .map(|&(_, event)| event.clone())
-            .collect();
-        take_run(fold(&events), self.account, &self.run.id)
+        let mut book = PaperBook::default();
+        fold_into(
+            &mut book,
+            self.events[..self.index(time, inclusive)]
+                .iter()
+                .map(|&(_, event)| event),
+        );
+        book.accounts
+            .get_mut(self.account)?
+            .runs
+            .remove(&self.run.id)
     }
 
     fn capital_and_return(
@@ -302,10 +308,6 @@ impl<'a> Report<'a> {
         let ending = self.ending().map(|(_, _, value)| value.equity_usd);
         capital_and_return(opening, ending, activity)
     }
-}
-
-fn take_run(mut book: PaperBook, account: &str, run_id: &str) -> Option<Run> {
-    book.accounts.get_mut(account)?.runs.remove(run_id)
 }
 
 fn capital_and_return(
@@ -543,27 +545,28 @@ impl Report<'_> {
             Some(next - TimeDelta::nanoseconds(1))
         })
         .chain(std::iter::once(until));
-        self.equity_at(times)
+        self.equity_at(times).collect()
     }
 
     fn equity_at(
         &self,
         times: impl IntoIterator<Item = Time>,
-    ) -> Vec<EquityPoint> {
-        let mut snapshot = None;
-        let mut previous = None;
-        times
-            .into_iter()
-            .filter_map(|ts| {
-                let index = self.index(ts, true);
-                if previous != Some(index) {
-                    snapshot = self.snapshot(ts, true);
-                    previous = Some(index);
-                }
-                let value = valuation(snapshot.as_ref()?, self.tape, ts, true);
-                Some(EquityPoint { ts, value })
+    ) -> impl Iterator<Item = EquityPoint> {
+        let mut book = PaperBook::default();
+        let mut previous = 0;
+        times.into_iter().filter_map(move |ts| {
+            let index = self.index(ts, true);
+            fold_into(
+                &mut book,
+                self.events[previous..index].iter().map(|&(_, event)| event),
+            );
+            previous = index;
+            let run = book.accounts.get(self.account)?.runs.get(&self.run.id)?;
+            Some(EquityPoint {
+                ts,
+                value: valuation(run, self.tape, ts, true),
             })
-            .collect()
+        })
     }
 
     pub fn stats(&self) -> Value {
@@ -912,8 +915,9 @@ impl Report<'_> {
     pub fn verify(&self) -> Value {
         let mut audits = Audit::default();
         let mut unchecked = BTreeSet::from([
-            "Execution fee rates are absent from the journal. Checked fee amounts and ledger totals, but not the market fee schedule.",
+            "The journal omits the historical market fee schedule for opens, user closes, TP, and SL.",
             "The journal alone cannot confirm oracle fills, trigger timing, or liquidation eligibility.",
+            "Unknown event kinds skipped by the journal reader are outside this audit.",
         ]);
         let Some((since, until)) = self.bounds else {
             return json!({"ok": true, "eventsChecked": 0, "mismatches": [], "unchecked": ["The requested window does not overlap this run."]});
@@ -954,6 +958,7 @@ impl Report<'_> {
                                 side: order.side,
                                 collateral: order.collateral_usd,
                                 leverage: order.leverage,
+                                open_fee: *fee_usd,
                             },
                         );
                     } else {
@@ -962,45 +967,47 @@ impl Report<'_> {
                 }
                 EventKind::PositionClosed(close)
                 | EventKind::PositionPartiallyClosed(close) => {
-                    audits.fee(close.fee_usd);
                     let mut pnl = close.pnl_usd;
+                    let mut fee = close.fee_usd;
                     let partial = matches!(
                         event.kind,
                         EventKind::PositionPartiallyClosed(_)
                     );
                     if let Some(position) = positions.get_mut(&close.position_id)
                     {
-                        if !partial && ts >= since {
-                            audits.number(
-                                "collateralUsd",
-                                position.collateral,
-                                close.collateral_usd,
-                            );
-                        }
                         let collateral = if partial {
                             close.collateral_usd
                         } else {
                             position.collateral
                         };
-                        if position.entry > 0.0
-                            && close.price > 0.0
-                            && collateral > 0.0
-                            && position.leverage > 0.0
+                        if ts >= since {
+                            audits.number(
+                                "collateralUsd",
+                                collateral,
+                                close.collateral_usd,
+                            );
+                            if partial
+                                && !(0.0 < collateral
+                                    && collateral < position.collateral)
+                            {
+                                audits.mismatch(
+                                    "collateralUsd",
+                                    json!(format!(
+                                        "between 0 and {}",
+                                        position.collateral
+                                    )),
+                                    collateral,
+                                );
+                            }
+                        }
+                        if let Some((derived_pnl, derived_fee)) =
+                            position.settlement(close, collateral)
                         {
-                            let price_return =
-                                close.price / position.entry - 1.0;
-                            let direction = if position.side == Side::Long {
-                                1.0
-                            } else {
-                                -1.0
-                            };
-                            pnl = (price_return
-                                * direction
-                                * position.leverage
-                                * collateral)
-                                .max(-collateral);
+                            pnl = derived_pnl;
+                            fee = derived_fee;
                             if ts >= since {
                                 audits.number("pnlUsd", pnl, close.pnl_usd);
+                                audits.number("feeUsd", fee, close.fee_usd);
                             }
                         } else {
                             unchecked.insert("Cannot derive PnL for closes with nonpositive price, collateral, or leverage.");
@@ -1012,9 +1019,12 @@ impl Report<'_> {
                     } else {
                         unchecked.insert("Cannot derive PnL for closes with no matching open position.");
                     }
-                    balance += pnl - close.fee_usd;
+                    if fee == close.fee_usd {
+                        audits.fee(close.fee_usd);
+                    }
+                    balance += pnl - fee;
                     if ts >= since {
-                        fees += close.fee_usd;
+                        fees += fee;
                         realized += pnl;
                     }
                 }
@@ -1073,6 +1083,7 @@ impl Report<'_> {
         json!({
             "ok": audits.mismatches.is_empty(),
             "eventsChecked": self.selected().len(),
+            "computed": {"balanceUsd": balance, "realizedPnlUsd": realized, "feesUsd": fees},
             "mismatches": audits.mismatches,
             "unchecked": unchecked,
         })
@@ -1084,6 +1095,37 @@ struct AuditPosition {
     side: Side,
     collateral: f64,
     leverage: f64,
+    open_fee: f64,
+}
+
+impl AuditPosition {
+    fn settlement(&self, close: &Close, collateral: f64) -> Option<(f64, f64)> {
+        if self.entry <= 0.0
+            || close.price <= 0.0
+            || collateral <= 0.0
+            || self.leverage <= 0.0
+        {
+            return None;
+        }
+        let direction = if self.side == Side::Long { 1.0 } else { -1.0 };
+        let price_return = direction * (close.price / self.entry - 1.0);
+        if close.close_type == CloseType::User {
+            return Some((
+                price_return * self.leverage * collateral,
+                close.fee_usd,
+            ));
+        }
+        // Automatic closes settle against margin remaining after the opening fee.
+        let margin = (collateral - self.open_fee).max(0.0);
+        let fee = if close.close_type == CloseType::Liquidation {
+            // The two 5% components each round down to a whole USDC base unit.
+            2.0 * ((margin * 1e6).round() / 20.0).floor() / 1e6
+        } else {
+            close.fee_usd
+        };
+        let pnl = (price_return * self.leverage * margin).max(fee - margin);
+        Some((pnl, fee))
+    }
 }
 
 #[derive(Default)]

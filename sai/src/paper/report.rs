@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use chrono::Utc;
+use chrono::{NaiveDate, Utc};
 use clap::{Args, ValueEnum};
 use sai_core::{
     errors::{Code, SaiError},
@@ -16,6 +16,7 @@ use sai_core::{
         state::{PaperBook, Run, fold},
     },
 };
+use serde::Deserialize;
 use serde_json::{Value, json};
 use tempfile::NamedTempFile;
 
@@ -299,6 +300,16 @@ fn select_run<'a>(
 }
 
 fn load_prices(dir: &Path) -> io::Result<PriceTape> {
+    #[derive(Deserialize)]
+    struct StoredPrice {
+        #[serde(alias = "symbol")]
+        market: String,
+        price: f64,
+        block: u64,
+        #[serde(alias = "seenAt")]
+        ts: String,
+    }
+
     let entries = match fs::read_dir(dir) {
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
             return Ok(PriceTape::default());
@@ -310,21 +321,28 @@ fn load_prices(dir: &Path) -> io::Result<PriceTape> {
         .collect::<io::Result<_>>()?;
     files.sort();
     let mut writes = Vec::<PriceWrite>::new();
-    for path in files
-        .into_iter()
-        .filter(|path| path.extension().is_some_and(|ext| ext == "jsonl"))
-    {
+    for path in files.into_iter().filter(|path| {
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .and_then(|name| name.strip_suffix(".jsonl"))
+            .is_some_and(|day| day.parse::<NaiveDate>().is_ok())
+    }) {
         let mut reader = BufReader::new(File::open(&path)?);
         let mut line = Vec::new();
         for index in 1.. {
             line.clear();
-            if reader.read_until(b'\n', &mut line)? == 0 {
+            reader.read_until(b'\n', &mut line)?;
+            // A write without a newline may still be in flight.
+            if !line.ends_with(b"\n") {
                 break;
             }
-            match serde_json::from_slice(&line) {
-                Ok(write) => writes.push(write),
-                // The engine may be appending the last line as we read it.
-                Err(_) if !line.ends_with(b"\n") => break,
+            match serde_json::from_slice::<StoredPrice>(&line) {
+                Ok(write) => writes.push(PriceWrite {
+                    market: write.market,
+                    price: write.price,
+                    block: write.block,
+                    ts: write.ts,
+                }),
                 Err(err) => {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidData,
