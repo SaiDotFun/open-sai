@@ -3,7 +3,7 @@
 mod actions;
 mod cancel;
 mod confirmation;
-mod estimates;
+pub(crate) mod estimates;
 mod position;
 mod position_change;
 mod update;
