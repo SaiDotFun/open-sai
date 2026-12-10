@@ -1,4 +1,7 @@
-use std::collections::BTreeMap;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    future::pending,
+};
 
 use chrono::{DateTime, FixedOffset, Utc};
 use clap::Subcommand;
@@ -18,6 +21,7 @@ use serde_json::{Map, Value, json};
 use super::PaperCtx;
 
 const USDC_BASE_UNITS: f64 = 1_000_000.0;
+const PNL_BASIS: &str = "grossBeforeFees";
 
 #[derive(Subcommand)]
 pub(crate) enum AccountCommand {
@@ -27,6 +31,9 @@ pub(crate) enum AccountCommand {
         addr: Option<String>,
     },
     /// List paper positions and pending orders.
+    ///
+    /// JSON state.positionValue is post-entry-fee collateral plus capped price PnL,
+    /// in USDC base units before exit fees.
     Positions { addr: Option<String> },
     /// Show starting capital, cash, margin, and equity.
     Balances {
@@ -62,7 +69,11 @@ pub(crate) fn run(ctx: &PaperCtx, args: AccountCommand) -> Result<Value, SaiErro
     let book = fold(&events);
     let run = book.current_run(&ctx.account);
     if matches!(args, AccountCommand::History { .. }) {
-        let history = history(&events, run, &ctx.account);
+        let history: Vec<_> = run
+            .into_iter()
+            .flat_map(|run| run.closed_positions.iter().rev())
+            .map(|closed| history_row(&ctx.account, closed))
+            .collect();
         return Ok(output(ctx, run, json!({"perp": {"tradeHistory": history}})));
     }
 
@@ -102,7 +113,7 @@ fn account_snapshot(
     let value = match args {
         AccountCommand::Overview { .. } => {
             let balance = balances(events, run, &ctx.account, pnl);
-            let cash = balance["balanceUsd"].as_f64();
+            let cash = balance["availableUsd"].as_f64();
             let (queued, resting): (Vec<_>, Vec<_>) = pending
                 .into_iter()
                 .partition(|row| row["orderType"] == "market");
@@ -123,12 +134,12 @@ fn account_snapshot(
                     "data": {
                         "items": positions,
                         "unrealizedPnlUsd": pnl,
-                        "unrealizedPnlBasis": "Gross price PnL",
+                        "unrealizedPnlBasis": PNL_BASIS,
                     },
                 },
                 "pendingOrders": {"fetchedAt": now, "data": resting},
                 "queuedMarketOrders": {"fetchedAt": now, "data": queued},
-                "prices": {"fetchedAt": snapshot.fetched_at, "data": snapshot.rows()},
+                "prices": snapshot.section(),
                 "blockingIntents": {"fetchedAt": now, "data": []},
                 "session": {"fetchedAt": now, "data": {"connected": false}},
             })
@@ -148,7 +159,7 @@ fn account_snapshot(
         }
         AccountCommand::Balances { .. } => {
             let mut balance = balances(events, run, &ctx.account, pnl);
-            let rows: Vec<_> = balance["balanceUsd"].as_f64().into_iter().map(|cash| {
+            let rows: Vec<_> = balance["availableUsd"].as_f64().into_iter().map(|cash| {
                 json!({
                     "amount": format!("{:.0}", cash * USDC_BASE_UNITS),
                     "usd_value": cash,
@@ -157,7 +168,7 @@ fn account_snapshot(
                     "sourceAt": null,
                     "sourceAgeSeconds": null,
                     "stale": null,
-                    "token_info": {"name": "Paper USDC", "symbol": "USDC", "decimals": 6, "type": "sai"},
+                    "token_info": {"name": "USDC on Sai", "symbol": "USDC", "decimals": 6, "type": "sai"},
                 })
             }).collect();
             balance["data"] = json!({"userBalances": rows});
@@ -165,7 +176,7 @@ fn account_snapshot(
         }
         AccountCommand::History { .. } => unreachable!(),
     };
-    output(ctx, run, value)
+    output(ctx, run, snapshot.with_error(value))
 }
 
 pub(super) fn output(ctx: &PaperCtx, run: Option<&Run>, mut value: Value) -> Value {
@@ -203,17 +214,20 @@ fn balances(events: &[Event], run: Option<&Run>, account: &str, pnl: Option<f64>
     })
 }
 
-fn order_fields(order: &Order, mark: Option<&Mark>) -> Value {
+fn order_fields(order: &Order, mark: Option<&Mark>, collateral: f64) -> Value {
+    let collateral_units = format!("{:.0}", collateral * USDC_BASE_UNITS)
+        .parse::<u128>()
+        .ok();
     json!({
         "market": mark.map_or(order.market.as_str(), |mark| &mark.symbol),
-        "marketId": order.market_id.or_else(|| mark.and_then(|m| m.market_id)).or_else(|| order.market.parse::<u64>().ok()),
+        "marketId": order.market_id.or_else(|| mark.map(|m| m.market_id)).or_else(|| order.market.parse::<u64>().ok()),
         "side": order.side,
         "orderType": order.order_type,
         "collateralToken": "USDC",
-        "collateralBaseUnits": (order.collateral_usd * USDC_BASE_UNITS).round(),
-        "collateralUsd": order.collateral_usd,
+        "collateralBaseUnits": collateral_units,
+        "collateralUsd": collateral,
         "leverage": order.leverage,
-        "sizeUsd": order.collateral_usd * order.leverage,
+        "sizeUsd": collateral * order.leverage,
         "quoteToken": "USD",
         "takeProfitPriceUsd": order.tp,
         "stopLossPriceUsd": order.sl,
@@ -221,14 +235,10 @@ fn order_fields(order: &Order, mark: Option<&Mark>) -> Value {
 }
 
 fn pending_row(order: &Order, mark: Option<&Mark>) -> Value {
-    let mut row = order_fields(order, mark);
+    let mut row = order_fields(order, mark, order.collateral_usd);
     let price = mark.map(|mark| mark.price);
     row["id"] = json!(order.order_id);
-    row["status"] = json!(if order.order_type == OrderType::Market {
-        "pending"
-    } else {
-        "resting"
-    });
+    row["status"] = json!(super::orders::entry_status(order));
     row["triggerPriceUsd"] = json!(order.trigger_price);
     row["markPriceUsd"] = json!(price);
     row["armedBlock"] = json!(order.trigger_price.map(|_| order.placed_block));
@@ -252,7 +262,7 @@ fn position_row(position: &Position, mark: Option<&Mark>, now: DateTime<Utc>) ->
         position.open_fee_usd,
         order.leverage,
     );
-    let collateral = (order.collateral_usd - position.open_fee_usd).max(0.0);
+    let collateral = position.collateral_usd();
     let pnl_pct =
         price.map(|price| ((price - entry) / entry) * direction(long) * order.leverage * 100.0);
     let time_open = timestamp(&position.opened_at)
@@ -266,16 +276,16 @@ fn position_row(position: &Position, mark: Option<&Mark>, now: DateTime<Utc>) ->
         "liquidationDistancePercent": distance(price, liquidation, !long),
         "takeProfitDistancePercent": distance(price, order.tp, long),
         "stopLossDistancePercent": distance(price, order.sl, !long),
-        "unrealizedPnlUsd": pnl_pct.map(|pct| collateral * pct / 100.0),
+        "unrealizedPnlUsd": pnl_pct.map(|pct| collateral * (pct / 100.0).clamp(-1.0, 9.0)),
         "unrealizedPnlPercent": pnl_pct,
-        "unrealizedPnlBasis": "Gross price PnL",
+        "unrealizedPnlBasis": PNL_BASIS,
         "openedAt": position.opened_at,
         "openedBlock": position.opened_block,
         "timeOpenSeconds": time_open,
     }) else {
         unreachable!();
     };
-    let mut row = order_fields(order, mark);
+    let mut row = order_fields(order, mark, collateral);
     row.as_object_mut().expect("order object").extend(fields);
     row
 }
@@ -301,13 +311,13 @@ fn trade_row(account: &str, mut row: Value, filled: bool) -> Value {
     row["sl"] = row["stopLossPriceUsd"].clone();
     row["state"] = if filled {
         let pnl = row["unrealizedPnlUsd"].as_f64();
-        let collateral = row["collateralBaseUnits"].as_f64();
+        let collateral = row["collateralUsd"].as_f64();
         json!({
             "liquidationPrice": row["liquidationPriceUsd"],
             "pnlCollateral": pnl.map(|usd| usd * USDC_BASE_UNITS),
-            "pnlPct": row["unrealizedPnlPercent"],
+            "pnlPct": row["unrealizedPnlPercent"].as_f64().map(|pct| pct / 100.0),
             "positionValue": pnl.zip(collateral).map(|(usd, collateral)| {
-                collateral + usd * USDC_BASE_UNITS
+                (collateral + usd) * USDC_BASE_UNITS
             }),
         })
     } else {
@@ -321,66 +331,7 @@ fn trade_row(account: &str, mut row: Value, filled: bool) -> Value {
     row
 }
 
-fn history(events: &[Event], run: Option<&Run>, account: &str) -> Vec<Value> {
-    let mut partial_closes = BTreeMap::new();
-    let mut opening_fees = BTreeMap::new();
-    let mut close_keys = BTreeMap::new();
-    for event in run_events(events, run, account) {
-        match &event.kind {
-            EventKind::OrderFilled {
-                position_id,
-                fee_usd,
-                ..
-            } => {
-                opening_fees.insert(position_id, *fee_usd);
-            }
-            EventKind::PositionPartiallyClosed(close) => {
-                let (pnl, fees) = partial_closes
-                    .entry(&close.position_id)
-                    .or_insert((0.0, 0.0));
-                *pnl += close.pnl_usd;
-                *fees += close.fee_usd;
-            }
-            EventKind::PositionClosed(close) => {
-                if let Some(intent) = &event.intent {
-                    close_keys.insert(&close.position_id, intent.intent_key.as_str());
-                }
-            }
-            _ => {}
-        }
-    }
-    run.into_iter()
-        .flat_map(|run| run.closed_positions.iter().rev())
-        .map(|closed| {
-            let (partial_pnl, partial_fees) = partial_closes
-                .get(&closed.position.id)
-                .copied()
-                .unwrap_or_default();
-            let opening_fee = opening_fees
-                .get(&closed.position.id)
-                .copied()
-                .unwrap_or(closed.position.open_fee_usd);
-            let intent_key = close_keys.get(&closed.position.id).copied();
-            history_row(
-                account,
-                closed,
-                opening_fee,
-                partial_pnl,
-                partial_fees,
-                intent_key,
-            )
-        })
-        .collect()
-}
-
-fn history_row(
-    account: &str,
-    closed: &ClosedPosition,
-    opening_fee: f64,
-    partial_pnl: f64,
-    partial_fees: f64,
-    intent_key: Option<&str>,
-) -> Value {
+fn history_row(account: &str, closed: &ClosedPosition) -> Value {
     let position = &closed.position;
     let close = &closed.close;
     let change = match close.close_type {
@@ -394,7 +345,7 @@ fn history_row(
         .map(|(closed, opened)| closed.signed_duration_since(opened).num_seconds().max(0));
     json!({
         "id": position.id,
-        "intentKey": intent_key,
+        "intentKey": closed.intent_key,
         "tradeChangeType": change,
         "txHash": null,
         "evmTxHash": null,
@@ -404,10 +355,10 @@ fn history_row(
         "side": position.order.side,
         "entryPriceUsd": position.entry_price,
         "exitPriceUsd": close.price,
-        "realizedPnlUsd": partial_pnl + close.pnl_usd,
-        "openingFeeUsd": opening_fee,
-        "closingFeeUsd": partial_fees + close.fee_usd,
-        "feesUsd": opening_fee + partial_fees + close.fee_usd,
+        "realizedPnlUsd": closed.realized_pnl_usd,
+        "openingFeeUsd": closed.opening_fee_usd,
+        "closingFeeUsd": closed.closing_fee_usd,
+        "feesUsd": closed.opening_fee_usd + closed.closing_fee_usd,
         "openedAt": position.opened_at,
         "closedAt": closed.closed_at,
         "holdTimeSeconds": hold_time,
@@ -434,17 +385,17 @@ pub(super) fn trigger_above_mark(order: &Order) -> bool {
 
 #[derive(Default)]
 pub(super) struct Marks {
-    by_symbol: BTreeMap<String, Mark>,
     by_market: BTreeMap<u64, Mark>,
+    market_ids_by_symbol: BTreeMap<String, BTreeSet<u64>>,
     fetched_at: Option<DateTime<Utc>>,
+    error: Option<SaiError>,
 }
 
-#[derive(Clone)]
 pub(super) struct Mark {
     pub price: f64,
-    market_id: Option<u64>,
+    market_id: u64,
     block: Value,
-    token_id: Value,
+    token_id: u64,
     symbol: String,
 }
 
@@ -456,25 +407,57 @@ impl Mark {
 
 impl Marks {
     pub(super) fn get_order(&self, order: &Order) -> Option<&Mark> {
-        if let Some(id) = order.market_id {
-            return self.by_market.get(&id);
-        }
-        let market = &order.market;
-        if let Ok(id) = market.parse::<u64>() {
-            self.by_market.get(&id)
-        } else {
-            self.by_symbol.get(&market.to_ascii_uppercase())
+        match order.market_id {
+            Some(id) => self.by_market.get(&id),
+            None => self.get(&order.market),
         }
     }
 
-    fn rows(&self) -> Vec<Value> {
-        self.by_symbol
+    fn get(&self, market: &str) -> Option<&Mark> {
+        let market_id = match market.parse::<u64>() {
+            Ok(id) => id,
+            Err(_) => {
+                let ids = self
+                    .market_ids_by_symbol
+                    .get(&market.to_ascii_uppercase())?;
+                if ids.len() != 1 {
+                    return None;
+                }
+                *ids.first()?
+            }
+        };
+        self.by_market.get(&market_id)
+    }
+
+    fn section(&self) -> Value {
+        let tokens: BTreeMap<_, _> = self
+            .by_market
             .values()
+            .map(|mark| (mark.token_id, mark))
+            .collect();
+        let rows: Vec<_> = tokens
+            .into_values()
             .map(|mark| {
                 json!({"tokenId": mark.token_id, "token": mark.symbol, "usd": mark.price,
                 "sourceBlock": mark.block["block"], "sourceAt": mark.block["block_ts"]})
             })
-            .collect()
+            .collect();
+        let mut section = json!({"fetchedAt": self.fetched_at, "data": rows});
+        if let Some(error) = &self.error {
+            section["error"] = json!({
+                "code": error.code,
+                "message": error.message,
+                "retryable": error.retryable(),
+            });
+        }
+        section
+    }
+
+    pub(super) fn with_error(&self, mut value: Value) -> Value {
+        if self.error.is_some() && value.get("prices").is_none() {
+            value["prices"] = self.section();
+        }
+        value
     }
 }
 
@@ -494,22 +477,22 @@ pub(super) fn marks(
         .build()
         .map_err(|_| SaiError::internal())?;
     let result = runtime.block_on(async {
-        let (mut prices, markets) = tokio::try_join!(
-            keeper.read_until(
-                keeper::PRICES,
-                Map::new(),
-                keeper::TIMEOUT,
-                crate::reads::interrupted()
-            ),
-            keeper.read_until(
-                keeper::MARKETS,
-                Map::new(),
-                keeper::TIMEOUT,
-                crate::reads::interrupted()
-            ),
-        )?;
-        keeper::normalize_market_price_timestamps(&mut prices);
-        parse_marks(&prices, &markets)
+        let snapshot = async {
+            let (mut prices, markets) = tokio::try_join!(
+                keeper.read_until(keeper::PRICES, Map::new(), keeper::TIMEOUT, pending()),
+                keeper.read_until(keeper::MARKETS, Map::new(), keeper::TIMEOUT, pending()),
+            )?;
+            keeper::normalize_market_price_timestamps(&mut prices);
+            parse_marks(&prices, &markets)
+        };
+        tokio::select! {
+            biased;
+            error = crate::reads::interrupted() => Err(error),
+            result = snapshot => Ok(result.unwrap_or_else(|error| Marks {
+                error: Some(error),
+                ..Marks::default()
+            })),
+        }
     });
     runtime.shutdown_background();
     result
@@ -549,25 +532,29 @@ fn parse_marks(
         ) else {
             continue;
         };
+        marks
+            .market_ids_by_symbol
+            .entry(symbol.to_ascii_uppercase())
+            .or_default()
+            .insert(market_id);
         if let Some(&(price, block)) = prices.get(&id) {
-            let mark = Mark {
-                price,
-                market_id: Some(market_id),
-                block: block.clone(),
-                token_id: json!(id),
-                symbol: symbol.into(),
-            };
-            marks.by_market.insert(market_id, mark.clone());
-            marks
-                .by_symbol
-                .entry(symbol.to_ascii_uppercase())
-                .or_insert(mark);
+            marks.by_market.insert(
+                market_id,
+                Mark {
+                    price,
+                    market_id,
+                    block: block.clone(),
+                    token_id: id,
+                    symbol: symbol.into(),
+                },
+            );
         }
     }
     Ok(marks)
 }
 
 pub(crate) fn render(value: &Value) {
+    render_price_error(value);
     if value.get("positions").is_some() {
         render_balances(&value["balances"]["paper"]);
         render_positions(&value["positions"]["data"]["items"]);
@@ -604,6 +591,12 @@ pub(crate) fn render(value: &Value) {
         }
     } else {
         render_balances(value);
+    }
+}
+
+pub(super) fn render_price_error(value: &Value) {
+    if let Some(message) = value["prices"]["error"]["message"].as_str() {
+        eprintln!("Paper marks unavailable. {message}");
     }
 }
 

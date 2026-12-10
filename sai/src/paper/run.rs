@@ -1,18 +1,12 @@
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    fs, io,
-    path::Path,
-};
+use std::{collections::BTreeMap, io};
 
-use chrono::NaiveDate;
 use clap::Args;
 use sai_core::{
     errors::SaiError,
-    files::open_regular,
     keeper::{Keeper, MARKETS, TIMEOUT, usdc_markets},
     log::EventContext,
     paper::{
-        engine::{TapeWrite, scan_tape},
+        engine::latest_prices,
         events::{Close, CloseType, Event, EventKind, NonFillReason, RunSource, Side},
         journal::update,
         state::{Run, fold},
@@ -135,7 +129,7 @@ fn settle(
         .values()
         .map(|p| p.order.market.as_str())
         .collect();
-    let marks = latest_writes(&ctx.paths.prices, &markets, market_tokens)?;
+    let marks = latest_prices(&ctx.paths, &markets, market_tokens)?;
     let event = |kind| Event::new(&ctx.account, &run.id, ctx.origin, kind);
     let mut events = Vec::new();
     for position in run.positions.values() {
@@ -193,86 +187,16 @@ fn settle(
 
 pub(super) fn latest_market_mark(
     ctx: &PaperCtx,
-    market: &str,
+    market_id: u64,
     token: u64,
 ) -> Result<Option<(f64, u64)>, SaiError> {
-    let marks = scan_latest(&ctx.paths.prices, &[(market, Some(token))]).map_err(journal_error)?;
-    Ok(marks.get(market).map(|write| (write.price, write.block)))
-}
-
-fn latest_writes<'a>(
-    prices: &Path,
-    markets: &BTreeSet<&'a str>,
-    market_tokens: Option<&BTreeMap<u64, u64>>,
-) -> io::Result<BTreeMap<&'a str, TapeWrite>> {
-    if markets.is_empty() {
-        return Ok(BTreeMap::new());
-    }
-    let markets = markets.iter().map(|&market| {
-        let token = match market.parse::<u64>() {
-            Ok(market_id) => Some(
-                market_tokens
-                    .and_then(|tokens| tokens.get(&market_id))
-                    .copied()
-                    .ok_or_else(|| invalid(format!(
-                        "Cannot reset because Keeper returned no oracle token mapping for market {market}."
-                    )))?,
-            ),
-            Err(_) => None,
-        };
-        Ok((market, token))
-    }).collect::<io::Result<Vec<_>>>()?;
-    scan_latest(prices, &markets)
-}
-
-fn scan_latest<'a>(
-    prices: &Path,
-    markets: &[(&'a str, Option<u64>)],
-) -> io::Result<BTreeMap<&'a str, TapeWrite>> {
-    let mut latest = BTreeMap::<&str, TapeWrite>::new();
-    let entries = match fs::read_dir(prices) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Ok(latest);
-        }
-        Err(error) => return Err(error),
-    };
-    let mut files = Vec::new();
-    for entry in entries {
-        let entry = entry?;
-        let name = entry.file_name();
-        let Some(day) = name
-            .to_str()
-            .and_then(|name| name.strip_suffix(".jsonl"))
-            .and_then(|date| date.parse::<NaiveDate>().ok())
-        else {
-            continue;
-        };
-        files.push((day, entry.path()));
-    }
-    files.sort_unstable();
-    for (_, path) in files {
-        scan_tape(open_regular(&path)?, |write| {
-            if !write.price.is_finite() || write.price <= 0.0 {
-                return;
-            }
-            for &(market, token) in markets {
-                let matches = match token {
-                    Some(token) => token == write.token,
-                    None => write.symbol.eq_ignore_ascii_case(market),
-                };
-                if matches
-                    && latest
-                        .get(market)
-                        .is_none_or(|last| write.at_least_as_recent_as(last))
-                {
-                    latest.insert(market, write.clone());
-                }
-            }
-        })
-        .map_err(|error| io::Error::new(error.kind(), format!("{}: {error}", path.display())))?;
-    }
-    Ok(latest)
+    let market = market_id.to_string();
+    let markets = [market.as_str()].into();
+    let tokens = [(market_id, token)].into();
+    let marks = latest_prices(&ctx.paths, &markets, Some(&tokens)).map_err(journal_error)?;
+    Ok(marks
+        .get(market.as_str())
+        .map(|write| (write.price, write.block)))
 }
 
 pub(crate) fn fund(ctx: &PaperCtx, args: AmountArgs) -> Result<Value, SaiError> {

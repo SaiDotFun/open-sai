@@ -1,12 +1,18 @@
 use std::{
     fs::{File, TryLockError},
     io::{self, BufReader, Write},
+    path::PathBuf,
     process::{self, Command, Stdio},
     thread,
     time::{Duration, Instant},
 };
 
 use chrono::{DateTime, Utc};
+use rustix::{
+    fs::{FlockOperation, fcntl_lock},
+    io::Errno,
+    process::{FlockType, Pid, Signal, fcntl_getlk, kill_process},
+};
 use serde::{Deserialize, Serialize};
 
 use super::{PaperPaths, engine_error, journal, timestamp};
@@ -75,18 +81,96 @@ pub fn is_running(paths: &PaperPaths) -> io::Result<bool> {
     Ok(try_lock(paths)?.is_none())
 }
 
-/// A stop request writes to the engine's lock file. Only the current lock
-/// holder acts on it, so stopping an engine never signals a reused PID.
+fn owner_path(paths: &PaperPaths) -> PathBuf {
+    paths.engine.join("owner.lock")
+}
+
+pub(super) struct EngineLock {
+    // flock and POSIX locks can conflict on the same inode on macOS.
+    _owner: File,
+    _engine: File,
+}
+
+pub(super) fn register_owner(paths: &PaperPaths, engine: File) -> io::Result<EngineLock> {
+    let owner = journal::open_for_append(&owner_path(paths))?;
+    fcntl_lock(&owner, FlockOperation::NonBlockingLockExclusive)?;
+    Ok(EngineLock {
+        _owner: owner,
+        _engine: engine,
+    })
+}
+
+fn owner(file: &File) -> io::Result<Option<Pid>> {
+    Ok(fcntl_getlk(file, &FlockType::WriteLock.into())?
+        .and_then(|lock| lock.pid)
+        .filter(|pid| pid.as_raw_pid() > 0))
+}
+
 pub fn stop(paths: &PaperPaths) -> io::Result<()> {
+    let Some(file) = journal::open_if_present(&paths.engine_lock)? else {
+        return Ok(());
+    };
     let deadline = Instant::now() + PROCESS_TIMEOUT;
-    while is_running(paths)? {
+    let (identity, pid) = loop {
+        if let Some(identity) = journal::open_if_present(&owner_path(paths))?
+            && let Some(pid) = owner(&identity)?
+        {
+            break (identity, pid);
+        }
+        // An engine can be between taking flock and registering its PID.
+        match file.try_lock_shared() {
+            Ok(()) => return Ok(()),
+            Err(TryLockError::WouldBlock) => {}
+            Err(TryLockError::Error(error)) => return Err(error),
+        }
+        if Instant::now() >= deadline {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "paper engine owner unavailable",
+            ));
+        }
+        thread::sleep(POLL);
+    };
+    #[cfg(target_os = "linux")]
+    let pidfd = match rustix::process::pidfd_open(pid, rustix::process::PidfdFlags::empty()) {
+        Ok(fd) => Some(fd),
+        Err(Errno::SRCH) => return Ok(()),
+        Err(Errno::NOSYS) => None,
+        Err(error) => return Err(error.into()),
+    };
+    let send = |signal| -> io::Result<()> {
+        if owner(&identity)? != Some(pid) {
+            return Ok(());
+        }
+        #[cfg(target_os = "linux")]
+        let result = if let Some(fd) = &pidfd {
+            rustix::process::pidfd_send_signal(fd, signal)
+        } else {
+            kill_process(pid, signal)
+        };
+        #[cfg(not(target_os = "linux"))]
+        let result = kill_process(pid, signal);
+        match result {
+            Ok(()) | Err(Errno::SRCH) => Ok(()),
+            Err(error) => Err(error.into()),
+        }
+    };
+
+    send(Signal::TERM)?;
+    let graceful = (Instant::now() + Duration::from_secs(2)).min(deadline);
+    let mut forced = false;
+    while owner(&identity)? == Some(pid) {
         if Instant::now() >= deadline {
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
                 "paper engine did not exit",
             ));
         }
-        journal::open_for_append(&paths.engine_lock)?.write_all(b"\n")?;
+        if !forced && Instant::now() >= graceful {
+            // A synchronous journal wait can prevent the engine from handling TERM.
+            send(Signal::KILL)?;
+            forced = true;
+        }
         thread::sleep(POLL);
     }
     Ok(())

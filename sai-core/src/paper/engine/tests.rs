@@ -1,77 +1,10 @@
-use futures_util::{SinkExt, StreamExt};
-use serde_json::json;
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::{TcpListener, TcpStream},
-};
-use tokio_tungstenite::{accept_async, tungstenite::Message};
+use tokio::net::TcpListener;
 
+use super::test_keeper::{payload, send_markets, send_snapshot};
 use super::*;
 
 const ORACLE_WRITES: &str = include_str!("oracle.jsonl");
 const LATER_BTC: &str = r#"{"token":3,"symbol":"BTC","price":48015.465,"block":51882516,"blockTs":"2026-12-10T08:45:50.573972Z","seenAt":"2026-12-10T08:45:53Z"}"#;
-
-async fn send_markets(mut stream: TcpStream) {
-    let mut body = Vec::new();
-    let mut chunk = [0; 4096];
-    while !String::from_utf8_lossy(&body).contains("borrowings") {
-        let len = stream.read(&mut chunk).await.unwrap();
-        assert!(len > 0);
-        body.extend_from_slice(&chunk[..len]);
-    }
-    let response = json!({"data":{"perp":{"borrowings":[
-        {"marketId":0,"baseToken":{"id":3,"symbol":"BTC"},"collateralToken":{"symbol":"USDC"}},
-        {"marketId":1,"baseToken":{"id":4,"symbol":"ETH"},"collateralToken":{"symbol":"USDC"}}
-    ]}}});
-    let response = response.to_string();
-    stream.write_all(format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
-        response.len()
-    ).as_bytes()).await.unwrap();
-}
-
-fn payload(writes: &[TapeWrite]) -> Value {
-    let rows: Vec<_> = writes
-        .iter()
-        .map(|write| {
-            json!({
-                "token": {"id":write.token, "symbol":write.symbol},
-                "priceUsd": write.price,
-                "lastUpdatedBlock": {"block":write.block,"block_ts":write.block_ts}
-            })
-        })
-        .collect();
-    json!({"data":{"tokenPricesUsd":rows}})
-}
-
-async fn send_snapshot(stream: TcpStream, snapshot: Value, disconnect: bool) {
-    let mut ws = accept_async(stream).await.unwrap();
-    let init = ws.next().await.unwrap().unwrap();
-    let init: Value = serde_json::from_str(init.to_text().unwrap()).unwrap();
-    assert_eq!(init["type"], "connection_init");
-    ws.send(Message::text(r#"{"type":"connection_ack"}"#))
-        .await
-        .unwrap();
-    let subscription = ws.next().await.unwrap().unwrap();
-    let subscription: Value = serde_json::from_str(subscription.to_text().unwrap()).unwrap();
-    assert_eq!(subscription["type"], "subscribe");
-    assert!(
-        subscription["payload"]["query"]
-            .as_str()
-            .unwrap()
-            .contains("tokenPricesUsd")
-    );
-    ws.send(Message::text(
-        json!({"id":"1","type":"next","payload":snapshot}).to_string(),
-    ))
-    .await
-    .unwrap();
-    if disconnect {
-        ws.close(None).await.unwrap();
-    } else {
-        let _ = ws.next().await;
-    }
-}
 
 #[tokio::test]
 async fn engine_records_oracle_writes_and_journals_reconnects() {
@@ -141,43 +74,41 @@ async fn engine_records_oracle_writes_and_journals_reconnects() {
                 && writes.len() == 2
             {
                 assert_eq!(writes[0].block, first_block);
-                assert_eq!(writes[0].block_ts.map(|time| time.timestamp()), Some(0));
+                assert_eq!(writes[0].block_ts.unwrap().timestamp(), 0);
                 break;
             }
             time::sleep(Duration::from_millis(10)).await;
         }
-        journal::append(
-            &paths,
-            &[Event::new(
-                "local",
-                "run",
-                Origin::Cli,
-                EventKind::OrderPlaced(Order {
-                    order_id: "after-start".into(),
-                    market_id: None,
-                    market: "ETH".into(),
-                    side: Side::Long,
-                    order_type: OrderType::Market,
-                    collateral_usd: 100.0,
-                    leverage: 2.0,
-                    trigger_price: None,
-                    slippage_pct: 1.0,
-                    tp: None,
-                    requested_tp: None,
-                    sl: None,
-                    reference_price: first[1].price,
-                    placed_block: first_block,
-                    reason: None,
-                }),
-            )],
-        )
-        .unwrap();
+        let mut placement = Event::new(
+            "local",
+            "run",
+            Origin::Cli,
+            EventKind::OrderPlaced(Order {
+                order_id: "after-start".into(),
+                market_id: Some(0),
+                market: "BTC".into(),
+                side: Side::Long,
+                order_type: OrderType::Market,
+                collateral_usd: 100.0,
+                leverage: 2.0,
+                trigger_price: None,
+                slippage_pct: 1.0,
+                tp: None,
+                requested_tp: None,
+                sl: None,
+                reference_price: first[0].price,
+                placed_block: first_block,
+                reason: None,
+            }),
+        );
+        placement.ts = first[0].seen_at.to_rfc3339();
+        journal::append(&paths, &[placement]).unwrap();
         loop {
             if let Some(status) = read_status(&paths).unwrap()
                 && status.last_write_block == Some(later_block)
             {
-                assert_eq!(status.open_orders, 1);
-                assert_eq!(status.open_positions, 0);
+                assert_eq!(status.open_orders, 0);
+                assert_eq!(status.open_positions, 1);
                 assert_eq!(status.markets_watched, ["BTC", "ETH"]);
                 break;
             }
@@ -223,4 +154,18 @@ async fn engine_records_oracle_writes_and_journals_reconnects() {
     assert_eq!(gaps.len(), 2);
     assert_eq!(gaps[0], (0, first_block, prior.heartbeat_at.as_str()));
     assert_eq!((gaps[1].0, gaps[1].1), (first_block, later_block));
+    let fill = events.iter().find_map(|event| match &event.kind {
+        EventKind::OrderFilled {
+            order_id,
+            block,
+            price,
+            fee_usd,
+            ..
+        } => Some((order_id.as_str(), *block, *price, *fee_usd)),
+        _ => None,
+    });
+    assert_eq!(
+        fill,
+        Some(("after-start", later_block, prices[2].price, 0.1))
+    );
 }

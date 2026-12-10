@@ -5,7 +5,7 @@ use clap::Args;
 use sai_core::{
     errors::SaiError,
     paper::{
-        events::{EventKind, NonFillReason, Order, Side},
+        events::{EventKind, NonFillReason, Order, OrderType, Side},
         state::fold,
     },
 };
@@ -13,7 +13,10 @@ use serde_json::{Value, json};
 
 use super::{
     PaperCtx,
-    account::{display, distance, marks, output, rows, run_events, text, trigger_above_mark},
+    account::{
+        display, distance, marks, output, render_price_error, rows, run_events, text,
+        trigger_above_mark,
+    },
 };
 
 #[derive(Args)]
@@ -45,7 +48,10 @@ pub(crate) fn orders(ctx: &PaperCtx, args: OrdersArgs) -> Result<Value, SaiError
             for event in run_events(&events, Some(run), &ctx.account) {
                 match &event.kind {
                     EventKind::OrderPlaced(order) => {
-                        statuses.insert(order.order_id.as_str(), (order, "resting", Value::Null));
+                        statuses.insert(
+                            order.order_id.as_str(),
+                            (order, entry_status(order), Value::Null),
+                        );
                     }
                     EventKind::OrderFilled { order_id, .. } => {
                         if let Some(row) = statuses.get_mut(order_id.as_str()) {
@@ -80,14 +86,15 @@ pub(crate) fn orders(ctx: &PaperCtx, args: OrdersArgs) -> Result<Value, SaiError
                 }
             }
         } else {
-            statuses.extend(
-                run.orders
-                    .values()
-                    .map(|order| (order.order_id.as_str(), (order, "resting", Value::Null))),
-            );
+            statuses.extend(run.orders.values().map(|order| {
+                (
+                    order.order_id.as_str(),
+                    (order, entry_status(order), Value::Null),
+                )
+            }));
         }
         orders.extend(statuses.into_values().map(|(order, status, reason)| {
-            let mark = (status == "resting")
+            let mark = matches!(status, "resting" | "pending")
                 .then(|| snapshot.get_order(order).map(|mark| mark.price))
                 .flatten();
             let mut row = entry_order(order, mark);
@@ -119,7 +126,18 @@ pub(crate) fn orders(ctx: &PaperCtx, args: OrdersArgs) -> Result<Value, SaiError
             }
         }
     }
-    Ok(output(ctx, run, json!({"orders": orders})))
+    Ok(output(
+        ctx,
+        run,
+        snapshot.with_error(json!({"orders": orders})),
+    ))
+}
+
+pub(super) fn entry_status(order: &Order) -> &'static str {
+    match order.order_type {
+        OrderType::Market => "pending",
+        OrderType::Limit | OrderType::Stop => "resting",
+    }
 }
 
 fn entry_order(order: &Order, mark: Option<f64>) -> Value {
@@ -218,6 +236,11 @@ fn non_fill(reason: NonFillReason, block: Option<u64>) -> Value {
         "block": block,
         "reason": reason,
     })
+}
+
+pub(crate) fn render(value: &Value) {
+    render_price_error(value);
+    render_orders(&value["orders"], "Paper orders");
 }
 
 pub(crate) fn render_orders(value: &Value, heading: &str) {

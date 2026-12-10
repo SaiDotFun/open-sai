@@ -209,9 +209,7 @@ impl PaperCommand {
                 return intent::emit_outcome(intent::run(ctx, args)?, json, intent::render);
             }
             Self::Account(args) => (account::run(ctx, args), account::render),
-            Self::Orders(args) => (orders::orders(ctx, args), |value| {
-                orders::render_orders(&value["orders"], "Paper orders");
-            }),
+            Self::Orders(args) => (orders::orders(ctx, args), orders::render),
             Self::Fills(args) => (orders::fills(ctx, args), orders::render_fills),
             Self::Pnl(args) => (report::pnl(ctx, args), pretty),
             Self::Equity(args) => (report::equity(ctx, args), pretty),

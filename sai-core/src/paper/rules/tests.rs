@@ -53,18 +53,26 @@ fn order(id: &str, side: Side, order_type: OrderType) -> Order {
 }
 
 fn position(id: &str, side: Side, entry_price: f64) -> Position {
-    Position {
-        id: id.into(),
-        order: order(id, side, OrderType::Market),
-        entry_price,
-        opened_block: write(38).block,
-        opened_at: write(38).ts,
-        open_fee_usd: 0.5,
+    let entry = write(38);
+    let mut fill = event(EventKind::OrderFilled {
+        order_id: id.into(),
+        position_id: id.into(),
+        price: entry_price,
+        block: entry.block,
+        fee_usd: 0.5,
         fill_slippage_usd: 0.0,
-        armed_block: write(38).block,
-        tp_armed_block: write(38).block,
-        sl_armed_block: write(38).block,
-    }
+    });
+    fill.ts = entry.ts;
+    let book = fold(&[
+        event(EventKind::RunStarted {
+            capital_usd: 1_000.0,
+            relay_delay_blocks: 2,
+            source: RunSource::Init,
+        }),
+        event(EventKind::OrderPlaced(order(id, side, OrderType::Market))),
+        fill,
+    ]);
+    book.current_run("local").unwrap().positions[id].clone()
 }
 
 fn event(kind: EventKind) -> Event {
@@ -242,10 +250,11 @@ fn market_uses_the_first_write_strictly_after_delay_and_checks_slippage() {
             (
                 EventKind::OrderNotFilled {
                     reason: NonFillReason::Slippage,
+                    block,
                     ..
                 },
                 false,
-            ) => {}
+            ) => assert_eq!(*block, Some(eligible.block)),
             (kind, _) => panic!("unexpected outcome: {kind:?}"),
         }
     }

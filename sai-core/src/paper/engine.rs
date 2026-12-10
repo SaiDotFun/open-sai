@@ -3,7 +3,7 @@ mod process;
 
 use std::{
     collections::BTreeMap,
-    fs::{self, File},
+    fs,
     future::{Future, pending},
     io,
     time::Duration,
@@ -11,7 +11,7 @@ use std::{
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use tokio::{
     sync::mpsc,
     time::{self, Instant, MissedTickBehavior},
@@ -20,15 +20,14 @@ use tokio::{
 use crate::{
     errors::{Code, SaiError},
     keeper::{
-        Keeper, MARKETS, TIMEOUT,
+        Keeper, TIMEOUT,
         stream::{self, Connection, Failure, Subscription},
         usdc_markets,
     },
     lcd,
     log::EventContext,
     settings::Settings,
-    storage::Storage,
-    trade::Trading,
+    trade::positive_decimal,
 };
 
 use super::{
@@ -38,14 +37,16 @@ use super::{
     state::{PaperBook, fold},
 };
 use prices::PriceStore;
-use process::try_lock;
+use process::{EngineLock, register_owner, try_lock};
 
-pub use prices::{TapeDay, TapeWrite, list_prices, read_prices, scan as scan_tape};
+pub use prices::{TapeDay, TapeWrite, latest_prices, list_prices, read_prices, scan as scan_tape};
 pub use process::{EngineStatus, ensure_running, is_running, read_status, stop};
 
 const TICK: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
+const PAPER_MARKETS: &str = "query { perp { borrowings { marketId baseToken { id symbol } collateralToken { symbol } minLeverage maxLeverage minPositionSizeUSD openFeePct closeFeePct triggerOrderFeePct } } }";
 
+/// A market mark for fill rules. The on-disk format is `TapeWrite`.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct PriceWrite {
     pub market: String,
@@ -94,7 +95,7 @@ pub async fn run(
     let Some(lock) = try_lock(paths).map_err(engine_error)? else {
         return Ok(false);
     };
-    lock.set_len(0).map_err(engine_error)?;
+    let lock = register_owner(paths, lock).map_err(engine_error)?;
 
     let now = Utc::now();
     let previous = read_status(paths).map_err(engine_error)?;
@@ -110,7 +111,6 @@ pub async fn run(
         book: PaperBook::default(),
         journal_len: None,
         prices: PriceStore::default(),
-        params: BTreeMap::new(),
         triggers: TriggerState::default(),
         idle_since: Instant::now(),
         idle_timeout: Duration::from_secs(paper.engine_idle_minutes.saturating_mul(60)),
@@ -136,13 +136,12 @@ pub async fn run(
 
 struct Engine<'a> {
     paths: &'a PaperPaths,
-    lock: Option<File>,
+    lock: Option<EngineLock>,
     status: EngineStatus,
     gap: Option<Gap>,
     book: PaperBook,
     journal_len: Option<u64>,
     prices: PriceStore,
-    params: BTreeMap<u64, RuleParams>,
     triggers: TriggerState,
     idle_since: Instant,
     idle_timeout: Duration,
@@ -159,6 +158,7 @@ struct Market {
     id: u64,
     token: u64,
     symbol: String,
+    params: RuleParams,
 }
 
 impl Market {
@@ -180,10 +180,6 @@ impl Engine<'_> {
         interrupt: impl Future<Output = ()>,
     ) -> Result<(), SaiError> {
         let (send, mut updates) = mpsc::channel(1);
-        let home = self.paths.root.parent().ok_or_else(SaiError::internal)?;
-        let storage = Storage::new(home);
-        let trading = Trading::new(settings.endpoint(), &storage, EventContext::quiet())
-            .with_lcd_endpoint(settings.lcd_endpoint());
         let stream = oracle_stream(settings.endpoint(), settings.ws_endpoint(), send);
         tokio::pin!(stream, interrupt);
         let mut tick = time::interval(TICK);
@@ -194,9 +190,7 @@ impl Engine<'_> {
                 () = &mut interrupt => return Ok(()),
                 _ = tick.tick() => {
                     self.refresh().map_err(engine_error)?;
-                    let lock = self.lock.as_ref().expect("engine lock");
-                    if lock.metadata().map_err(engine_error)?.len() > 0
-                        || self.stop_if_idle().map_err(engine_error)? {
+                    if self.stop_if_idle().map_err(engine_error)? {
                         return Ok(());
                     }
                     self.heartbeat().map_err(engine_error)?;
@@ -214,21 +208,14 @@ impl Engine<'_> {
                         self.update_markets();
                         self.heartbeat().map_err(engine_error)?;
                     }
-                    Update::Prices(payload) => {
-                        loop {
-                            let missing = self.record(&payload, true).map_err(engine_error)?;
-                            if missing.is_empty() {
-                                break;
-                            }
-                            if !self.load_params(&trading, missing).await {
-                                self.note_gap();
-                                self.record(&payload, false).map_err(engine_error)?;
-                                break;
-                            }
-                        }
-                    }
+                    Update::Prices(payload) => self.record(&payload).map_err(engine_error)?,
                     Update::Disconnected => {
-                        self.note_gap();
+                        // A missing write could have cleared an in-flight crossing.
+                        self.triggers = TriggerState::default();
+                        self.gap.get_or_insert_with(|| Gap {
+                            block: self.status.last_write_block.unwrap_or_default(),
+                            at: timestamp(Utc::now()),
+                        });
                     }
                 },
                 () = &mut stream => return Err(SaiError::internal()),
@@ -336,23 +323,7 @@ impl Engine<'_> {
         self.markets
             .values()
             .find(|candidate| candidate.token == market.token)
-            .is_some_and(|candidate| candidate.id == market.id)
-    }
-
-    async fn load_params(&mut self, trading: &Trading<'_>, missing: Vec<u64>) -> bool {
-        let mut loaded = true;
-        for id in missing {
-            match trading.load_paper_market_params(id).await {
-                Ok(params) => {
-                    self.params.insert(id, params);
-                }
-                Err(error) => {
-                    loaded = false;
-                    eprintln!("Paper engine could not load fee rules for market {id}: {error}");
-                }
-            }
-        }
-        loaded
+            .is_some_and(|first| first.id == market.id)
     }
 
     fn update_markets(&mut self) {
@@ -366,36 +337,19 @@ impl Engine<'_> {
         self.status.markets_watched.dedup();
     }
 
-    fn record(&mut self, payload: &Value, require_params: bool) -> io::Result<Vec<u64>> {
+    fn record(&mut self, payload: &Value) -> io::Result<()> {
+        self.refresh()?;
         let now = Utc::now();
-        journal::update(self.paths, |existing| {
-            self.project(existing);
-            let writes = self.snapshot_writes(payload, now);
-            if let Some(block) = writes.iter().map(|write| write.block).max()
-                && self.status.last_write_block.is_none_or(|seen| block > seen)
-            {
-                self.status.last_write_block = Some(block);
-                self.status.last_write_at = Some(timestamp(now));
-                // Placement reads this block under the same journal lock, even
-                // while fee rules for this snapshot are still loading.
+        if !self.active() && self.gap.is_none() {
+            if !self.store(payload, now)?.is_empty() {
                 self.status.save(self.paths)?;
             }
-            let missing: Vec<_> = writes
-                .iter()
-                .filter(|write| self.prices.is_new(write))
-                .flat_map(|write| {
-                    self.markets
-                        .values()
-                        .filter(|market| market.token == write.token)
-                })
-                .filter(|market| self.has_exposure(market) && !self.params.contains_key(&market.id))
-                .map(|market| market.id)
-                .collect();
-            // Load fee rules outside the journal lock, then retry this same snapshot.
-            if require_params && !missing.is_empty() {
-                return Ok((Vec::new(), missing));
-            }
-            let writes = self.prices.record(self.paths, now.date_naive(), writes)?;
+            return Ok(());
+        }
+        journal::update(self.paths, |existing| {
+            self.project(existing);
+            let writes = self.store(payload, now)?;
+            let wrote_prices = !writes.is_empty();
             let mut events: Vec<_> = self.take_gap(&timestamp(now)).into_iter().collect();
             let mut projected = Vec::new();
             for write in writes {
@@ -407,14 +361,12 @@ impl Engine<'_> {
                     .collect();
                 let write = PriceWrite::from(write);
                 for id in market_ids {
-                    let Some(params) = self.params.get(&id) else {
-                        continue;
-                    };
-                    let include_legacy = self.is_legacy_market(&self.markets[&id]);
+                    let market = &self.markets[&id];
+                    let include_legacy = self.is_legacy_market(market);
                     let settled = rules::on_market_price(
                         &self.book,
                         &write,
-                        params,
+                        &market.params,
                         &mut self.triggers,
                         Some(id),
                         include_legacy,
@@ -429,20 +381,16 @@ impl Engine<'_> {
                     }
                 }
             }
-            Ok((events, Vec::new()))
+            if wrote_prices {
+                // Publish the latest write before another trade acquires the journal lock.
+                self.status.save(self.paths)?;
+            }
+            Ok((events, ()))
         })
     }
 
-    fn note_gap(&mut self) {
-        self.gap.get_or_insert_with(|| Gap {
-            block: self.status.last_write_block.unwrap_or_default(),
-            at: timestamp(Utc::now()),
-        });
-    }
-
-    fn snapshot_writes(&self, payload: &Value, now: DateTime<Utc>) -> Vec<TapeWrite> {
-        let seen_at = now.fixed_offset();
-        payload["data"]["tokenPricesUsd"]
+    fn store(&mut self, payload: &Value, now: DateTime<Utc>) -> io::Result<Vec<TapeWrite>> {
+        let writes = payload["data"]["tokenPricesUsd"]
             .as_array()
             .into_iter()
             .flatten()
@@ -466,11 +414,18 @@ impl Engine<'_> {
                     block,
                     block_ts: row["lastUpdatedBlock"]["block_ts"]
                         .as_str()
-                        .and_then(|value| DateTime::parse_from_rfc3339(value).ok()),
-                    seen_at,
+                        .and_then(|ts| DateTime::parse_from_rfc3339(ts).ok()),
+                    seen_at: now.fixed_offset(),
                 })
             })
-            .collect()
+            .collect();
+        let writes = self.prices.record(self.paths, now.date_naive(), writes)?;
+        if let Some(block) = writes.iter().map(|write| write.block).max() {
+            self.status.last_write_block =
+                Some(self.status.last_write_block.unwrap_or_default().max(block));
+            self.status.last_write_at = Some(timestamp(now));
+        }
+        Ok(writes)
     }
 
     fn take_gap(&mut self, to_ts: &str) -> Option<Event> {
@@ -488,13 +443,14 @@ impl Engine<'_> {
 impl From<TapeWrite> for PriceWrite {
     fn from(write: TapeWrite) -> Self {
         let oracle_time = write.block_ts.filter(|time| time.timestamp() > 0);
+        let ts = oracle_time
+            .unwrap_or(write.seen_at)
+            .to_rfc3339_opts(SecondsFormat::AutoSi, true);
         Self {
             market: write.symbol,
             price: write.price,
             block: write.block,
-            ts: oracle_time
-                .unwrap_or(write.seen_at)
-                .to_rfc3339_opts(SecondsFormat::AutoSi, true),
+            ts,
             oracle_time_unknown: oracle_time.is_none(),
         }
     }
@@ -509,7 +465,7 @@ async fn oracle_stream(http: &str, ws: &str, send: mpsc::Sender<Update>) {
     let mut backoff = Duration::from_secs(1);
     loop {
         match keeper
-            .read_until(MARKETS, Map::new(), TIMEOUT, pending())
+            .read_until(PAPER_MARKETS, Map::new(), TIMEOUT, pending())
             .await
             .and_then(parse_markets)
         {
@@ -570,12 +526,19 @@ fn parse_markets(data: Map<String, Value>) -> Result<BTreeMap<u64, Market>, SaiE
             let symbol = row["baseToken"]["symbol"]
                 .as_str()
                 .ok_or_else(SaiError::internal)?;
+            let params = market_params(row).ok_or_else(|| {
+                SaiError::new(
+                    Code::IncompleteData,
+                    "Keeper returned invalid paper market fees",
+                )
+            })?;
             Ok((
                 id,
                 Market {
                     id,
                     token,
                     symbol: symbol.into(),
+                    params,
                 },
             ))
         })
@@ -589,5 +552,41 @@ fn parse_markets(data: Map<String, Value>) -> Result<BTreeMap<u64, Market>, SaiE
     Ok(markets)
 }
 
+fn market_params(row: &Value) -> Option<RuleParams> {
+    let decimal = |key: &str| match &row[key] {
+        Value::Number(value) => Some(value.to_string()),
+        Value::String(value) => Some(value.clone()),
+        _ => None,
+    };
+    let minimum = decimal("minPositionSizeUSD")?;
+    let base_units = if minimum == "0" {
+        0
+    } else {
+        let scaled = positive_decimal(&minimum, "Minimum position size").ok()?;
+        // The estimates fee schedule expresses this USD amount in six places.
+        let scale = 10u128.pow(12);
+        if !scaled.is_multiple_of(scale) {
+            return None;
+        }
+        scaled / scale
+    };
+    RuleParams::from_quote(
+        &json!({
+            "min_leverage": decimal("minLeverage")?,
+            "max_leverage": decimal("maxLeverage")?,
+        }),
+        0,
+        json!({
+            "min_position_size_usd": base_units.to_string(),
+            "open_fee_p": decimal("openFeePct")?,
+            "close_fee_p": decimal("closeFeePct")?,
+            "trigger_order_fee_p": decimal("triggerOrderFeePct")?,
+        }),
+    )
+}
+
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod test_keeper;
