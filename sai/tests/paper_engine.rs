@@ -162,3 +162,50 @@ async fn reset_settles_at_a_price_written_by_the_engine() {
     assert_eq!((close.block, close.price), (mark.block, mark.price));
     assert_eq!(close.pnl_usd, (mark.price - entry_price) / entry_price * 200.0);
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn stop_signals_an_engine_blocked_on_the_journal_with_invalid_settings() {
+    use std::{io::Write, os::unix::process::ExitStatusExt, process::Stdio};
+    use sai_core::paper::{engine::read_status, events::{Event, EventKind, Origin}};
+    use tokio::{process::Command, time::{Duration, sleep, timeout}};
+
+    let home = tempdir().unwrap();
+    let paths = PaperPaths::new(home.path());
+    let mut engine = Command::from(sai(home.path()));
+    let mut engine = engine
+        .args(["--endpoint", "http://127.0.0.1:1/query", "paper", "engine", "run"])
+        .stdout(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true)
+        .spawn().unwrap();
+    timeout(Duration::from_secs(5), async {
+        while read_status(&paths).unwrap().is_none() {
+            assert!(engine.try_wait().unwrap().is_none());
+            sleep(Duration::from_millis(10)).await;
+        }
+    }).await.unwrap();
+
+    let journal_lock = fs::OpenOptions::new().read(true).write(true).open(&paths.journal_lock).unwrap();
+    journal_lock.lock().unwrap();
+    let mut journal = fs::OpenOptions::new().append(true).open(&paths.journal).unwrap();
+    let event = Event::new("local", "engine", Origin::Cli, EventKind::Command {
+        name: "test".into(), args: json!({}),
+    });
+    serde_json::to_writer(&mut journal, &event).unwrap();
+    journal.write_all(b"\n").unwrap();
+    journal.sync_all().unwrap();
+    fs::write(home.path().join("config.toml"), "[paper\n").unwrap();
+
+    // Give the engine's next heartbeat a chance to observe the locked append.
+    sleep(Duration::from_millis(1100)).await;
+    let mut stop = Command::from(sai(home.path()));
+    let output = timeout(
+        Duration::from_secs(6),
+        stop.args(["paper", "--json", "engine", "stop"]).kill_on_drop(true).output(),
+    ).await.unwrap().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value["running"], false);
+    assert_eq!(value["runId"], Value::Null);
+    assert_eq!(engine.wait().await.unwrap().signal(), Some(libc::SIGKILL));
+    drop(journal_lock);
+}

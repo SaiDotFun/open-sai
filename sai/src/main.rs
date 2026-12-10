@@ -178,6 +178,10 @@ impl Cli {
             Some(Command::Trade { command }) => {
                 return trade::run(command, self.account.as_deref(), &flags, env, json, events);
             }
+            Some(Command::Paper {
+                command: paper::PaperCommand::Engine(paper::engine::EngineCommand::Stop),
+                ..
+            }) => paper::engine::stop_cli(&env.home, self.account.as_deref(), json),
             Some(Command::Paper { command, .. }) => {
                 let mut ctx = paper::PaperCtx::load(env, &flags, self.account.as_deref())?;
                 command.run(&mut ctx, json)

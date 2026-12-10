@@ -3,7 +3,7 @@ mod process;
 
 use std::{
     collections::BTreeMap,
-    fs::{self, File},
+    fs,
     future::{Future, pending},
     io,
     time::Duration,
@@ -36,7 +36,7 @@ use super::{
     state::{PaperBook, fold},
 };
 use prices::PriceStore;
-use process::try_lock;
+use process::{EngineLock, register_owner, try_lock};
 
 pub use prices::{TapeDay, TapeWrite, latest_prices, list_prices, read_prices};
 pub use process::{EngineStatus, ensure_running, is_running, read_status, stop};
@@ -73,7 +73,7 @@ pub async fn run(
     let Some(lock) = try_lock(paths).map_err(engine_error)? else {
         return Ok(false);
     };
-    lock.set_len(0).map_err(engine_error)?;
+    let lock = register_owner(paths, lock).map_err(engine_error)?;
 
     let now = Utc::now();
     let previous = read_status(paths).map_err(engine_error)?;
@@ -114,7 +114,7 @@ pub async fn run(
 
 struct Engine<'a> {
     paths: &'a PaperPaths,
-    lock: Option<File>,
+    lock: Option<EngineLock>,
     status: EngineStatus,
     gap: Option<Gap>,
     book: PaperBook,
@@ -167,9 +167,7 @@ impl Engine<'_> {
                 () = &mut interrupt => return Ok(()),
                 _ = tick.tick() => {
                     self.refresh().map_err(engine_error)?;
-                    let lock = self.lock.as_ref().expect("engine lock");
-                    if lock.metadata().map_err(engine_error)?.len() > 0
-                        || self.stop_if_idle().map_err(engine_error)? {
+                    if self.stop_if_idle().map_err(engine_error)? {
                         return Ok(());
                     }
                     self.heartbeat().map_err(engine_error)?;

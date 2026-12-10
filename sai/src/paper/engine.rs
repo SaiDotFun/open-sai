@@ -1,13 +1,14 @@
 use std::{
     fs::{self, File},
     io::{self, BufRead, BufReader, Write},
+    path::Path,
     time::Duration,
 };
 
 use clap::Subcommand;
 use sai_core::{
     errors::{Code, SaiError},
-    paper::engine as core,
+    paper::{account::resolve, engine as core, journal::PaperPaths},
 };
 use serde_json::{Value, json};
 
@@ -67,17 +68,14 @@ pub(crate) fn engine(ctx: &PaperCtx, args: EngineCommand) -> Result<Value, SaiEr
             if !ran {
                 eprintln!("Paper engine already running in this SAI_HOME");
             }
-            status(ctx)
+            status(&ctx.paths)
         }
         EngineCommand::Start => {
             core::ensure_running(&ctx.paths, &ctx.settings)?;
-            status(ctx)
+            status(&ctx.paths)
         }
-        EngineCommand::Stop => {
-            core::stop(&ctx.paths).map_err(core::engine_error)?;
-            status(ctx)
-        }
-        EngineCommand::Status => status(ctx),
+        EngineCommand::Stop => stop(&ctx.paths),
+        EngineCommand::Status => status(&ctx.paths),
         EngineCommand::Logs { .. } => {
             let log = match fs::read_to_string(&ctx.paths.engine_log) {
                 Ok(log) => log,
@@ -106,9 +104,23 @@ pub(crate) fn tape(ctx: &PaperCtx, args: TapeCommand) -> Result<Value, SaiError>
     }
 }
 
-fn status(ctx: &PaperCtx) -> Result<Value, SaiError> {
-    let running = core::is_running(&ctx.paths).map_err(core::engine_error)?;
-    let status = core::read_status(&ctx.paths).map_err(core::engine_error)?;
+pub(crate) fn stop_cli(home: &Path, requested: Option<&str>, json: bool) -> Result<(), SaiError> {
+    let account = requested.map_or_else(|| Ok("local".into()), |name| resolve(home, Some(name)))?;
+    let mut value = stop(&PaperPaths::new(home))?;
+    value["mode"] = json!("paper");
+    value["account"] = json!(account);
+    value["runId"] = Value::Null;
+    emit(value, json, render_engine)
+}
+
+fn stop(paths: &PaperPaths) -> Result<Value, SaiError> {
+    core::stop(paths).map_err(core::engine_error)?;
+    status(paths)
+}
+
+fn status(paths: &PaperPaths) -> Result<Value, SaiError> {
+    let running = core::is_running(paths).map_err(core::engine_error)?;
+    let status = core::read_status(paths).map_err(core::engine_error)?;
     Ok(json!({"running": running, "status": status}))
 }
 
