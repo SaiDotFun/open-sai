@@ -156,6 +156,7 @@ pub(crate) fn run(ctx: &PaperCtx, args: TradeCommand) -> Result<Value, SaiError>
         _ => None,
     };
     let (action, market, options) = prepare(ctx, args)?;
+    let queues_for_engine = matches!(action, Action::Open(_) | Action::Change { change: Change::Close(_), .. });
     let needs_params = !matches!(
         action,
         Action::Change {
@@ -163,7 +164,8 @@ pub(crate) fn run(ctx: &PaperCtx, args: TradeCommand) -> Result<Value, SaiError>
             ..
         }
     ) || lcd_endpoint.is_some();
-    let (mut snapshot, params) = snapshot(ctx, &market, needs_params, lcd_endpoint.as_deref())?;
+    let (mut snapshot, params, chain_height) =
+        snapshot(ctx, &market, needs_params, lcd_endpoint.as_deref(), queues_for_engine)?;
     let intent_key = Uuid::new_v4().simple().to_string();
     let wait = options.wait;
     update(&ctx.paths, |events| {
@@ -176,7 +178,7 @@ pub(crate) fn run(ctx: &PaperCtx, args: TradeCommand) -> Result<Value, SaiError>
                     order.market.clone_from(&snapshot.market);
                     order.market_id = Some(snapshot.market_id);
                     order.reference_price = snapshot.price;
-                    order.placed_block = placement_block(&ctx.paths, snapshot.block)?;
+                    order.placed_block = placement_block(&ctx.paths, snapshot.block, chain_height)?;
                     order.reason = options.reason;
                     validate_open(run, &order, &snapshot, required_params(params.as_ref())?)?;
                     (EventKind::OrderPlaced(order), None)
@@ -189,7 +191,7 @@ pub(crate) fn run(ctx: &PaperCtx, args: TradeCommand) -> Result<Value, SaiError>
                         snapshot.price = price;
                         snapshot.block = block;
                     }
-                    snapshot.block = placement_block(&ctx.paths, snapshot.block)?;
+                    snapshot.block = placement_block(&ctx.paths, snapshot.block, chain_height)?;
                     let kind = change.apply(run, &id, &snapshot, params.as_ref())?;
                     let mutation = MutationIntent {
                         intent_key: intent_key.clone(),
@@ -562,11 +564,12 @@ fn required_params(params: Option<&RuleParams>) -> Result<&RuleParams, SaiError>
 fn placement_block(
     paths: &sai_core::paper::journal::PaperPaths,
     quote_block: u64,
+    chain_height: Option<u64>,
 ) -> Result<u64, SaiError> {
     let seen = engine::read_status(paths)
         .map_err(engine::engine_error)?
         .and_then(|status| status.last_write_block);
-    Ok(quote_block.max(seen.unwrap_or_default()))
+    Ok(quote_block.max(seen.unwrap_or_default()).max(chain_height.unwrap_or_default()))
 }
 
 fn validate_open(
@@ -608,7 +611,8 @@ fn snapshot(
     market: &str,
     needs_params: bool,
     lcd_endpoint: Option<&str>,
-) -> Result<(Snapshot, Option<RuleParams>), SaiError> {
+    queues_for_engine: bool,
+) -> Result<(Snapshot, Option<RuleParams>, Option<u64>), SaiError> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -629,7 +633,13 @@ fn snapshot(
         } else {
             None
         };
-        Ok((snapshot, params))
+        // Sample the committed chain head after quoting and parameter reads.
+        let chain_height = if queues_for_engine {
+            Some(engine::admission_height(ctx.settings.lcd_endpoint()).await?)
+        } else {
+            None
+        };
+        Ok((snapshot, params, chain_height))
     }))
 }
 

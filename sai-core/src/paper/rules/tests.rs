@@ -873,3 +873,57 @@ fn review_2_first_snapshot_cannot_fill_from_the_reviewers_pre_placement_timestam
         }]
     ));
 }
+
+#[test]
+fn review_round_2_epoch_writes_obey_the_open_and_close_admission_blocks() {
+    let params = params();
+    let mut triggers = TriggerState::default();
+    let (_dir, paths) = journal(1000.0, 2, vec![], vec![]);
+    let mut order = order("btc", Side::Long, OrderType::Market);
+    order.market_id = Some(0);
+    order.placed_block = 51887555;
+    let mut admitted = event(EventKind::OrderPlaced(order));
+    admitted.ts = "2026-12-10T10:01:38.054Z".into();
+    append(&paths, &[admitted]).unwrap();
+
+    let epoch = |block, seen_at: &str| PriceWrite::from(crate::paper::engine::TapeWrite {
+        token: 3,
+        symbol: "BTC".into(),
+        price: write(44).price,
+        block,
+        block_ts: Some(DateTime::parse_from_rfc3339("1970-01-01T00:00:00Z").unwrap()),
+        seen_at: DateTime::parse_from_rfc3339(seen_at).unwrap(),
+    });
+    let book = fold(&read(&paths).unwrap());
+    for block in [51887555, 51887557] {
+        let mark = epoch(block, "2026-12-10T10:01:39Z");
+        assert!(mark.oracle_time_unknown);
+        assert!(on_market_price(&book, &mark, &params, &mut triggers, Some(0), true).is_empty());
+    }
+    let fills = on_market_price(
+        &book, &epoch(51887558, "2026-12-10T10:01:40Z"), &params, &mut triggers, Some(0), true,
+    );
+    assert!(matches!(&fills[..], [Event { kind: EventKind::OrderFilled { block: 51887558, .. }, .. }]));
+    append(&paths, &fills).unwrap();
+
+    let mut request = event(EventKind::CloseRequested { position_id: "btc".into(), percent: 100 });
+    request.ts = "2026-12-10T10:02:12.400Z".into();
+    request.intent = Some(crate::paper::events::MutationIntent {
+        intent_key: "close".into(),
+        reference_price: write(44).price,
+        placed_block: 51887592,
+        reason: None,
+    });
+    append(&paths, &[request]).unwrap();
+    let book = fold(&read(&paths).unwrap());
+    for block in [51887592, 51887594] {
+        let mark = epoch(block, "2026-12-10T10:02:13Z");
+        assert!(on_market_price(&book, &mark, &params, &mut triggers, Some(0), true).is_empty());
+    }
+    let closes = on_market_price(
+        &book, &epoch(51887595, "2026-12-10T10:02:15Z"), &params, &mut triggers, Some(0), true,
+    );
+    assert!(matches!(&closes[..], [Event {
+        kind: EventKind::PositionClosed(Close { block: 51887595, .. }), ..
+    }]));
+}

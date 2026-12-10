@@ -196,8 +196,9 @@ pub fn on_market_price(
         return Vec::new();
     }
     let market_key = (write.market.clone(), market_id);
-    let oracle_time = DateTime::parse_from_rfc3339(&write.ts)
-        .ok()
+    let oracle_time = (!write.oracle_time_unknown)
+        .then(|| DateTime::parse_from_rfc3339(&write.ts).ok())
+        .flatten()
         .filter(|time| time.timestamp() > 0);
     let predates_placement = |placed_at| {
         oracle_time

@@ -24,6 +24,7 @@ use crate::{
         stream::{self, Connection, Failure, Subscription},
         usdc_markets,
     },
+    lcd,
     log::EventContext,
     settings::Settings,
     storage::Storage,
@@ -51,6 +52,22 @@ pub struct PriceWrite {
     pub price: f64,
     pub block: u64,
     pub ts: String,
+    #[serde(default)]
+    pub oracle_time_unknown: bool,
+}
+
+/// Fetch the newest committed chain height for a queued market action.
+pub async fn admission_height(endpoint: &str) -> Result<u64, SaiError> {
+    let unavailable = || SaiError::new(
+        Code::IncompleteData, "Could not read the latest chain height for paper placement",
+    );
+    let header = lcd::block(endpoint, "latest", Instant::now() + TIMEOUT)
+        .await
+        .map_err(|_| unavailable())?;
+    header["height"].as_u64()
+        .or_else(|| header["height"].as_str()?.parse().ok())
+        .filter(|height| *height > 0)
+        .ok_or_else(unavailable)
 }
 
 pub fn engine_error(error: io::Error) -> SaiError {
@@ -466,16 +483,13 @@ impl Engine<'_> {
 
 impl From<TapeWrite> for PriceWrite {
     fn from(write: TapeWrite) -> Self {
-        let ts = write
-            .block_ts
-            .filter(|time| time.timestamp() > 0)
-            .unwrap_or(write.seen_at)
-            .to_rfc3339_opts(SecondsFormat::AutoSi, true);
+        let oracle_time = write.block_ts.filter(|time| time.timestamp() > 0);
         Self {
             market: write.symbol,
             price: write.price,
             block: write.block,
-            ts,
+            ts: oracle_time.unwrap_or(write.seen_at).to_rfc3339_opts(SecondsFormat::AutoSi, true),
+            oracle_time_unknown: oracle_time.is_none(),
         }
     }
 }
