@@ -96,6 +96,11 @@ uvx --from "https://github.com/SaiDotFun/open-sai/releases/download/sai-cli/v${V
 
 The Git install builds `main`. Run `sai --version` to check your installed version.
 
+The native CLI prints JSON for data commands such as `sai market list` and
+`sai paper account overview`. Use `sai --text market list` for the terminal
+table. Live watches print JSONL. See the [CLI output guide](docs/cli-output.md)
+for format flags, raw shell values, and errors.
+
 On supported installs, an interactive command can start a background update
 once a day. Run `sai update` to update now or `sai update --check` to see
 the installed and latest versions. To get notices without installing updates,
@@ -195,7 +200,7 @@ your files can decrypt it. There is no session passphrase.
 
 Run `sai account overview` for your active account. To read a public EVM
 address without a session, pass `--as ADDR`, for example
-`sai --json account overview --as 0x0000000000000000000000000000000000000001`.
+`sai account overview --as 0x0000000000000000000000000000000000000001`.
 The MCP tool `account_overview` takes the same address as `addr`.
 
 The overview shows Sai funds and credits, position risk, limit and stop
