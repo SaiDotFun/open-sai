@@ -1,6 +1,7 @@
 use chrono::{SecondsFormat, Utc};
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde::{Deserialize, Deserializer, Serialize, de};
+use serde_json::{Number, Value};
+use std::io;
 
 pub const VERSION: u64 = 1;
 
@@ -40,6 +41,51 @@ pub struct MutationIntent {
     pub reference_price: f64,
     pub placed_block: u64,
     pub reason: Option<String>,
+}
+
+pub(super) fn decode(line: &[u8], warn_unknown: impl FnOnce(&str)) -> io::Result<Option<Event>> {
+    #[derive(Deserialize)]
+    struct Header {
+        v: u64,
+        kind: String,
+    }
+
+    let header: Header = serde_json::from_slice(line)?;
+    if header.v != VERSION {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "unsupported paper journal version {} (expected {VERSION})",
+                header.v
+            ),
+        ));
+    }
+    let event: Event = serde_json::from_slice(line)?;
+    chrono::DateTime::parse_from_rfc3339(&event.ts).map_err(io::Error::other)?;
+    if matches!(event.kind, EventKind::Unknown) {
+        warn_unknown(&header.kind);
+        Ok(None)
+    } else {
+        Ok(Some(event))
+    }
+}
+
+// Serde's tagged enums buffer fields before decoding the selected variant.
+// serde_json represents buffered decimals as Numbers with arbitrary_precision.
+fn decimal<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
+    finite(Number::deserialize(deserializer)?)
+}
+
+fn optional_decimal<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<f64>, D::Error> {
+    Option::<Number>::deserialize(deserializer)?
+        .map(finite)
+        .transpose()
+}
+
+fn finite<E: de::Error>(number: Number) -> Result<f64, E> {
+    number
+        .as_f64()
+        .ok_or_else(|| E::custom("expected a finite number"))
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -98,12 +144,19 @@ pub struct Order {
     pub side: Side,
     #[serde(rename = "type")]
     pub order_type: OrderType,
+    #[serde(deserialize_with = "decimal")]
     pub collateral_usd: f64,
+    #[serde(deserialize_with = "decimal")]
     pub leverage: f64,
+    #[serde(default, deserialize_with = "optional_decimal")]
     pub trigger_price: Option<f64>,
+    #[serde(deserialize_with = "decimal")]
     pub slippage_pct: f64,
+    #[serde(default, deserialize_with = "optional_decimal")]
     pub tp: Option<f64>,
+    #[serde(default, deserialize_with = "optional_decimal")]
     pub sl: Option<f64>,
+    #[serde(deserialize_with = "decimal")]
     pub reference_price: f64,
     pub placed_block: u64,
     pub reason: Option<String>,
@@ -113,11 +166,15 @@ pub struct Order {
 #[serde(rename_all = "camelCase")]
 pub struct Close {
     pub position_id: String,
+    #[serde(deserialize_with = "decimal")]
     pub price: f64,
     pub block: u64,
     pub close_type: CloseType,
+    #[serde(deserialize_with = "decimal")]
     pub collateral_usd: f64,
+    #[serde(deserialize_with = "decimal")]
     pub pnl_usd: f64,
+    #[serde(deserialize_with = "decimal")]
     pub fee_usd: f64,
 }
 
@@ -129,24 +186,30 @@ pub struct Close {
 )]
 pub enum EventKind {
     RunStarted {
+        #[serde(deserialize_with = "decimal")]
         capital_usd: f64,
         relay_delay_blocks: u64,
         source: RunSource,
     },
     RunEnded,
     Funded {
+        #[serde(deserialize_with = "decimal")]
         amount_usd: f64,
     },
     Withdrawn {
+        #[serde(deserialize_with = "decimal")]
         amount_usd: f64,
     },
     OrderPlaced(Order),
     OrderFilled {
         order_id: String,
         position_id: String,
+        #[serde(deserialize_with = "decimal")]
         price: f64,
         block: u64,
+        #[serde(deserialize_with = "decimal")]
         fee_usd: f64,
+        #[serde(deserialize_with = "decimal")]
         fill_slippage_usd: f64,
     },
     OrderNotFilled {
@@ -165,16 +228,20 @@ pub enum EventKind {
     PositionPartiallyClosed(Close),
     TpslChanged {
         position_id: String,
+        #[serde(default, deserialize_with = "optional_decimal")]
         tp: Option<f64>,
+        #[serde(default, deserialize_with = "optional_decimal")]
         sl: Option<f64>,
         armed_block: u64,
     },
     LeverageChanged {
         position_id: String,
+        #[serde(deserialize_with = "decimal")]
         leverage: f64,
     },
     MarginChanged {
         position_id: String,
+        #[serde(deserialize_with = "decimal")]
         collateral_usd: f64,
     },
     EngineStarted,
