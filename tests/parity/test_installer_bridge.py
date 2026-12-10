@@ -1651,3 +1651,29 @@ def test_windows_installer_refuses_a_shim_only_release(
     assert result.returncode == 1, (result.stdout, result.stderr)
     assert "full Python" in result.stderr
     assert not install.launcher.exists()
+
+
+@pytest.mark.skipif(not WINDOWS, reason="requires a native Windows executable")
+@pytest.mark.parametrize("entry", ["install", "update"])
+def test_windows_native_migrates_the_uv_launcher(
+    install: Install, replay: Replay, entry: str
+) -> None:
+    package = artifact("WINDOWS_ZIP")
+    wheel = wheel_artifact("WINDOWS_PYTHON")
+    prepare_uv(install, wheel, replay)
+    version = wheel_version(wheel)
+    profile, contents = save_profile(install, replay)
+    python_launcher = install.launcher.read_bytes()
+
+    replay.add(version, {package.name: package.read_bytes()})
+    result = install.install(replay) if entry == "install" else install.update(replay)
+    print(ok(result).strip())
+    assert profile.read_bytes() == contents
+    with zipfile.ZipFile(package) as archive:
+        assert archive.namelist() == ["sai.exe"]
+        assert install.launcher.read_bytes() == archive.read("sai.exe")
+    assert install.launcher.with_name(".sai.exe.previous").read_bytes() == python_launcher
+    assert ok(install.run(install.launcher, "--version")).strip() == f"sai {version}"
+    checked = json.loads(ok(install.update(replay, "--check")))
+    assert checked["install"]["kind"] == "standalone"
+    assert checked["latest"] == version

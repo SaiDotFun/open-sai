@@ -1,11 +1,13 @@
 use std::{
     fs,
     io::{self, Read, Write},
-    os::unix::fs::PermissionsExt,
     process::{self, Child, Command, Stdio},
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
+
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 
 use rusqlite::Connection;
 use sai_core::storage::{
@@ -49,11 +51,13 @@ fn sessions_are_private_and_reads_do_not_create_files() {
         .unwrap();
     assert!(saved.load(Ordering::Relaxed));
 
+    #[cfg(unix)]
     assert_eq!(
         fs::metadata(&trader).unwrap().permissions().mode() & 0o777,
         0o700
     );
     let path = trader.join("sessions.json");
+    #[cfg(unix)]
     assert_eq!(
         fs::metadata(&path).unwrap().permissions().mode() & 0o777,
         0o600
@@ -107,6 +111,7 @@ fn migrates_v0_rows_and_rejects_future_schemas() {
         .query_row("SELECT created_at FROM intents", [], |row| row.get(0))
         .unwrap();
     assert_eq!(timestamp, None);
+    #[cfg(unix)]
     assert_eq!(
         fs::metadata(&path).unwrap().permissions().mode() & 0o777,
         0o600

@@ -31,6 +31,7 @@ import hashlib
 import ipaddress
 import json
 import os
+import platform
 import re
 import shlex
 import shutil
@@ -1262,6 +1263,83 @@ def _uninterrupted() -> Generator[None]:
         signal.signal(signal.SIGINT, previous)
 
 
+def windows_native() -> bool:
+    return sys.platform == "win32" and platform.machine().lower() in {"amd64", "x86_64"}
+
+
+def migrate_windows(
+    options: Options, current: Current, release: update.Release
+) -> Outcome | None:
+    """Switch the verified uv launcher to the native Windows executable."""
+    target, installed = release.version, current.version
+    name = f"sai-{target}-x86_64-pc-windows-msvc.zip"
+    try:
+        with (
+            tempfile.TemporaryDirectory(prefix="sai-windows-update-") as scratch,
+            tempfile.TemporaryDirectory(prefix="sai-install-profile-") as profile,
+            httpx.Client(headers={"User-Agent": "sai-cli"}) as client,
+        ):
+            stage = Path(scratch)
+            sums, archive, binary = stage / "SHA256SUMS", stage / name, stage / "sai.exe"
+            deadline = time.monotonic() + DOWNLOAD_TIMEOUT
+            _download(client, release.sums_url, sums, MAX_SUMS, deadline)
+            manifest = sums.read_text(encoding="utf-8")
+            expected = expected_hash(manifest, name)
+            if expected is None:
+                return None
+            _download(
+                client, f"{release.sums_url.rsplit('/', 1)[0]}/{name}",
+                archive, MAX_WHEEL, deadline,
+            )
+            if sha256(archive) != expected:
+                raise UpdateFailed(f"{name} does not match its SHA256SUMS entry")
+            with zipfile.ZipFile(archive) as package:
+                entries = package.infolist()
+                if (
+                    len(entries) != 1
+                    or entries[0].filename != binary.name
+                    or not 0 < entries[0].file_size <= 96 << 20
+                    or stat.S_ISLNK(entries[0].external_attr >> 16)
+                ):
+                    raise UpdateFailed(f"{name} must contain one regular sai.exe")
+                with package.open(entries[0]) as source, binary.open("xb") as output:
+                    shutil.copyfileobj(source, output)
+            if problem := native_bridge.smoke(
+                binary, target, Path(profile), VERIFY_TIMEOUT, version_only=True
+            ):
+                raise UpdateFailed(problem)
+            if options.allowed is not None and not options.allowed():
+                return Outcome(
+                    AVAILABLE, f"sai {target} is available. Run `sai update` to install it.",
+                    installed, target,
+                )
+            if problem := launcher_owner_error(current.prefix, current.launcher):
+                raise UpdateFailed(problem)
+            result = subprocess.run(
+                [binary, "update", "--install-windows-launcher", current.launcher],
+                cwd=profile,
+                env={**os.environ, "SAI_HOME": profile, "SAI_LOG": "false", "CI": "1"},
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=VERIFY_TIMEOUT * 2,
+                check=False,
+            )
+            if result.returncode:
+                diagnostic = result.stderr[:512].decode(errors="replace").strip()
+                raise UpdateFailed(diagnostic or "the native launcher could not be installed")
+    except (
+        UpdateFailed, OSError, UnicodeError, httpx.HTTPError, zipfile.BadZipFile,
+        subprocess.TimeoutExpired, RuntimeError, zlib.error,
+    ) as error:
+        reason = str(error) if isinstance(error, UpdateFailed) else type(error).__name__
+        return Outcome(FAILED, f"Could not install Windows sai {target}: {reason}.", installed, target)
+    return Outcome(
+        UPDATED,
+        f"Installed native sai {target}. Restart agent clients so they load it.",
+        target, target,
+    )
+
+
 def _install(
     options: Options, current: Current, release: update.Release, uv: str
 ) -> tuple[Outcome, bool]:
@@ -1276,6 +1354,11 @@ def _install(
     """
     prefix, installed, target = current.prefix, current.version, release.version
     runner, imports = options.runner, options.imports
+    if windows_native() and not options.source:
+        if migration := migrate_windows(options, current, release):
+            return migration, False
+        if target == installed:
+            return Outcome(CURRENT, f"sai {installed} is up to date.", installed, target), False
     wheel: tuple[str, str, Path] | None = None
     created = False
     native = False
@@ -1533,11 +1616,11 @@ def update_now(options: Options | None = None) -> Outcome:
             message = "No sai-cli release is published yet; nothing to update to."
             return Outcome(NO_RELEASE, message, installed)
         target = release.version
-        if target == installed:
+        if target == installed and (not windows_native() or options.source):
             return Outcome(
                 CURRENT, f"sai {installed} is up to date.", installed, target
             )
-        if options.to is None and not update.is_newer(release.tag, installed):
+        if options.to is None and target != installed and not update.is_newer(release.tag, installed):
             message = (
                 f"sai {installed} is newer than the latest release {target};"
                 f" nothing to do. `sai update --to {target}` installs it anyway."
@@ -1619,7 +1702,9 @@ def update_now(options: Options | None = None) -> Outcome:
                 return Outcome(status, message, installed, target)
             outcome, interrupted = _install(options, current, release, uv)
         try:
-            if outcome.status == UPDATED:
+            if outcome.status == UPDATED and not (
+                windows_native() and launcher.with_name(".sai-windows-install").is_file()
+            ):
                 outcome = repair_after_update(
                     outcome, current.launcher, options.background
                 )

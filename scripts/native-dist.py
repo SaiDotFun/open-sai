@@ -18,11 +18,23 @@ from typing import Any
 
 from check_release import check_tag, native_versions, pyproject_version, tag_error
 
+WINDOWS_TARGET = "x86_64-pc-windows-msvc"
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 
 def make_archive(binary: Path, destination: Path) -> None:
+    if destination.suffix == ".zip":
+        entry = zipfile.ZipInfo("sai.exe")
+        entry.compress_type = zipfile.ZIP_DEFLATED
+        with (
+            zipfile.ZipFile(destination, "x") as archive,
+            archive.open(entry, "w") as output,
+            binary.open("rb") as executable,
+        ):
+            shutil.copyfileobj(executable, output)
+        return
     with (
         destination.open("wb") as output,
         gzip.GzipFile(filename="", mode="wb", fileobj=output, mtime=0) as compressed,
@@ -41,7 +53,9 @@ def archive_names(release: str) -> set[str]:
     from shim.src.sai_cli.sai_cli import TARGET_CPU, TARGET_OS, archive_name
 
     targets = product(set(TARGET_CPU.values()), TARGET_OS.values())
-    return {archive_name(release, f"{cpu}-{os}") for cpu, os in targets}
+    return {archive_name(release, f"{cpu}-{os}") for cpu, os in targets} | {
+        f"sai-{release}-{WINDOWS_TARGET}.zip"
+    }
 
 
 def package_names(version: str) -> set[str]:
@@ -160,6 +174,12 @@ def release_notes(release: str, shim: str, python_version: str, guide: str = "")
 The standard `sai-cli` wheel, `{wheel_name(shim)}`, is the native shim.
 It downloads and runs the matching native Sai binary on Linux and macOS.
 
+On Windows x86-64, use the standalone installer for the native executable.
+
+```powershell
+uv run https://raw.githubusercontent.com/SaiDotFun/open-sai/main/scripts/install.py --native{install_version}
+```
+
 ### Install the Full Python CLI
 
 Run the installer to verify and install the full Python wheel from
@@ -268,10 +288,18 @@ def run(args: argparse.Namespace) -> None:
     if args.command == "archive":
         from shim.src.sai_cli.sai_cli import archive_name, native_target
 
-        if args.target != native_target():
-            raise ValueError("the archive must be built on a runner for its target")
+        if sys.platform == "win32":
+            import platform
+
+            if args.target != WINDOWS_TARGET or platform.machine().lower() not in {"amd64", "x86_64"}:
+                raise ValueError("the archive must be built on a runner for its target")
+            name = f"sai-{release}-{WINDOWS_TARGET}.zip"
+        else:
+            if args.target != native_target():
+                raise ValueError("the archive must be built on a runner for its target")
+            name = archive_name(release, args.target)
         args.directory.mkdir(parents=True, exist_ok=True)
-        make_archive(args.binary, args.directory / archive_name(release, args.target))
+        make_archive(args.binary, args.directory / name)
     elif args.command == "manifest":
         names = archive_names(release) | package_names(shim)
         sums = args.directory / "SHA256SUMS"
