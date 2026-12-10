@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use super::{
     engine::PriceWrite,
-    events::{Close, CloseType, Event, EventKind, Side},
+    events::{Close, CloseType, Event, EventKind, Origin, Side},
     state::{PaperBook, Position, Run, fold_into},
 };
 
@@ -77,7 +77,7 @@ impl Interval {
     }
 }
 
-/// The last recorded price at or before a valuation time, indexed by market.
+/// The highest-block price observed at or before a valuation time, indexed by market.
 #[derive(Default)]
 pub struct PriceTape {
     markets: BTreeMap<String, Vec<(Time, u64, f64)>>,
@@ -101,6 +101,13 @@ impl PriceTape {
         }
         for prices in tape.markets.values_mut() {
             prices.sort_by_key(|&(time, block, _)| (time, block));
+            let mut highest = 0;
+            // A late write from an earlier block cannot become the mark.
+            prices.retain(|&(_, block, _)| {
+                let eligible = block >= highest;
+                highest = highest.max(block);
+                eligible
+            });
         }
         Ok(tape)
     }
@@ -208,16 +215,24 @@ impl<'a> Report<'a> {
         let since = window.since.map_or(started, |time| time.max(started));
         let ended = run.ended_at.as_deref().map(timestamp).transpose()?;
         let until = window.until.unwrap_or(as_of).min(ended.unwrap_or(as_of));
-        let mut events = events
-            .iter()
-            .filter(|event| event.account == account && event.run_id == run.id)
-            .map(|event| Ok((timestamp(&event.ts)?, event)))
-            .collect::<Result<Vec<_>, String>>()?;
-        events.sort_by_key(|&(time, _)| time);
+        let mut run_events = Vec::new();
+        for event in events {
+            if let (Origin::Engine, EventKind::Gap { from_ts, to_ts, .. }) =
+                (&event.origin, &event.kind)
+            {
+                if since <= until && timestamp(from_ts)? <= until && since <= timestamp(to_ts)? {
+                    // A gap can be recorded after an overlapping run or window ended.
+                    run_events.push((timestamp(&event.ts)?.clamp(since, until), event));
+                }
+            } else if event.account == account && event.run_id == run.id {
+                run_events.push((timestamp(&event.ts)?, event));
+            }
+        }
+        run_events.sort_by_key(|&(time, _)| time);
         Ok(Self {
             account,
             run,
-            events,
+            events: run_events,
             tape,
             bounds: (since <= until).then_some((since, until)),
             started,

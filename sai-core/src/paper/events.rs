@@ -11,6 +11,7 @@ pub struct Event {
     pub v: u64,
     pub ts: String,
     pub account: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub run_id: String,
     pub origin: Origin,
     #[serde(flatten)]
@@ -54,6 +55,17 @@ pub(super) fn decode(
     }
     let event: Event = serde_json::from_slice(line)?;
     chrono::DateTime::parse_from_rfc3339(&event.ts).map_err(io::Error::other)?;
+    if event.run_id.is_empty()
+        && !matches!(
+            (&event.origin, &event.kind),
+            (Origin::Engine, EventKind::Gap { .. })
+        )
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "missing paper journal runId",
+        ));
+    }
     if matches!(event.kind, EventKind::Unknown) {
         warn_unknown(&header.kind);
         Ok((None, header.batch_size))

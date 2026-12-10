@@ -325,3 +325,77 @@ fn liquidation_loses_remaining_margin_and_checks_both_fee_components() {
     near(&fee["expected"], 9.9);
     near(&fee["actual"], 10.0);
 }
+
+#[test]
+fn late_block_99_does_not_displace_block_101_for_a_position_opened_at_100() {
+    let mut opening_order = order("order,1", 48000.0, 480.0, 10.0);
+    if let EventKind::OrderPlaced(order) = &mut opening_order {
+        order.placed_block = 97;
+    }
+    let mut opening_fill = fill(48000.0);
+    if let EventKind::OrderFilled { block, .. } = &mut opening_fill {
+        *block = 100;
+    }
+    let (events, book) = load_journal(&[
+        start(),
+        event("08:25:00", opening_order),
+        event("08:30:00", opening_fill),
+    ]);
+    // Recorded BTC prices with block numbers and receipt order set for the regression.
+    let writes = serde_json::from_str::<Vec<PriceWrite>>(
+        r#"[
+        {"market":"BTC/USD","price":48013.85,"block":101,"ts":"2026-12-10T08:44:18Z"},
+        {"market":"BTC/USD","price":48206.15,"block":99,"ts":"2026-12-10T08:45:18Z"}
+    ]"#,
+    )
+    .unwrap();
+    let tape = PriceTape::new(writes).unwrap();
+    let pnl = report(&events, &book, &tape, Window::default(), "08:46:00").pnl(None);
+    near(&pnl["unrealizedPnlUsd"], 1.385);
+    near(&pnl["equityUsd"], 1000.385);
+    assert_eq!(pnl["unmarkedPositions"], 0);
+    let earlier = report(&events, &book, &tape, Window::default(), "08:44:00").pnl(None);
+    assert_eq!(earlier["unmarkedPositions"], 1);
+}
+
+#[test]
+fn engine_gap_without_a_run_id_is_included_only_when_its_interval_overlaps() {
+    let account = "0x1111111111111111111111111111111111111111";
+    let mut started = start();
+    started.account = account.into();
+    let mut ended = event("10:00:00", EventKind::RunEnded);
+    ended.account = account.into();
+    let mut gap = event(
+        "11:00:00",
+        EventKind::Gap {
+            from_block: 99,
+            to_block: 101,
+            from_ts: utc("09:00:00"),
+            to_ts: utc("11:00:00"),
+        },
+    );
+    gap.origin = Origin::Engine;
+    gap.run_id.clear();
+    let (events, book) = load_journal(&[started, ended, gap]);
+    let tape = PriceTape::default();
+    let run = &book.accounts[account].runs["one"];
+    let selected = |since, until| {
+        let window = Window::parse(Some(&utc(since)), Some(&utc(until))).unwrap();
+        Report::new(account, run, &events, &tape, window, through("12:00:00")).unwrap()
+    };
+    let window = selected("09:30:00", "09:45:00");
+    let journal = window.export().journal;
+    assert_eq!(journal.len(), 1);
+    assert_eq!(journal[0]["kind"], "gap");
+    assert_eq!(journal[0]["ts"], utc("11:00:00"));
+    assert!(journal[0].get("runId").is_none());
+    assert!(
+        window.verify()["unchecked"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|note| { note.as_str().unwrap().contains("recorded price gap") })
+    );
+    assert!(selected("08:30:00", "08:45:00").export().journal.is_empty());
+    assert!(selected("10:30:00", "11:30:00").export().journal.is_empty());
+}
