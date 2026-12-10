@@ -37,6 +37,9 @@ use config::ConfigCommand;
 use local::IntentCommand;
 use reads::{AccountCommand, MarketCommand, WatchCommand};
 
+// After rendering, keep the exit code and any error for the command log.
+type CommandOutcome = (ExitCode, Option<SaiError>);
+
 #[derive(Parser)]
 #[command(
     bin_name = "sai",
@@ -147,7 +150,7 @@ impl Cli {
         operands: &[String],
         start_log: impl FnOnce(),
         writer: Option<&Arc<LogWriter>>,
-    ) -> Result<ExitCode, SaiError> {
+    ) -> Result<CommandOutcome, SaiError> {
         let flags = Flags {
             endpoint: self.endpoint,
             ws_endpoint: self.ws_endpoint,
@@ -160,7 +163,8 @@ impl Cli {
                 auth::dispatch(command, self.account.as_deref(), &flags, env, json, events)
             }
             Some(Command::Intent { command, .. }) => {
-                return local::intent(command, self.account.as_deref(), &flags, env, json, events);
+                return local::intent(command, self.account.as_deref(), &flags, env, json, events)
+                    .map(|code| (code, None));
             }
             Some(Command::Config { command }) => command.run(&flags, env, json),
             Some(Command::Mcp(args)) => args.run(
@@ -190,7 +194,7 @@ impl Cli {
             Some(Command::Paper { command, .. }) => {
                 let account = command.account_override().or(self.account.as_deref());
                 let mut ctx = paper::PaperCtx::load(env, &flags, account, &command)?;
-                return command.run(&mut ctx, json);
+                return command.run(&mut ctx, json).map(|code| (code, None));
             }
             None if self.skill => skill::show(None),
             None if json => Err(SaiError::usage("Pass a command when using --json.")),
@@ -204,7 +208,7 @@ impl Cli {
                 })
             }
         }
-        .map(|()| ExitCode::Ok)
+        .map(|()| (ExitCode::Ok, None))
     }
 }
 
@@ -348,7 +352,7 @@ fn execute(args: Vec<OsString>, environment: &Result<Environment, SettingsError>
                     )
                 });
             match result {
-                Ok(code) => (code, None),
+                Ok(outcome) => outcome,
                 Err(error) => complete(Err(error), usage_command, format, home),
             }
         }
@@ -497,7 +501,7 @@ fn complete(
     usage_command: Option<&str>,
     format: OutputFormat,
     home: Option<&Path>,
-) -> (ExitCode, Option<SaiError>) {
+) -> CommandOutcome {
     let Err(error) = result else {
         return (ExitCode::Ok, None);
     };
@@ -620,7 +624,7 @@ fn finish(
     surface: Surface,
     command: Field,
     started: Instant,
-    (code, error): (ExitCode, Option<SaiError>),
+    (code, error): CommandOutcome,
 ) -> process::ExitCode {
     if let Some(writer) = writer {
         let duration_ms = (started.elapsed().as_secs_f64() * 1_000.0).round_ties_even() as u64;
@@ -791,7 +795,7 @@ fn print_parse_error(
     format: OutputFormat,
     home: Option<&Path>,
     auth_attempt: bool,
-) -> (ExitCode, Option<SaiError>) {
+) -> CommandOutcome {
     let json = format.json();
     let help = || {
         logs::help(command)

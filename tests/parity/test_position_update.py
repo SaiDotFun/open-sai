@@ -495,7 +495,7 @@ def dry_run_bytes(cli: CLI, home: Path, endpoints: Endpoints, command: CLI) -> b
     ids=["leverage", "margin"],
 )
 @pytest.mark.parametrize("flags", [(), ("--json",), ("--text",)])
-def test_native_underfunded_previews_keep_exit_status(
+def test_native_underfunded_previews_report_and_log_rejection(
     cli_pair: tuple[CLI, CLI], tmp_path: Path, command: CLI, flags: tuple[str, ...]
 ) -> None:
     with update_loopback("insufficient-deposit") as endpoints:
@@ -522,6 +522,17 @@ def test_native_underfunded_previews_keep_exit_status(
             assert execution["code"] == "InsufficientDepositBalance"
             assert preview["error"]["code"] == "PREVIEW_MISMATCH"
             assert preview["error"]["message"] == execution["reason"]
+        stats = subprocess.run(
+            [*cli_pair[1], "logs", "stats"],
+            cwd=home,
+            env=child_env(home, endpoints),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+        assert (stats.returncode, stats.stderr) == (0, b"")
+        assert json.loads(stats.stdout)["errors"]["PREVIEW_MISMATCH"] == 1
         assert not endpoints.errors
         assert all(request.label != "recordUserIntent" for request in endpoints.wire)
 
