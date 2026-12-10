@@ -32,6 +32,40 @@ fn read_json(output: &Output) -> Value {
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
+#[cfg(unix)]
+#[test]
+fn cursor_registration_keeps_client_config_mode() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = tempdir().unwrap();
+    let cursor = home.path().join(".cursor");
+    fs::create_dir(&cursor).unwrap();
+    let config = cursor.join("mcp.json");
+    let original = json!({"mcpServers": {"other": {"command": "example"}}});
+    fs::write(&config, original.to_string()).unwrap();
+    fs::set_permissions(&config, fs::Permissions::from_mode(0o640)).unwrap();
+    for action in ["install", "uninstall"] {
+        let mut command = sai(&home.path().join(".sai"));
+        command
+            .env("HOME", home.path())
+            .current_dir(home.path())
+            .args(["mcp", action, "cursor"]);
+        if action == "install" {
+            command.args(["--", env!("CARGO_BIN_EXE_sai"), "mcp", "serve"]);
+        }
+        let report = command.output().unwrap();
+        assert!(report.status.success(), "{report:?}");
+        assert_eq!(
+            fs::metadata(&config).unwrap().permissions().mode() & 0o777,
+            0o640
+        );
+    }
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(config).unwrap()).unwrap(),
+        original
+    );
+}
+
 #[test]
 fn skill_source_links_to_pinned_and_latest_pages() {
     let root = tempdir().unwrap();

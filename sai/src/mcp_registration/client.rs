@@ -874,7 +874,7 @@ fn replace_if_current(
     }
     let parent = destination.parent().ok_or("Missing config directory")?;
     fs::create_dir_all(parent).map_err(io_kind)?;
-    let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(io_kind)?;
+    let mut temp = sai_core::files::private_tempfile(parent, ".mcp-config-").map_err(io_kind)?;
     temp.write_all(replacement).map_err(io_kind)?;
     if let Some(meta) = original_metadata {
         temp.as_file()
@@ -905,6 +905,10 @@ fn replace_if_current(
     }
     #[cfg(test)]
     tests::publish_fixture_save(destination);
+    #[cfg(windows)]
+    if original_metadata.is_some() {
+        sai_core::files::windows::copy_dacl(destination, temp.as_file()).map_err(io_kind)?;
+    }
     temp.persist(destination)
         .map_err(|error| io_kind(error.error))?;
     Ok(Some(published_metadata))

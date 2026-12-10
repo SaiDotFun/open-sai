@@ -211,8 +211,33 @@ jobs:
           $env:SAI_HOME = Join-Path $env:USERPROFILE 'sai profile'
           $null = New-Item -ItemType Directory -Path $env:CODEX_HOME, $env:CLAUDE_CONFIG_DIR, $env:SAI_HOME
           $sai = Join-Path $env:RUNNER_TEMP 'sai native/sai.exe'
+          $cursor = Join-Path $env:USERPROFILE '.cursor'
+          $null = New-Item -ItemType Directory -Path $cursor
+          icacls.exe $cursor /grant '*S-1-1-0:(OI)(CI)(RX)'
+          $config = Join-Path $cursor 'mcp.json'
+          Set-Content -LiteralPath $config -Value '{"mcpServers":{"other":{"command":"example"}}}'
+          $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          icacls.exe $config /grant:r "*${sid}:(F)"
+          icacls.exe $config /inheritance:r /grant '*S-1-5-18:(RX)'
+          function Get-ConfigAcl {
+            $acl = Get-Acl -LiteralPath $config
+            $rules = $acl.GetSecurityDescriptorSddlForm('Access') -replace '^D:[A-Z]*', 'D:'
+            return "$($acl.AreAccessRulesProtected):$rules"
+          }
+          $originalAcl = Get-ConfigAcl
           & $sai mcp install claude codex cursor -- $sai mcp serve
+          if ((Get-ConfigAcl) -ne $originalAcl) {
+            throw 'MCP install changed the client config ACL'
+          }
           & $sai mcp list
+          & $sai mcp uninstall cursor
+          if ((Get-ConfigAcl) -ne $originalAcl) {
+            throw 'MCP uninstall changed the client config ACL'
+          }
+          $entries = (Get-Content -Raw -LiteralPath $config | ConvertFrom-Json).mcpServers
+          if ($entries.other.command -ne 'example' -or $entries.sai) {
+            throw 'MCP uninstall did not keep the unrelated client entry'
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-part-x86_64-pc-windows-msvc
