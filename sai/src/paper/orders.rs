@@ -99,7 +99,10 @@ pub(crate) fn orders(ctx: &PaperCtx, args: OrdersArgs) -> Result<Value, SaiError
             let order = &position.order;
             let mark = snapshot.get(&order.market).map(|mark| mark.price);
             let long = order.side == Side::Long;
-            for (kind, trigger, up) in [("tp", order.tp, long), ("sl", order.sl, !long)] {
+            for (kind, trigger, up, armed_block) in [
+                ("tp", order.tp, long, position.tp_armed_block),
+                ("sl", order.sl, !long, position.sl_armed_block),
+            ] {
                 if let Some(trigger) = trigger {
                     orders.push(json!({
                         "positionId": position.id,
@@ -107,7 +110,7 @@ pub(crate) fn orders(ctx: &PaperCtx, args: OrdersArgs) -> Result<Value, SaiError
                         "side": order.side,
                         "type": kind,
                         "status": "armed",
-                        "armedBlock": position.armed_block,
+                        "armedBlock": armed_block,
                         "triggerPrice": trigger,
                         "markPrice": mark,
                         "distancePercent": distance(mark, Some(trigger), up),

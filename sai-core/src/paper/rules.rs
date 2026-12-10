@@ -14,6 +14,8 @@ use crate::{
 
 pub use crate::trade::estimates::RuleParams;
 
+pub const MAX_PROFIT_MULTIPLE: f64 = 9.0;
+
 use super::{
     engine::PriceWrite,
     events::{
@@ -79,6 +81,22 @@ pub fn validate_tpsl(
         && (!positive(sl) || if long { sl >= price } else { sl <= price })
     {
         return Err(invalid("Stop-loss is on the wrong side of the price"));
+    }
+    Ok(())
+}
+
+pub fn validate_position_change(
+    position: &Position,
+    price: f64,
+    params: &RuleParams,
+) -> Result<(), SaiError> {
+    if !(params.min_leverage..=params.max_leverage).contains(&position.order.leverage) {
+        return Err(invalid("Leverage is outside the market limits"));
+    }
+    let liquidation = liquidation_price(position)
+        .ok_or_else(|| invalid("Cannot calculate the resulting liquidation price"))?;
+    if crossed(price, liquidation, position.order.side == Side::Short) {
+        return Err(invalid("The position change would put the position at or past liquidation"));
     }
     Ok(())
 }
@@ -214,15 +232,15 @@ pub fn on_price(
                 }
                 continue;
             }
-            for (kind, close_type, price, above) in [
-                (TriggerKind::Tp, CloseType::Tp, position.order.tp, !short),
-                (TriggerKind::Sl, CloseType::Sl, position.order.sl, short),
+            for (kind, close_type, price, above, armed_block) in [
+                (TriggerKind::Tp, CloseType::Tp, position.order.tp, !short, position.tp_armed_block),
+                (TriggerKind::Sl, CloseType::Sl, position.order.sl, short, position.sl_armed_block),
             ] {
                 let Some(price) = price else { continue };
                 let trigger = Trigger {
                     price,
                     above,
-                    armed_block: position.armed_block,
+                    armed_block,
                 };
                 if step.confirmed(account, run, &position.id, kind, trigger)
                     && let Some(close) = close_at(
@@ -429,7 +447,7 @@ fn close_at(
                 matches!(close_type, CloseType::Tp | CloseType::Sl),
             )?;
             let pnl = unrealized_pnl_usd(position, price)
-                .min(9.0 * collateral)
+                .min(MAX_PROFIT_MULTIPLE * collateral)
                 .max(fee - collateral);
             (pnl, fee)
         }

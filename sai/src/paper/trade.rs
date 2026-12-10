@@ -417,9 +417,7 @@ impl Change {
         snapshot: &Snapshot,
         params: Option<&RuleParams>,
     ) -> Result<EventKind, SaiError> {
-        let mut order = self.order(run, id)?.clone();
-        order.reference_price = snapshot.price;
-        order.placed_block = snapshot.block;
+        let order = self.order(run, id)?;
         let position_id = id.to_owned();
         let event = match self {
             Self::Cancel => EventKind::OrderCancelled {
@@ -450,8 +448,11 @@ impl Change {
                     EventKind::PositionPartiallyClosed(close)
                 }
             }
-            Self::Tpsl { tp, sl } => {
+            Self::Tpsl { mut tp, sl } => {
                 let position = position(run, id)?;
+                if let PricePatch::Set(price) = &mut tp {
+                    *price = capped_take_profit(position, *price);
+                }
                 let changed_price = |patch: &PricePatch| match patch {
                     PricePatch::Set(price) => Some(*price),
                     _ => None,
@@ -462,24 +463,27 @@ impl Change {
                     changed_price(&tp),
                     changed_price(&sl),
                 )?;
-                order.tp = tp.apply(order.tp);
-                order.sl = sl.apply(order.sl);
+                let armed_block = snapshot.block.max(position.armed_block).max(position.opened_block);
+                let tp_armed_block = (!matches!(tp, PricePatch::Keep)).then_some(armed_block);
+                let sl_armed_block = (!matches!(sl, PricePatch::Keep)).then_some(armed_block);
                 EventKind::TpslChanged {
                     position_id,
-                    tp: order.tp,
-                    sl: order.sl,
-                    armed_block: snapshot
-                        .block
-                        .max(position.armed_block)
-                        .max(position.opened_block),
+                    tp: tp.apply(order.tp),
+                    sl: sl.apply(order.sl),
+                    armed_block,
+                    tp_armed_block,
+                    sl_armed_block,
                 }
             }
             Self::Leverage(leverage) => {
-                check_leverage(leverage, required_params(params)?)?;
-                let collateral_usd = position(run, id)?.collateral_at_leverage(leverage);
+                let mut projected = position(run, id)?.clone();
+                let collateral_usd = projected.collateral_at_leverage(leverage);
                 if collateral_usd - order.collateral_usd > run.available_usd() {
                     return Err(invalid("Insufficient available paper balance"));
                 }
+                projected.order.leverage = leverage;
+                projected.order.collateral_usd = collateral_usd;
+                rules::validate_position_change(&projected, snapshot.price, required_params(params)?)?;
                 EventKind::LeverageChanged {
                     position_id,
                     leverage,
@@ -495,9 +499,9 @@ impl Change {
                     }
                     delta = delta.signum() * delta.abs().min(room);
                 }
-                let position = position(run, id)?;
+                let mut projected = position(run, id)?.clone();
                 let collateral_usd = order.collateral_usd + delta;
-                if collateral_usd <= position.open_fee_usd {
+                if collateral_usd <= projected.open_fee_usd {
                     return Err(invalid(
                         "Keep some margin in the position; close the position to exit",
                     ));
@@ -505,8 +509,10 @@ impl Change {
                 if delta > run.available_usd() {
                     return Err(invalid("Insufficient available paper balance"));
                 }
-                let leverage = position.leverage_at_collateral(collateral_usd);
-                check_leverage(leverage, required_params(params)?)?;
+                let leverage = projected.leverage_at_collateral(collateral_usd);
+                projected.order.leverage = leverage;
+                projected.order.collateral_usd = collateral_usd;
+                rules::validate_position_change(&projected, snapshot.price, required_params(params)?)?;
                 EventKind::MarginChanged {
                     position_id,
                     collateral_usd,
@@ -572,11 +578,12 @@ struct Snapshot {
     min_size: f64,
 }
 
-fn check_leverage(leverage: f64, params: &RuleParams) -> Result<(), SaiError> {
-    if !(params.min_leverage..=params.max_leverage).contains(&leverage) {
-        return Err(invalid("Leverage is outside the market limits"));
+fn capped_take_profit(position: &Position, price: f64) -> f64 {
+    let limit = position.entry_price * rules::MAX_PROFIT_MULTIPLE / position.order.leverage;
+    match position.order.side {
+        events::Side::Long => price.min(position.entry_price + limit),
+        events::Side::Short => price.max(position.entry_price - limit),
     }
-    Ok(())
 }
 
 fn snapshot(

@@ -241,6 +241,10 @@ pub enum EventKind {
         #[serde(default, deserialize_with = "optional_decimal")]
         sl: Option<f64>,
         armed_block: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tp_armed_block: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sl_armed_block: Option<u64>,
     },
     LeverageChanged {
         position_id: String,

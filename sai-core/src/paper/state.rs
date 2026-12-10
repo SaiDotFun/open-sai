@@ -42,6 +42,8 @@ pub struct Position {
     pub open_fee_usd: f64,
     pub fill_slippage_usd: f64,
     pub armed_block: u64,
+    pub tp_armed_block: u64,
+    pub sl_armed_block: u64,
 }
 
 impl Position {
@@ -199,6 +201,8 @@ impl Run {
                             open_fee_usd: *fee_usd,
                             fill_slippage_usd: *fill_slippage_usd,
                             armed_block: *block,
+                            tp_armed_block: *block,
+                            sl_armed_block: *block,
                         },
                     );
                 }
@@ -237,11 +241,24 @@ impl Run {
                 tp,
                 sl,
                 armed_block,
+                tp_armed_block,
+                sl_armed_block,
             } => {
                 if let Some(position) = self.positions.get_mut(position_id) {
                     position.order.tp = *tp;
                     position.order.sl = *sl;
                     position.armed_block = *armed_block;
+                    if tp_armed_block.is_none() && sl_armed_block.is_none() {
+                        position.tp_armed_block = *armed_block;
+                        position.sl_armed_block = *armed_block;
+                    } else {
+                        if let Some(block) = tp_armed_block {
+                            position.tp_armed_block = *block;
+                        }
+                        if let Some(block) = sl_armed_block {
+                            position.sl_armed_block = *block;
+                        }
+                    }
                 }
             }
             EventKind::LeverageChanged {

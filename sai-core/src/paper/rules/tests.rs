@@ -62,6 +62,8 @@ fn position(id: &str, side: Side, entry_price: f64) -> Position {
         open_fee_usd: 0.5,
         fill_slippage_usd: 0.0,
         armed_block: write(38).block,
+        tp_armed_block: write(38).block,
+        sl_armed_block: write(38).block,
     }
 }
 
@@ -103,6 +105,8 @@ fn journal(
                 tp: position.order.tp,
                 sl: position.order.sl,
                 armed_block: position.armed_block,
+                tp_armed_block: None,
+                sl_armed_block: None,
             }));
         }
     }
@@ -700,4 +704,61 @@ fn closing_caps_gross_profit_at_nine_times_remaining_collateral() {
     let close =
         close_position(&position, &mark, CloseType::User, &params()).unwrap();
     assert_eq!((close.pnl_usd, close.fee_usd), (855.0, 4.75));
+}
+
+#[test]
+fn review_3_leverage_and_margin_reject_liquidation_at_the_projected_size() {
+    let mut original = position("long", Side::Long, 100.0);
+    original.order.leverage = 5.0;
+    original.open_fee_usd = 0.0;
+    let (_dir, paths) = journal(1000.0, 2, vec![], vec![original]);
+    let book = fold(&read(&paths).unwrap());
+    let original = &book.current_run("local").unwrap().positions["long"];
+    assert!(validate_position_change(original, 90.0, &params()).is_ok());
+
+    let mut leverage_edit = original.clone();
+    leverage_edit.order.collateral_usd = original.collateral_at_leverage(20.0);
+    leverage_edit.order.leverage = 20.0;
+    assert_eq!(leverage_edit.order.collateral_usd, 25.0);
+
+    let mut margin_edit = original.clone();
+    margin_edit.order.collateral_usd = 25.0;
+    margin_edit.order.leverage = original.leverage_at_collateral(25.0);
+    for projection in [leverage_edit, margin_edit] {
+        assert!(validate_position_change(&projection, 90.0, &params()).is_err());
+        let threshold = liquidation_price(&projection).unwrap();
+        assert!(validate_position_change(&projection, threshold, &params()).is_err());
+        assert!(validate_position_change(&projection, 100.0, &params()).is_ok());
+    }
+
+    let mut over_limit = original.clone();
+    over_limit.order.leverage = 101.0;
+    assert!(validate_position_change(&over_limit, 100.0, &params()).unwrap_err().message.contains("market limits"));
+}
+
+#[test]
+fn review_4_tp_only_edit_preserves_sl_crossing_until_b_plus_two() {
+    let mut position = position("long", Side::Long, 100.0);
+    position.order.leverage = 2.0;
+    position.order.tp = Some(130.0);
+    position.order.sl = Some(95.0);
+    let (_dir, paths) = journal(1000.0, 2, vec![], vec![position]);
+    let book = fold(&read(&paths).unwrap());
+    let mut triggers = TriggerState::default();
+    let crossing = PriceWrite { price: 94.0, ..write(46) };
+    assert!(on_price(&book, &crossing, &params(), &mut triggers).is_empty());
+    append(&paths, &[event(EventKind::TpslChanged {
+        position_id: "long".into(),
+        tp: Some(125.0),
+        sl: Some(95.0),
+        armed_block: crossing.block + 1,
+        tp_armed_block: Some(crossing.block + 1),
+        sl_armed_block: None,
+    })]).unwrap();
+    let book = fold(&read(&paths).unwrap());
+    let confirmation = PriceWrite { block: crossing.block + 2, ..crossing };
+    let events = on_price(&book, &confirmation, &params(), &mut triggers);
+    assert!(matches!(&events[..], [Event {
+        kind: EventKind::PositionClosed(Close { close_type: CloseType::Sl, price: 95.0, .. }), ..
+    }]));
 }

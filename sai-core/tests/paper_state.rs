@@ -77,6 +77,8 @@ fn paper_fold_projects_fills_margin_cash_and_history_by_account_and_run() {
             tp: None,
             sl: Some(90.0),
             armed_block: 15,
+            tp_armed_block: None,
+            sl_armed_block: None,
         }),
         local(EventKind::LeverageChanged {
             position_id: "position-a".into(),

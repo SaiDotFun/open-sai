@@ -331,6 +331,8 @@ fn journal() -> TempDir {
             tp: Some(50_000.0),
             sl: Some(45_000.0),
             armed_block: 51_882_140,
+            tp_armed_block: None,
+            sl_armed_block: None,
         },
     );
     push(
