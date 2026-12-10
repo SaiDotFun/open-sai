@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use super::{
     engine::PriceWrite,
     events::{Close, CloseType, Event, EventKind, Origin, Side},
-    rules::MAX_PROFIT_MULTIPLIER,
+    rules::{MAX_PROFIT_MULTIPLIER, remaining_collateral, unrealized_pnl_usd},
     state::{PaperBook, Position, Run, fold_into},
 };
 
@@ -137,23 +137,9 @@ fn mark_position(
     inclusive: bool,
 ) -> Option<f64> {
     tape.mark(position, time, inclusive).map(|price| {
-        let remaining = (position.order.collateral_usd - position.open_fee_usd).max(0.0);
-        position_pnl(
-            position.order.side,
-            position.entry_price,
-            price,
-            position.order.collateral_usd * position.order.leverage,
-        )
-        .min(MAX_PROFIT_MULTIPLIER * remaining)
+        unrealized_pnl_usd(position, price)
+            .min(MAX_PROFIT_MULTIPLIER * remaining_collateral(position))
     })
-}
-
-fn position_pnl(side: Side, entry: f64, price: f64, notional: f64) -> f64 {
-    let difference = match side {
-        Side::Long => price - entry,
-        Side::Short => entry - price,
-    };
-    difference / entry * notional
 }
 
 fn valuation(run: &Run, tape: &PriceTape, time: Time, inclusive: bool) -> Valuation {

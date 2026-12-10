@@ -91,7 +91,7 @@ fn report_cli_scopes_the_current_run_and_compares_historical_runs() {
     assert_eq!(pnl["runId"], "two");
     assert_eq!(pnl["startingCapitalUsd"], 2000.0);
     assert_eq!(pnl["groups"][0]["positionId"], "position-1");
-    assert!((pnl["equityUsd"].as_f64().unwrap() - 2000.385).abs() < 1e-8);
+    assert!((pnl["equityUsd"].as_f64().unwrap() - 2000.3821145833333).abs() < 1e-8);
 
     let equity = success(
         home.path(),
