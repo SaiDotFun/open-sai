@@ -126,6 +126,14 @@ pub fn update<T>(
             if complete_len == 0 {
                 paths::sync_parent(&paths.journal)?;
                 paths::sync_parent(&paths.root)?;
+                // The log thread can create the profile before the journal opens it.
+                if let Some(profile) = paths
+                    .root
+                    .parent()
+                    .filter(|path| !path.as_os_str().is_empty())
+                {
+                    paths::sync_parent(profile)?;
+                }
             }
             Ok(())
         });

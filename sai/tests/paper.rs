@@ -268,6 +268,45 @@ fn paper_logging_and_errors_never_open_session_files() {
         );
         assert!(matches!(reader.next(), Err(Errno::AGAIN)));
     }
+
+    for name in ["active-account", "sessions.lock"] {
+        let file = path.join("trader").join(name);
+        let backup = file.with_extension("backup");
+        fs::rename(&file, &backup).unwrap();
+        std::os::unix::fs::symlink("sessions.json", &file).unwrap();
+        let output = sai(path)
+            .env("SAI_LOG", "true")
+            .args(["paper", "runs"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(matches!(reader.next(), Err(Errno::AGAIN)));
+        fs::remove_file(&file).unwrap();
+        fs::rename(backup, file).unwrap();
+    }
+}
+
+#[test]
+fn paper_first_init_with_logging_creates_a_nested_profile() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("profiles").join("fresh");
+    let output = sai(&home)
+        .env("SAI_LOG", "true")
+        .args(["--json", "paper", "init"])
+        .output()
+        .unwrap();
+    let book = fold(&read(&PaperPaths::new(&home)).unwrap());
+    assert_eq!(
+        success(&output)["runId"],
+        book.current_run("local").unwrap().id
+    );
+    assert!(home.join("logs").read_dir().unwrap().any(|entry| {
+        entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with("cli-")
+    }));
 }
 
 #[test]

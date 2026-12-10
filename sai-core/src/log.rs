@@ -284,7 +284,7 @@ impl LogWriter {
             env,
             Some(Uuid::new_v4().simple().to_string()),
             settings::log_keep_days,
-            LogDir::open,
+            LogDir::open_paper,
             false,
         )
     }

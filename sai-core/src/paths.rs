@@ -19,12 +19,20 @@ enum Existing {
 }
 
 pub(crate) fn profile(path: &Path) -> io::Result<()> {
+    profile_with_sync(path, false)
+}
+
+pub(crate) fn profile_durable(path: &Path) -> io::Result<()> {
+    profile_with_sync(path, true)
+}
+
+fn profile_with_sync(path: &Path, durable: bool) -> io::Result<()> {
     let path = if path.as_os_str().is_empty() {
         Path::new(".")
     } else {
         path
     };
-    private_directory(path, Existing::Preserve, false)
+    private_directory(path, Existing::Preserve, durable)
 }
 
 pub(crate) fn managed(path: &Path) -> io::Result<()> {
@@ -59,6 +67,9 @@ fn private_directory(path: &Path, existing: Existing, durable: bool) -> io::Resu
         Ok(()) => true,
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
             if matches!(existing, Existing::Ignore) {
+                if durable {
+                    sync_parent(path)?;
+                }
                 return Ok(());
             }
             false

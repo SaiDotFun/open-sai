@@ -56,6 +56,20 @@ impl ActiveAccount {
     }
 }
 
+fn open_account_metadata(path: &Path) -> io::Result<fs::File> {
+    use rustix::fs::{Mode, OFlags, open};
+
+    let file = fs::File::from(open(
+        path,
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?);
+    if !file.metadata()?.is_file() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(file)
+}
+
 /// A stored account session. Call `summary` to display it without the token.
 #[derive(Deserialize, Serialize)]
 #[serde(remote = "Session")]
@@ -331,7 +345,7 @@ impl Storage<'_> {
     pub fn active_address(&self) -> io::Result<Option<String>> {
         use std::io::Read;
 
-        let _lock = match crate::files::open_regular(&self.trader.join("sessions.lock")) {
+        let _lock = match open_account_metadata(&self.trader.join("sessions.lock")) {
             Ok(file) => {
                 file.lock_shared()?;
                 Some(file)
@@ -352,7 +366,7 @@ impl Storage<'_> {
             }
             Err(error) => return Err(error),
         };
-        let file = match crate::files::open_regular(&self.trader.join(ACTIVE_ACCOUNT)) {
+        let file = match open_account_metadata(&self.trader.join(ACTIVE_ACCOUNT)) {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(stale()),
             Err(error) => return Err(error),
