@@ -240,7 +240,7 @@ def test_native_margin_cap_uses_fixed_usd(
         assert preview["quote"]["maxCollateralUsd"] == "10.5000009"
         assert preview["previewDigest"] == preview_digest(preview)
         text = subprocess.run(
-            [*cli_pair[1], *command],
+            [*cli_pair[1], "--text", *command],
             cwd=home,
             env=child_env(home, endpoints),
             capture_output=True,

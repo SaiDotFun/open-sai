@@ -548,6 +548,7 @@ def test_mcp_install_rejects_explicit_launcher_before_reporting(
     text = run_cli(
         rust,
         tmp_path,
+        "--text",
         "mcp",
         "install",
         "claude",

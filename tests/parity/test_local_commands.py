@@ -1404,7 +1404,8 @@ def test_malformed_endpoints(
     outputs = []
     for index, cli in enumerate(local_pair):
         root = tmp_path / str(index)
-        result = invoke(cli, root, *args)
+        text = ("--text",) if index == 1 and "--json" not in args else ()
+        result = invoke(cli, root, *text, *args)
         assert result.returncode == 2
         assert not (root / "sai-home").exists()
         outputs.append((result.stdout, result.stderr))
