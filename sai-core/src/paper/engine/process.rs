@@ -94,7 +94,10 @@ pub(super) struct EngineLock {
 pub(super) fn register_owner(paths: &PaperPaths, engine: File) -> io::Result<EngineLock> {
     let owner = journal::open_for_append(&owner_path(paths))?;
     fcntl_lock(&owner, FlockOperation::NonBlockingLockExclusive)?;
-    Ok(EngineLock { _owner: owner, _engine: engine })
+    Ok(EngineLock {
+        _owner: owner,
+        _engine: engine,
+    })
 }
 
 fn owner(file: &File) -> io::Result<Option<Pid>> {
@@ -121,7 +124,10 @@ pub fn stop(paths: &PaperPaths) -> io::Result<()> {
             Err(TryLockError::Error(error)) => return Err(error),
         }
         if Instant::now() >= deadline {
-            return Err(io::Error::new(io::ErrorKind::TimedOut, "paper engine owner unavailable"));
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "paper engine owner unavailable",
+            ));
         }
         thread::sleep(POLL);
     };
@@ -155,7 +161,10 @@ pub fn stop(paths: &PaperPaths) -> io::Result<()> {
     let mut forced = false;
     while owner(&identity)? == Some(pid) {
         if Instant::now() >= deadline {
-            return Err(io::Error::new(io::ErrorKind::TimedOut, "paper engine did not exit"));
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "paper engine did not exit",
+            ));
         }
         if !forced && Instant::now() >= graceful {
             // A synchronous journal wait can prevent the engine from handling TERM.
@@ -182,7 +191,7 @@ fn start(paths: &PaperPaths, settings: &Settings) -> io::Result<()> {
         .ok_or_else(|| io::Error::other("missing SAI_HOME"))?;
     let mut command = Command::new(std::env::current_exe()?);
     command
-        .args(["paper", "engine", "run"])
+        .args(["--as", "local", "paper", "engine", "run"])
         .env("SAI_HOME", home)
         .env("SAI_ENDPOINT", settings.endpoint())
         .env("SAI_WS_ENDPOINT", settings.ws_endpoint())

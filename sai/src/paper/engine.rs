@@ -8,7 +8,8 @@ use std::{
 use clap::Subcommand;
 use sai_core::{
     errors::{Code, SaiError},
-    paper::{account::resolve, engine as core, journal::PaperPaths},
+    keeper::is_evm_address,
+    paper::{engine as core, journal::PaperPaths},
 };
 use serde_json::{Value, json};
 
@@ -105,7 +106,11 @@ pub(crate) fn tape(ctx: &PaperCtx, args: TapeCommand) -> Result<Value, SaiError>
 }
 
 pub(crate) fn stop_cli(home: &Path, requested: Option<&str>, json: bool) -> Result<(), SaiError> {
-    let account = requested.map_or_else(|| Ok("local".into()), |name| resolve(home, Some(name)))?;
+    let account = match requested {
+        None | Some("local") => "local".into(),
+        Some(address) if is_evm_address(address) => address.to_ascii_lowercase(),
+        Some(_) => return Err(SaiError::usage("Expected an EVM address or local for --as.")),
+    };
     let mut value = stop(&PaperPaths::new(home))?;
     value["mode"] = json!("paper");
     value["account"] = json!(account);
