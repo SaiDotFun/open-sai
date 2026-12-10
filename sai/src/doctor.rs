@@ -148,7 +148,7 @@ pub(crate) fn start_log_writer(env: Environment) -> Option<sai_core::log::LogWri
 
 #[cfg(windows)]
 pub(crate) fn start_log_writer(env: Environment) -> Option<sai_core::log::LogWriter> {
-    files::verify_profile_directory(&env.home).ok()?;
+    files::verify_profile_owner(&env.home).ok()?;
     files::verify_profile_directory(&env.home.join("logs")).ok()?;
     sai_core::log::LogWriter::start_diagnostic_command(env)
 }

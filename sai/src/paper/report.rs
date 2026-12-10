@@ -17,7 +17,6 @@ use sai_core::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tempfile::NamedTempFile;
 
 use super::PaperCtx;
 
@@ -399,7 +398,7 @@ fn write_exports(dir: &Path, format: ExportFormat, data: report::Export) -> io::
     let mut pending = Vec::new();
     for (name, rows, columns) in tables {
         let path = dir.join(format!("{name}.{}", format.extension()));
-        let mut file = NamedTempFile::new_in(dir)?;
+        let mut file = sai_core::files::private_tempfile(dir, ".paper-export-")?;
         let mut writer = BufWriter::new(file.as_file_mut());
         match format {
             ExportFormat::Jsonl => {

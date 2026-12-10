@@ -91,6 +91,11 @@ fn private_directory(path: &Path, existing: Existing, durable: bool) -> io::Resu
     };
     #[cfg(unix)]
     let reparse = info.is_symlink();
+    #[cfg(windows)]
+    if reparse && matches!(existing, Existing::Preserve) && crate::files::windows::is_junction(path)
+    {
+        return Ok(());
+    }
     if reparse {
         return Err(io::Error::other(format!(
             "{} is a symlink or reparse point",

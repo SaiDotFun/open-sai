@@ -25,10 +25,13 @@ fn reparse(info: &Metadata) -> bool {
 
 pub(super) fn trader_links(home: &Path, files: &[&str]) -> Vec<PathBuf> {
     let root = home.join("trader");
-    for path in [home, &root] {
-        if path.symlink_metadata().is_ok_and(|info| reparse(&info)) {
-            return vec![path.to_owned()];
-        }
+    if home.symlink_metadata().is_ok_and(|info| reparse(&info))
+        && !sai_core::files::windows::is_junction(home)
+    {
+        return vec![home.to_owned()];
+    }
+    if root.symlink_metadata().is_ok_and(|info| reparse(&info)) {
+        return vec![root];
     }
     files
         .iter()
@@ -55,9 +58,9 @@ pub(super) fn verify_profile_directory(path: &Path) -> io::Result<()> {
 }
 
 pub(super) fn verify_profile_owner(home: &Path) -> io::Result<()> {
-    // Windows profile files inherit ACLs. The Unix permission repair has no
-    // Windows equivalent here, so only validate that these are directories.
-    verify_profile_directory(home)?;
+    if !sai_core::files::windows::is_junction(home) {
+        verify_profile_directory(home)?;
+    }
     verify_profile_directory(&home.join("trader"))
 }
 

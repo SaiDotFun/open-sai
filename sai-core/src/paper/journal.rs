@@ -152,7 +152,7 @@ pub(super) fn open_lock(path: &Path) -> io::Result<File> {
     #[cfg(unix)]
     return open_file(path, OFlags::RDWR | OFlags::CREATE);
     #[cfg(windows)]
-    return open_windows(path, true, false);
+    return crate::files::windows::open_private(path, false);
 }
 
 pub(super) fn open_for_append(path: &Path) -> io::Result<File> {
@@ -160,7 +160,7 @@ pub(super) fn open_for_append(path: &Path) -> io::Result<File> {
     return open_file(path, OFlags::RDWR | OFlags::APPEND | OFlags::CREATE);
     #[cfg(windows)]
     // Windows append-only handles cannot truncate a torn write.
-    return open_windows(path, true, false);
+    return crate::files::windows::open_private(path, false);
 }
 
 pub(super) fn seek_append(_file: &mut File) -> io::Result<()> {
@@ -174,24 +174,20 @@ pub(super) fn seek_append(_file: &mut File) -> io::Result<()> {
 
 #[cfg(windows)]
 pub(super) fn open_log(path: &Path) -> io::Result<File> {
-    open_windows(path, true, true)
+    crate::files::windows::open_private(path, true)
 }
 
 #[cfg(unix)]
 pub(super) use open_for_append as open_log;
 
 #[cfg(windows)]
-fn open_windows(path: &Path, writable: bool, append: bool) -> io::Result<File> {
+fn open_windows(path: &Path) -> io::Result<File> {
     use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
     const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
     const REPARSE_POINT: u32 = 0x400;
 
-    // Windows inherits the profile directory's ACL when creating a file.
     let file = File::options()
         .read(true)
-        .write(writable && !append)
-        .append(append)
-        .create(writable)
         .custom_flags(OPEN_REPARSE_POINT)
         .open(path)?;
     let info = file.metadata()?;
@@ -224,7 +220,7 @@ pub(super) fn open_if_present(path: &Path) -> io::Result<Option<File>> {
     #[cfg(unix)]
     let opened = open_file(path, OFlags::RDONLY);
     #[cfg(windows)]
-    let opened = open_windows(path, false, false);
+    let opened = open_windows(path);
     match opened {
         Ok(file) => Ok(Some(file)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),

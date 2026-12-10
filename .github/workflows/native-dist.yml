@@ -162,8 +162,15 @@ jobs:
           Expand-Archive -LiteralPath $archive.FullName -DestinationPath $unpacked
           $sai = Join-Path $unpacked 'sai.exe'
           $env:SAI_HOME = Join-Path $env:RUNNER_TEMP 'sai paper profile'
+          $profile = Join-Path $env:RUNNER_TEMP 'sai paper data'
+          $null = New-Item -ItemType Directory -Path $profile
+          $null = New-Item -ItemType Junction -Path $env:SAI_HOME -Target $profile
           & $sai --version
+          & $sai config set paper.capital_usd 10000
           & $sai paper init
+          if (!(Test-Path (Join-Path $profile 'paper/journal.jsonl'))) {
+            throw 'The paper journal was not written through the profile junction'
+          }
           try {
             & $sai paper engine start
             $prices = & $sai market prices
@@ -171,10 +178,12 @@ jobs:
           } finally {
             & $sai paper engine stop
           }
-      - name: Smoke the Windows intent ledger
+      - name: Smoke Windows profile storage
         shell: pwsh
         run: |
           $env:SAI_HOME = Join-Path $env:RUNNER_TEMP 'sai ledger profile'
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo test --locked -p sai-core --test storage sessions_are_private_and_reads_do_not_create_files
           cargo test --locked -p sai-core --test storage migrates_v0_rows_and_rejects_future_schemas
       - name: Rehearse Windows installation and update
         shell: pwsh

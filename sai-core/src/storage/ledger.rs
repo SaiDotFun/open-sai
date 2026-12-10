@@ -203,6 +203,24 @@ impl Storage<'_> {
             let path = self.directory()?.join(LEDGER_FILE);
             // Closing a separate descriptor would release this process's SQLite
             // POSIX locks. The enclosing directory is private even on first open.
+            #[cfg(windows)]
+            {
+                use crate::files::windows;
+                let directory = path.parent().expect("ledger has a directory");
+                windows::restrict_directory(directory)?;
+                drop(windows::open_private(&path, false)?);
+                for sidecar in [
+                    "intents.sqlite3-wal",
+                    "intents.sqlite3-shm",
+                    "intents.sqlite3-journal",
+                ] {
+                    match windows::read_private(&directory.join(sidecar)) {
+                        Ok(_) => {}
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                        Err(error) => return Err(error.into()),
+                    }
+                }
+            }
             let connection = Connection::open(&path)?;
             #[cfg(unix)]
             fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;

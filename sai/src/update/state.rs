@@ -11,7 +11,6 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use chrono::{SecondsFormat, Utc};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
-use tempfile::NamedTempFile;
 
 const STATE: &str = "update.json";
 const STATE_LOCK: &str = "update.lock";
@@ -115,7 +114,7 @@ pub(super) fn atomic_json(path: &Path, value: &impl Serialize) -> io::Result<()>
     let parent = path
         .parent()
         .ok_or_else(|| io::Error::other("missing parent directory"))?;
-    let mut temp = NamedTempFile::new_in(parent)?;
+    let mut temp = sai_core::files::private_tempfile(parent, ".update-")?;
     serde_json::to_writer(&mut temp, value)?;
     temp.write_all(b"\n")?;
     temp.as_file().sync_all()?;

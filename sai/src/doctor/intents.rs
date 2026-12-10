@@ -1,13 +1,16 @@
 use std::{
     collections::HashSet,
-    fs::{Metadata, OpenOptions},
+    fs::Metadata,
     io,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
 #[cfg(unix)]
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::{
+    fs::OpenOptions,
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
+};
 
 use rusqlite::Connection;
 use sai_core::{
@@ -104,10 +107,16 @@ fn copy_snapshot(
                     }
                     _ => break,
                 };
+                #[cfg(unix)]
                 let mut options = OpenOptions::new();
+                #[cfg(unix)]
                 options.write(true).create_new(true);
                 #[cfg(unix)]
                 options.mode(0o600);
+                #[cfg(windows)]
+                let mut target = sai_core::files::windows::create_private(&dir.path().join(name))
+                    .map_err(|_| SnapshotError::Unreadable)?;
+                #[cfg(unix)]
                 let mut target = options
                     .open(dir.path().join(name))
                     .map_err(|_| SnapshotError::Unreadable)?;

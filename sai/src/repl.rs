@@ -423,12 +423,8 @@ fn open_history(directory: &Path) -> io::Result<File> {
         file.set_permissions(fs::Permissions::from_mode(0o600))?;
         Ok(file)
     }
-    #[cfg(not(unix))]
-    fs::OpenOptions::new()
-        .read(true)
-        .append(true)
-        .create(true)
-        .open(path)
+    #[cfg(windows)]
+    sai_core::files::windows::open_private(&path, true)
 }
 
 fn load_history(

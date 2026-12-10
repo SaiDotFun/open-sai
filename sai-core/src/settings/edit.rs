@@ -1,10 +1,12 @@
 use std::{
-    fs::OpenOptions,
     io::{self, Write},
     ops::Range,
     path::Path,
     sync::atomic::AtomicBool,
 };
+
+#[cfg(unix)]
+use std::fs::OpenOptions;
 
 use serde_json::Value;
 use toml_edit::{Item, Table};
@@ -48,25 +50,29 @@ pub fn edit_setting(
     };
 
     interrupt::check(interrupt).map_err(writing)?;
-    let mut options = OpenOptions::new();
-    options.read(true).write(true).create(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
     paths::profile(parent).map_err(writing)?;
-    let lock = options.open(parent.join(LOCK_NAME)).map_err(writing)?;
+    #[cfg(unix)]
+    let lock = {
+        use std::os::unix::fs::OpenOptionsExt;
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .open(parent.join(LOCK_NAME))
+            .map_err(writing)?
+    };
+    #[cfg(windows)]
+    let lock =
+        crate::files::windows::open_private(&parent.join(LOCK_NAME), false).map_err(writing)?;
     interrupt::lock(&lock, interrupt).map_err(writing)?;
     let text = read_raw_text(path)?;
     let Some(new) = edit(text.as_deref(), path, key, value)? else {
         return Ok(false);
     };
 
-    let mut temp = tempfile::Builder::new()
-        .prefix(".config-")
-        .tempfile_in(parent)
-        .map_err(writing)?;
+    let mut temp = crate::files::private_tempfile(parent, ".config-").map_err(writing)?;
     temp.write_all(new.as_bytes()).map_err(writing)?;
     interrupt::check(interrupt).map_err(writing)?;
     temp.persist(path).map_err(|error| writing(error.error))?;

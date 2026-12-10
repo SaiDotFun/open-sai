@@ -18,7 +18,6 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use tempfile::Builder;
 use zeroize::Zeroizing;
 
 use super::{SessionError, Storage, StorageError, StorageEvent, endpoint_origin, remove_if_exists};
@@ -238,7 +237,18 @@ fn session_error(message: &str) -> SessionError {
 }
 
 fn read_envelope(path: &Path) -> Result<Option<Value>, SessionError> {
-    match fs::read(path) {
+    #[cfg(unix)]
+    let bytes = fs::read(path);
+    #[cfg(windows)]
+    let bytes = {
+        use io::Read;
+        crate::files::windows::read_private(path).and_then(|mut file| {
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes)?;
+            Ok(bytes)
+        })
+    };
+    match bytes {
         Ok(bytes) => serde_json::from_slice(&bytes)
             .map(Some)
             .map_err(|_| session_error("Stored session is unreadable")),
@@ -305,6 +315,36 @@ fn load_v2(envelope: &Value) -> Result<Accounts, SessionError> {
 }
 
 impl Storage<'_> {
+    #[cfg(windows)]
+    pub fn restrict_session_files(&self) -> io::Result<()> {
+        self.verify_trader_directory()?;
+        for name in [SESSIONS, LEGACY_SESSION] {
+            match crate::files::windows::read_private(&self.trader.join(name)) {
+                Ok(_) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    fn verify_trader_directory(&self) -> io::Result<()> {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+
+        match self.trader.symlink_metadata() {
+            Ok(info)
+                if info.is_dir() && info.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0 =>
+            {
+                Ok(())
+            }
+            Ok(_) => Err(io::ErrorKind::PermissionDenied.into()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+
     pub fn load_accounts(&self) -> Result<Accounts, StorageError> {
         let accounts = self.read_accounts().map_err(StorageError::SessionData)?;
         if accounts
@@ -317,6 +357,9 @@ impl Storage<'_> {
     }
 
     fn read_accounts(&self) -> Result<Accounts, SessionError> {
+        #[cfg(windows)]
+        self.verify_trader_directory()
+            .map_err(|_| session_error("Stored session directory is unreadable"))?;
         let path = self.trader.join(SESSIONS);
         let fields = match read_envelope(&path)? {
             Some(fields) => fields,
@@ -365,9 +408,7 @@ impl Storage<'_> {
             nonce: STANDARD.encode(nonce),
             ciphertext: STANDARD.encode(&*plaintext),
         };
-        let mut temp = Builder::new()
-            .prefix(".sessions-")
-            .tempfile_in(&self.trader)?;
+        let mut temp = crate::files::private_tempfile(&self.trader, ".sessions-")?;
         serde_json::to_writer(temp.as_file_mut(), &envelope).map_err(io::Error::other)?;
         temp.persist(self.trader.join(SESSIONS))
             .map_err(|error| error.error)?;

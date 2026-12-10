@@ -195,7 +195,16 @@ impl LogDir {
         Ok(file)
     }
 
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    fn private_file(&self, name: &str, exclusive: bool) -> io::Result<File> {
+        let path = self.0.join(name);
+        if exclusive {
+            return crate::files::windows::create_private(&path);
+        }
+        crate::files::windows::open_private(&path, true)
+    }
+
+    #[cfg(not(any(unix, windows)))]
     fn private_file(&self, name: &str, exclusive: bool) -> io::Result<File> {
         let target = self.0.join(name);
         if let Ok(info) = fs::symlink_metadata(&target)
@@ -267,7 +276,10 @@ impl LogDir {
     }
 
     pub(super) fn read_endpoint_key(&self) -> io::Result<[u8; 32]> {
+        #[cfg(unix)]
         let file = self.read_file(ENDPOINT_KEY)?;
+        #[cfg(windows)]
+        let file = crate::files::windows::read_private(&self.0.join(ENDPOINT_KEY))?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

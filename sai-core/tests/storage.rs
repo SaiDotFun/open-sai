@@ -20,6 +20,30 @@ const ENDPOINT: &str = "http://127.0.0.1:9345/query";
 const ADDR: &str = "0xABCD";
 const KIND: &str = "CLOSE_POSITION";
 
+#[cfg(windows)]
+fn expect_owner_only(path: &std::path::Path) {
+    let output = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command",
+            "$acl = Get-Acl -LiteralPath $env:SAI_TEST_FILE;              $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User;              $rules = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]));              if (!$acl.AreAccessRulesProtected -or $rules.Count -ne 1 -or                  $rules[0].IdentityReference -ne $sid -or $rules[0].IsInherited -or                  $acl.GetOwner([Security.Principal.SecurityIdentifier]) -ne $sid) { exit 1 }"])
+        .env("SAI_TEST_FILE", path)
+        .output().unwrap();
+    assert!(
+        output.status.success(),
+        "unexpected file permissions for {}: {output:?}",
+        path.display()
+    );
+}
+
+#[cfg(windows)]
+fn grant_read(path: &std::path::Path, grant: &str) {
+    let output = Command::new("icacls.exe")
+        .arg(path)
+        .args(["/grant", grant])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+}
+
 #[test]
 fn sessions_are_private_and_reads_do_not_create_files() {
     let home = tempdir().unwrap();
@@ -27,6 +51,12 @@ fn sessions_are_private_and_reads_do_not_create_files() {
     let trader = home.path().join("trader");
     assert_eq!(storage.load_accounts().unwrap().iter().count(), 0);
     assert!(!trader.exists());
+
+    #[cfg(windows)]
+    {
+        fs::create_dir(&trader).unwrap();
+        grant_read(&trader, "*S-1-1-0:(OI)(CI)(RX)");
+    }
 
     let fixture = "synthetic-session-token";
     let saved = AtomicBool::new(false);
@@ -62,7 +92,31 @@ fn sessions_are_private_and_reads_do_not_create_files() {
         fs::metadata(&path).unwrap().permissions().mode() & 0o777,
         0o600
     );
-    assert!(!fs::read_to_string(path).unwrap().contains(fixture));
+    assert!(!fs::read_to_string(&path).unwrap().contains(fixture));
+    #[cfg(windows)]
+    {
+        expect_owner_only(&path);
+        // Prove the parent grants broader access to an ordinary new file.
+        let inherited = trader.join("inherited.txt");
+        fs::write(&inherited, "ordinary file").unwrap();
+        let acl = Command::new("icacls.exe").arg(&inherited).output().unwrap();
+        assert!(acl.status.success());
+        assert!(String::from_utf8_lossy(&acl.stdout).contains("Everyone:(I)(RX)"));
+        grant_read(&path, "*S-1-1-0:(RX)");
+        let storage = Storage::new(home.path());
+        let accounts = storage.load_accounts().unwrap();
+        expect_owner_only(&path);
+        let session = accounts.iter().next().unwrap().0;
+        storage
+            .save_session(Session::new(
+                Zeroizing::new(fixture.into()),
+                session.addr().into(),
+                session.expires_at().into(),
+                ENDPOINT.into(),
+            ))
+            .unwrap();
+        expect_owner_only(&path);
+    }
     assert_eq!(fs::metadata(trader.join("sessions.lock")).unwrap().len(), 0);
     let storage = Storage::new(home.path());
     let loaded = storage

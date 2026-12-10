@@ -54,7 +54,7 @@ impl EngineStatus {
     }
 
     pub(super) fn save(&self, paths: &PaperPaths) -> io::Result<()> {
-        let mut file = tempfile::NamedTempFile::new_in(&paths.engine)?;
+        let mut file = crate::files::private_tempfile(&paths.engine, ".status-")?;
         serde_json::to_writer(&mut file, self)?;
         file.write_all(b"\n")?;
         file.as_file().sync_all()?;

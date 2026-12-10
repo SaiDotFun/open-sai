@@ -331,11 +331,13 @@ async fn sign_file(
 }
 
 fn write_challenge(path: &Path, typed: &Value) -> io::Result<()> {
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
     #[cfg(unix)]
-    options.mode(0o600);
-    // On Windows the file inherits the temporary directory's ACL.
-    let file = options.open(path)?;
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)?;
+    #[cfg(windows)]
+    let file = crate::files::windows::create_private(path)?;
     serde_json::to_writer(file, typed).map_err(io::Error::other)
 }
