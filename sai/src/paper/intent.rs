@@ -10,14 +10,13 @@ use sai_core::{
     paper::{
         account::resolve,
         events::{Event, EventKind, NonFillReason},
-        journal::read,
         state::fold,
     },
     wait::{self, Outcome},
 };
 use serde_json::{Value, json};
 
-use super::{PaperCtx, emit, journal_error};
+use super::{PaperCtx, emit};
 
 #[derive(Subcommand)]
 pub(crate) enum IntentCommand {
@@ -63,7 +62,7 @@ pub(crate) fn run(ctx: &PaperCtx, args: IntentCommand) -> Result<Value, SaiError
             (addr, Some(key), Some(wait::validate_timeout(seconds)?))
         }
     };
-    let events = read(&ctx.paths).map_err(journal_error)?;
+    let events = ctx.read_events()?;
     let account = match addr {
         Some(addr) => resolve(
             ctx.paths.root.parent().ok_or_else(SaiError::internal)?,
@@ -130,7 +129,7 @@ pub(super) fn wait_for(
 ) -> Result<Value, SaiError> {
     let started = Instant::now();
     loop {
-        let events = read(&ctx.paths).map_err(journal_error)?;
+        let events = ctx.read_events()?;
         let records = records(&events, account, run_id, Some(key));
         let record = records.first();
         let left = timeout.saturating_sub(started.elapsed());

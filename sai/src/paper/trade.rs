@@ -7,8 +7,8 @@ use sai_core::{
     log::EventContext,
     paper::{
         engine,
-        events::{self, Close, CloseType, Event, EventKind, MutationIntent, Order, Origin},
-        journal::{read, update},
+        events::{self, Close, CloseType, Event, EventKind, MutationIntent, Order},
+        journal::update,
         rules::{self, RuleParams},
         state::{PaperBook, Position, Run, fold},
     },
@@ -148,14 +148,6 @@ pub(crate) struct MarginArgs {
 }
 
 pub(crate) fn run(ctx: &PaperCtx, args: TradeCommand) -> Result<Value, SaiError> {
-    submit(ctx, args, Origin::Cli)
-}
-
-pub(crate) fn submit(
-    ctx: &PaperCtx,
-    args: TradeCommand,
-    origin: Origin,
-) -> Result<Value, SaiError> {
     let run_id = ctx.run_id.as_deref().ok_or_else(no_run)?;
     let (action, market, options) = prepare(ctx, args)?;
     let snapshot = snapshot(ctx, &market)?;
@@ -186,7 +178,7 @@ pub(crate) fn submit(
                     (kind, Some(mutation))
                 }
             };
-            let mut event = Event::new(&ctx.account, run_id, origin, kind);
+            let mut event = Event::new(&ctx.account, run_id, ctx.origin, kind);
             event.intent = mutation;
             Ok(event)
         })();
@@ -381,7 +373,7 @@ fn prepare(ctx: &PaperCtx, args: TradeCommand) -> Result<(Action, String, Submit
             (args.trade, Change::Margin { delta, cap })
         }
     };
-    let book = fold(&read(&ctx.paths).map_err(journal_error)?);
+    let book = fold(&ctx.read_events()?);
     let run = current_run(&book, ctx)?;
     let id = target.trade_id;
     let market = change.order(run, &id)?.market.clone();
