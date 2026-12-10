@@ -12,21 +12,39 @@ pub struct Event {
     pub account: String,
     pub run_id: String,
     pub origin: Origin,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent: Option<MutationIntent>,
     #[serde(flatten)]
     pub kind: EventKind,
 }
 
 impl Event {
-    pub fn new(account: &str, run_id: &str, origin: Origin, kind: EventKind) -> Self {
+    pub fn new(
+        account: &str,
+        run_id: &str,
+        origin: Origin,
+        kind: EventKind,
+    ) -> Self {
         Self {
             v: VERSION,
             ts: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
             account: account.into(),
             run_id: run_id.into(),
             origin,
+            intent: None,
             kind,
         }
     }
+}
+
+/// Correlates a CLI or MCP mutation and its receipt on the same journal line.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MutationIntent {
+    pub intent_key: String,
+    pub reference_price: f64,
+    pub placed_block: u64,
+    pub reason: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -109,7 +127,11 @@ pub struct Close {
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
 pub enum EventKind {
     RunStarted {
         capital_usd: f64,
