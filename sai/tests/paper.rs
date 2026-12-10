@@ -5,7 +5,7 @@ use std::{
 };
 
 use sai_core::paper::{
-    engine::PriceWrite,
+    engine::{PriceWrite, TapeWrite},
     events::{Event, EventKind, Order, OrderType, Origin, Side},
     journal::{PaperPaths, append, read},
     state::fold,
@@ -57,19 +57,23 @@ fn oracle() -> Vec<PriceWrite> {
     ORACLE_WRITES
         .lines()
         .map(|line| {
-            let write: Value = serde_json::from_str(line).unwrap();
+            let write: TapeWrite = serde_json::from_str(line).unwrap();
             PriceWrite {
-                market: write["symbol"].as_str().unwrap().into(),
-                price: write["price"].as_f64().unwrap(),
-                block: write["block"].as_u64().unwrap(),
-                ts: write["blockTs"].as_str().unwrap().into(),
+                market: write.symbol,
+                price: write.price,
+                block: write.block,
+                ts: write.block_ts.unwrap_or(write.seen_at).to_rfc3339(),
             }
         })
         .collect()
 }
 
 fn placed(write: &PriceWrite, order_id: &str, collateral_usd: f64, side: Side) -> EventKind {
-    EventKind::OrderPlaced(Order {
+    EventKind::OrderPlaced(order(write, order_id, collateral_usd, side))
+}
+
+fn order(write: &PriceWrite, order_id: &str, collateral_usd: f64, side: Side) -> Order {
+    Order {
         order_id: order_id.into(),
         market: write.market.clone(),
         side,
@@ -83,7 +87,66 @@ fn placed(write: &PriceWrite, order_id: &str, collateral_usd: f64, side: Side) -
         reference_price: write.price,
         placed_block: write.block,
         reason: None,
-    })
+    }
+}
+
+fn seed_reset(
+    paths: &PaperPaths,
+    market: &str,
+    price: f64,
+    leverage: f64,
+    open_fee: f64,
+) -> String {
+    let home = paths.root.parent().unwrap();
+    let initial = json(home, &["paper", "init"]);
+    let run_id = initial["runId"].as_str().unwrap();
+    let entry = PriceWrite {
+        market: market.into(),
+        price,
+        block: 14,
+        ts: "2026-12-10T08:36:40Z".into(),
+    };
+    let mut order = order(&entry, "position", 100.0, Side::Long);
+    order.leverage = leverage;
+    let event = |kind| Event::new("local", run_id, Origin::Cli, kind);
+    append(
+        paths,
+        &[
+            event(EventKind::OrderPlaced(order)),
+            event(EventKind::OrderFilled {
+                order_id: "position".into(),
+                position_id: "position".into(),
+                price,
+                block: entry.block,
+                fee_usd: open_fee,
+                fill_slippage_usd: 0.0,
+            }),
+        ],
+    )
+    .unwrap();
+    run_id.into()
+}
+
+fn write_tape(paths: &PaperPaths, marks: &[(u64, &str, f64)]) {
+    use std::io::Write;
+
+    fs::create_dir(&paths.prices).unwrap();
+    let mut tape = fs::File::create(paths.prices.join("2026-12-10.jsonl")).unwrap();
+    for &(token, symbol, price) in marks {
+        serde_json::to_writer(
+            &mut tape,
+            &TapeWrite {
+                token,
+                symbol: symbol.into(),
+                price,
+                block: 15,
+                block_ts: None,
+                seen_at: "2026-12-10T08:36:42Z".parse().unwrap(),
+            },
+        )
+        .unwrap();
+        writeln!(tape).unwrap();
+    }
 }
 
 #[test]
@@ -401,7 +464,7 @@ fn paper_reset_uses_latest_recorded_marks_and_releases_margin() {
         } else {
             entry.price - mark.price
         };
-        let expected_pnl = signed_move / entry.price * 200.0;
+        let expected_pnl = signed_move / entry.price * 198.0;
         assert_eq!(closed.close.price, mark.price);
         assert_eq!(closed.close.block, mark.block);
         assert!((closed.close.pnl_usd - expected_pnl).abs() < 1e-12);
@@ -447,7 +510,7 @@ fn paper_reset_breaks_tape_ties_by_file_order() {
     )
     .unwrap();
     let entry = PriceWrite {
-        market: "3".into(),
+        market: "BTC".into(),
         price: 100.0,
         block: 14,
         ts: "2026-12-10T08:36:40Z".into(),
@@ -474,6 +537,104 @@ fn paper_reset_breaks_tape_ties_by_file_order() {
     let closed = &book.accounts["local"].runs[run_id].closed_positions[0].close;
     assert_eq!(closed.price, 110.0);
     assert_eq!(closed.pnl_usd, 20.0);
+}
+
+#[test]
+fn paper_reset_settles_and_caps_pnl_on_remaining_collateral() {
+    for (mark, leverage, fee, pnl) in [
+        (90.0, 20.0, 0.0, -100.0),
+        (200.0, 20.0, 0.0, 900.0),
+        (110.0, 2.0, 10.0, 18.0),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path();
+        let paths = PaperPaths::new(path);
+        let run = seed_reset(&paths, "BTC", 100.0, leverage, fee);
+        write_tape(&paths, &[(3, "BTC", mark)]);
+
+        json(path, &["paper", "reset"]);
+        let book = fold(&read(&paths).unwrap());
+        let old = &book.accounts["local"].runs[&run];
+        let closed = &old.closed_positions[0].close;
+        assert_eq!(closed.price, mark);
+        assert_eq!(closed.pnl_usd, pnl);
+        assert_eq!(closed.fee_usd, 0.0);
+        assert_eq!(old.balance_usd, 10000.0 - fee + pnl);
+    }
+}
+
+#[test]
+fn paper_reset_maps_market_one_to_eth_token_four() {
+    use std::{
+        io::{BufRead, BufReader, Read, Write},
+        net::TcpListener,
+        thread,
+        time::Duration,
+    };
+
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path();
+    let paths = PaperPaths::new(path);
+    let run = seed_reset(&paths, "1", 1500.0, 2.0, 0.0);
+    write_tape(&paths, &[(1, "USDC", 1.0008), (4, "ETH", 1464.0)]);
+
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let endpoint = format!("http://{}/query", listener.local_addr().unwrap());
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let mut request = BufReader::new(&mut stream);
+        let mut length = None;
+        loop {
+            let mut line = String::new();
+            assert_ne!(request.read_line(&mut line).unwrap(), 0);
+            if line == "\r\n" {
+                break;
+            }
+            let lower = line.to_ascii_lowercase();
+            assert!(!lower.starts_with("authorization:"));
+            if let Some(value) = lower.strip_prefix("content-length:") {
+                length = Some(value.trim().parse().unwrap());
+            }
+        }
+        let mut body = vec![0; length.unwrap()];
+        request.read_exact(&mut body).unwrap();
+        let query: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(query["query"], sai_core::keeper::MARKETS);
+        let response = include_str!("../../cli/sai_cli/tests/fixtures/mainnet_markets_http.json");
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
+            response.len(),
+        ).unwrap();
+    });
+
+    json(path, &["--endpoint", &endpoint, "paper", "reset"]);
+    let book = fold(&read(&paths).unwrap());
+    let closed = &book.accounts["local"].runs[&run].closed_positions[0].close;
+    assert_eq!(closed.price, 1464.0);
+    assert!((closed.pnl_usd + 4.80).abs() < 1e-12);
+    assert_eq!(closed.fee_usd, 0.0);
+    server.join().unwrap();
+}
+
+#[test]
+fn paper_reset_accepts_core_tape_serialization() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path();
+    let paths = PaperPaths::new(path);
+    let run = seed_reset(&paths, "BTC", 100.0, 2.0, 0.0);
+    write_tape(&paths, &[(3, "BTC", 110.0)]);
+
+    json(path, &["paper", "reset"]);
+    let book = fold(&read(&paths).unwrap());
+    let closed = &book.accounts["local"].runs[&run].closed_positions[0].close;
+    assert_eq!(
+        (closed.price, closed.block, closed.pnl_usd),
+        (110.0, 15, 20.0)
+    );
 }
 
 #[test]
