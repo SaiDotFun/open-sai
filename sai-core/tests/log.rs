@@ -101,7 +101,10 @@ fn redaction_applies_to_nested_text_url_origins_arguments_and_untrusted_errors()
             (
                 "argv",
                 Field::argv([
+                    "--text".into(),
                     "--endpoint=https://bob:fixture@EXAMPLE.com:443/path?hide=1 more text".into(),
+                    "market".into(),
+                    "list".into(),
                 ]),
             ),
             (
@@ -123,7 +126,10 @@ fn redaction_applies_to_nested_text_url_origins_arguments_and_untrusted_errors()
         })
     );
     assert_eq!(events[0]["url"], "https://example.com:443");
-    assert_eq!(events[0]["argv"], json!(["--endpoint=[redacted]"]));
+    assert_eq!(
+        events[0]["argv"],
+        json!(["--text", "--endpoint=[redacted]", "market", "list"])
+    );
     assert_eq!(events[0]["error"], "[redacted]");
     assert_eq!(events[0]["surface"], "mcp");
     assert_eq!(events[0]["level"], "info");

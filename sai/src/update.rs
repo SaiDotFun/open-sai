@@ -33,7 +33,7 @@ const LOCK_WAIT: Duration = Duration::from_secs(300);
 
 #[derive(Args)]
 pub(crate) struct UpdateCommand {
-    /// Report the latest version only.
+    /// Report the installed and latest versions as JSON.
     #[arg(long)]
     check: bool,
     /// Restore a pending uv installation using its verified rollback wheel.
@@ -621,8 +621,8 @@ fn absolute_home(home: &Path) -> std::io::Result<std::path::PathBuf> {
 }
 
 /// Reserve a background check and print a pending notice on interactive commands.
-pub(crate) fn tick(command: &str, json: bool, home: &Path, events: EventContext<'_>) {
-    if json
+pub(crate) fn tick(command: &str, quiet: bool, home: &Path, events: EventContext<'_>) {
+    if quiet
         || matches!(
             command.split(' ').next(),
             Some("mcp" | "update" | "doctor" | "config" | "logs" | "skill")

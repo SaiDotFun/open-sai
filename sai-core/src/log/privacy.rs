@@ -84,6 +84,7 @@ fn switch_option(flag: &str) -> bool {
     matches!(
         flag,
         "--json"
+            | "--text"
             | "--help"
             | "-h"
             | "--version"

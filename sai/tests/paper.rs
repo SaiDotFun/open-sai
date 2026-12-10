@@ -184,7 +184,10 @@ fn paper_settings_and_cash_commands_use_the_same_profile() {
     assert_eq!(initial["capitalUsd"], 1000.25);
     assert_eq!(initial["relayDelayBlocks"], 5);
     let run = initial["runId"].as_str().unwrap();
-    let duplicate = sai(path).args(["paper", "init"]).output().unwrap();
+    let duplicate = sai(path)
+        .args(["--text", "paper", "init"])
+        .output()
+        .unwrap();
     assert!(!duplicate.status.success());
     assert!(
         String::from_utf8(duplicate.stderr)
@@ -358,13 +361,50 @@ fn paper_logging_and_errors_never_open_session_files() {
             .output()
             .unwrap();
         assert!(!output.status.success());
+        assert!(output.stderr.is_empty());
+        let error: Value = serde_json::from_slice(&output.stdout).unwrap();
         assert!(
-            String::from_utf8(output.stderr)
+            error["error"]["message"]
+                .as_str()
                 .unwrap()
                 .contains("Available cash is 10000")
         );
         assert!(matches!(reader.next(), Err(Errno::AGAIN)));
     }
+}
+
+#[test]
+fn journal_default_keeps_context_for_empty_and_populated_results() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path();
+    let read = || {
+        let output = sai(path).args(["paper", "journal"]).output().unwrap();
+        assert!(output.status.success());
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let empty = read();
+    assert_eq!(empty["mode"], "paper");
+    assert_eq!(empty["account"], "local");
+    assert!(empty["runId"].is_null());
+    assert_eq!(empty["events"], serde_json::json!([]));
+    let run = json(path, &["paper", "init"]);
+    json(path, &["paper", "fund", "100"]);
+    let populated = read();
+    assert_eq!(populated["runId"], run["runId"]);
+    assert!(populated["events"].as_array().unwrap().len() >= 2);
+    let terminal = sai(path)
+        .args(["--text", "paper", "journal"])
+        .output()
+        .unwrap();
+    assert!(terminal.status.success());
+    assert_eq!(
+        String::from_utf8(terminal.stdout)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .collect::<Vec<_>>(),
+        *populated["events"].as_array().unwrap()
+    );
 }
 
 #[test]
@@ -723,7 +763,7 @@ fn paper_withdraw_reserves_margin_at_decimal_boundary() {
     assert_eq!(receipt["balanceUsd"], 0.1);
     assert_eq!(receipt["availableUsd"], 0.0);
     let rejected = sai(path)
-        .args(["paper", "withdraw", "0.01"])
+        .args(["--text", "paper", "withdraw", "0.01"])
         .output()
         .unwrap();
     assert!(!rejected.status.success());

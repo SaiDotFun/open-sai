@@ -1624,6 +1624,9 @@ fn finish(results: Vec<RegistrationResult>, json_output: bool) -> Result<(), Sai
         return crate::local::emit(&summary, json_output);
     }
     let message = if json_output {
+        for fix in results.iter().filter_map(|r| r.report["fix"].as_str()) {
+            eprintln!("{}", sai_core::log::redact_known(fix));
+        }
         let mut lines = results
             .iter()
             .map(|result| {
