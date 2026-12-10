@@ -143,6 +143,8 @@ fn new_config_round_trips_all_placeholders() {
             Key::KeeperWsEndpoint => "wss://staging.example",
             Key::UpdateAuto | Key::LogsEnabled => "no",
             Key::LogsKeepDays => "4",
+            Key::PaperCapitalUsd => "1500.125",
+            Key::PaperRelayDelayBlocks | Key::PaperEngineIdleMinutes => "4",
         };
         settings::set(&config, key, &key.parse_value(raw).unwrap()).unwrap();
         let env = fixture(home.path(), &[]);
@@ -363,6 +365,8 @@ fn editing_any_registry_key_preserves_other_tables_byte_for_byte() {
             Key::KeeperWsEndpoint => "wss://new.example",
             Key::UpdateAuto | Key::LogsEnabled => "false",
             Key::LogsKeepDays => "7",
+            Key::PaperCapitalUsd => "1500.25",
+            Key::PaperRelayDelayBlocks | Key::PaperEngineIdleMinutes => "7",
         };
         let value = key.parse_value(raw).unwrap();
         for shape in [

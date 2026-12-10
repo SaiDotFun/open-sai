@@ -33,15 +33,21 @@ pub enum Key {
     UpdateAuto,
     LogsEnabled,
     LogsKeepDays,
+    PaperCapitalUsd,
+    PaperRelayDelayBlocks,
+    PaperEngineIdleMinutes,
 }
 
-pub const KEYS: [Key; 6] = [
+pub const KEYS: [Key; 9] = [
     Key::KeeperEndpoint,
     Key::KeeperWsEndpoint,
     Key::LcdEndpoint,
     Key::UpdateAuto,
     Key::LogsEnabled,
     Key::LogsKeepDays,
+    Key::PaperCapitalUsd,
+    Key::PaperRelayDelayBlocks,
+    Key::PaperEngineIdleMinutes,
 ];
 
 #[derive(Clone, Copy)]
@@ -49,11 +55,13 @@ enum Kind {
     Url([&'static str; 2]),
     Bool,
     Days,
+    PaperCapital,
+    PaperInteger(u64),
 }
 
 pub struct Setting {
     pub name: &'static str,
-    pub env: &'static str,
+    pub env: Option<&'static str>,
     pub flag: Option<&'static str>,
     kind: Kind,
 }
@@ -63,39 +71,57 @@ const WS: Kind = Kind::Url(["wss", "ws"]);
 const SETTINGS: [Setting; KEYS.len()] = [
     Setting {
         name: "keeper.endpoint",
-        env: "SAI_ENDPOINT",
+        env: Some("SAI_ENDPOINT"),
         flag: Some("--endpoint"),
         kind: HTTP,
     },
     Setting {
         name: "keeper.ws_endpoint",
-        env: "SAI_WS_ENDPOINT",
+        env: Some("SAI_WS_ENDPOINT"),
         flag: Some("--ws-endpoint"),
         kind: WS,
     },
     Setting {
         name: "lcd.endpoint",
-        env: "SAI_LCD_ENDPOINT",
+        env: Some("SAI_LCD_ENDPOINT"),
         flag: Some("--lcd-endpoint"),
         kind: HTTP,
     },
     Setting {
         name: "update.auto",
-        env: "SAI_UPDATE_AUTO",
+        env: Some("SAI_UPDATE_AUTO"),
         flag: None,
         kind: Kind::Bool,
     },
     Setting {
         name: "logs.enabled",
-        env: "SAI_LOG",
+        env: Some("SAI_LOG"),
         flag: None,
         kind: Kind::Bool,
     },
     Setting {
         name: "logs.keep_days",
-        env: "SAI_LOG_KEEP_DAYS",
+        env: Some("SAI_LOG_KEEP_DAYS"),
         flag: None,
         kind: Kind::Days,
+    },
+    Setting {
+        name: "paper.capital_usd",
+        env: None,
+        flag: None,
+        kind: Kind::PaperCapital,
+    },
+    Setting {
+        name: "paper.relay_delay_blocks",
+        env: None,
+        flag: None,
+        kind: Kind::PaperInteger(0),
+    },
+    Setting {
+        name: "paper.engine_idle_minutes",
+        env: None,
+        flag: None,
+        kind: Kind::PaperInteger(1),
     },
 ];
 
@@ -136,6 +162,8 @@ impl Key {
                 }
                 serde_json::from_str(digits).map_err(|_| self.expected("a whole number, 1 or more"))
             }
+            Kind::PaperCapital => self.check_capital(text.parse().ok()),
+            Kind::PaperInteger(min) => self.check_paper_integer(text.parse().ok(), min),
         }
     }
 
@@ -146,6 +174,9 @@ impl Key {
             Self::LcdEndpoint => json!(MAINNET_LCD),
             Self::UpdateAuto | Self::LogsEnabled => Value::Bool(true),
             Self::LogsKeepDays => json!(DEFAULT_KEEP_DAYS),
+            Self::PaperCapitalUsd => json!(10_000),
+            Self::PaperRelayDelayBlocks => json!(2),
+            Self::PaperEngineIdleMinutes => json!(30),
         }
     }
 
@@ -184,7 +215,24 @@ impl Key {
             Kind::Bool if self == Self::UpdateAuto => self.expected("true or false"),
             Kind::Bool => self.expected("true, false, yes, no, on, off, 1, or 0"),
             Kind::Days => self.expected("a whole number, 1 or more"),
+            Kind::PaperCapital | Kind::PaperInteger(_) => {
+                unreachable!("no paper environment override")
+            }
         }
+    }
+
+    fn check_capital(self, value: Option<f64>) -> Result<Value, SettingsError> {
+        value
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .map(|value| json!(value))
+            .ok_or_else(|| self.expected("a finite, nonnegative USD amount"))
+    }
+
+    fn check_paper_integer(self, value: Option<u64>, min: u64) -> Result<Value, SettingsError> {
+        value
+            .filter(|value| *value >= min && *value <= i64::MAX as u64)
+            .map(|value| json!(value))
+            .ok_or_else(|| self.expected(&format!("a whole number from {min} to {}", i64::MAX)))
     }
 
     fn check_url(self, value: &str) -> Result<Value, SettingsError> {
@@ -254,6 +302,14 @@ impl Key {
                     })
                     .ok_or_else(|| self.expected("a whole number, 1 or more"))
             }
+            Kind::PaperCapital => self.check_capital(
+                item.as_float()
+                    .or_else(|| item.as_integer().map(|value| value as f64)),
+            ),
+            Kind::PaperInteger(min) => self.check_paper_integer(
+                item.as_integer().and_then(|value| value.try_into().ok()),
+                min,
+            ),
         }
     }
 }
@@ -416,7 +472,7 @@ impl Environment {
     fn from_os(home: PathBuf, get: impl Fn(&str) -> Option<OsString>) -> Self {
         Self {
             home: home::normalize(&home),
-            values: KEYS.map(|key| get(key.spec().env)),
+            values: KEYS.map(|key| key.spec().env.and_then(&get)),
         }
     }
 
@@ -465,6 +521,13 @@ pub struct Settings {
     pub warnings: Vec<String>,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct PaperSettings {
+    pub capital_usd: f64,
+    pub relay_delay_blocks: u64,
+    pub engine_idle_minutes: u64,
+}
+
 impl Settings {
     pub fn load(flags: &Flags, env: &Environment) -> Result<Self, SettingsError> {
         let file = FileSettings::read(&env.path(), env.raw(Key::UpdateAuto).is_some())?;
@@ -498,7 +561,8 @@ impl Settings {
                     .or_else(|| {
                         env.raw(key)
                             .and_then(|value| value.to_str())
-                            .map(|value| (key.spec().env, value))
+                            .zip(key.spec().env)
+                            .map(|(value, name)| (name, value))
                     });
                 if let Some((source, value)) = selection {
                     key.check_diagnostic_url(value)
@@ -537,7 +601,7 @@ impl Settings {
                         };
                         resolved.warnings.push(format!(
                             "{}: {detail}; logging is off until it is fixed",
-                            key.spec().env
+                            key.spec().env.expect("environment override")
                         ));
                     }
                     (key.default_value(), source)
@@ -546,7 +610,7 @@ impl Settings {
                     let origin = if source == Source::Flag {
                         key.spec().flag.unwrap_or(key.spec().name)
                     } else {
-                        key.spec().env
+                        key.spec().env.unwrap_or(key.spec().name)
                     };
                     error.invalid_override = matches!(source, Source::Flag | Source::Env);
                     return Err(error.with_context(origin));
@@ -586,6 +650,23 @@ impl Settings {
 
     pub fn lcd_endpoint(&self) -> &str {
         self.url(Key::LcdEndpoint)
+    }
+
+    pub fn paper(&self) -> PaperSettings {
+        PaperSettings {
+            capital_usd: self
+                .value(Key::PaperCapitalUsd)
+                .as_f64()
+                .expect("resolved capital"),
+            relay_delay_blocks: self
+                .value(Key::PaperRelayDelayBlocks)
+                .as_u64()
+                .expect("resolved delay"),
+            engine_idle_minutes: self
+                .value(Key::PaperEngineIdleMinutes)
+                .as_u64()
+                .expect("resolved timeout"),
+        }
     }
 
     fn url(&self, key: Key) -> &str {

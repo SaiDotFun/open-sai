@@ -266,7 +266,8 @@ fn execute(args: Vec<OsString>, environment: &Result<Environment, SettingsError>
         if let Some(writer) = &writer
             && !log_started.replace(true)
         {
-            let logged_argv = if auth_attempt {
+            let logged_argv = if auth_attempt || command == "paper" || command.starts_with("paper ")
+            {
                 Field::argv(command.split_whitespace().map(str::to_owned))
             } else {
                 Field::argv(argv.iter().take(64).cloned())
@@ -456,6 +457,8 @@ fn usage(command: &str) -> String {
         | "trade margin"
         | "trade partial-close" => " TRADE_ID",
         "intent wait" => " KEY",
+        "paper fund" | "paper withdraw" => " AMOUNT",
+        "paper init" | "paper reset" | "paper runs" | "paper journal" => "",
         "auth logout" | "auth renew" => " [ADDR]",
         "" => " [COMMAND] [ARGS]...",
         _ => " COMMAND [ARGS]...",
