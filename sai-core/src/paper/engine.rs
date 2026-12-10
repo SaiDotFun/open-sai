@@ -81,7 +81,7 @@ pub async fn run(
     let previous = read_status(paths).map_err(engine_error)?;
     let mut engine = Engine {
         paths,
-        lock,
+        lock: Some(lock),
         status: EngineStatus::new(now, previous.as_ref()),
         gap: previous.map(|status| Gap {
             block: status.last_write_block.unwrap_or_default(),
@@ -99,19 +99,18 @@ pub async fn run(
         markets: BTreeMap::new(),
     };
     engine.refresh().map_err(engine_error)?;
-    engine
-        .append(&[engine_event(EventKind::EngineStarted)])
+    journal::append(paths, &[engine_event(EventKind::EngineStarted)])
         .map_err(engine_error)?;
     engine.status.save(paths).map_err(engine_error)?;
     eprintln!("Paper engine started (PID {})", engine.status.pid);
 
     let result = engine.watch(settings, interrupt).await;
-    let mut events = engine
-        .take_gap(&timestamp(Utc::now()))
-        .into_iter()
-        .collect::<Vec<_>>();
-    events.push(engine_event(EventKind::EngineStopped));
-    let stopped = engine.append(&events).and_then(|()| engine.heartbeat());
+    let stopped = if engine.lock.is_some() {
+        journal::append(paths, &engine.stopped_events())
+            .and_then(|()| engine.heartbeat())
+    } else {
+        Ok(())
+    };
     eprintln!("Paper engine stopped");
     result?;
     stopped.map_err(engine_error)?;
@@ -120,7 +119,7 @@ pub async fn run(
 
 struct Engine<'a> {
     paths: &'a PaperPaths,
-    lock: File,
+    lock: Option<File>,
     status: EngineStatus,
     gap: Option<Gap>,
     book: PaperBook,
@@ -173,10 +172,9 @@ impl Engine<'_> {
                 () = &mut interrupt => return Ok(()),
                 _ = tick.tick() => {
                     self.refresh().map_err(engine_error)?;
-                    if self.lock.metadata().map_err(engine_error)?.len() > 0
-                        || (self.recording.is_none()
-                            && self.idle_since.elapsed() >= self.idle_timeout)
-                    {
+                    let lock = self.lock.as_ref().expect("engine lock");
+                    if lock.metadata().map_err(engine_error)?.len() > 0
+                        || self.stop_if_idle().map_err(engine_error)? {
                         return Ok(());
                     }
                     self.heartbeat().map_err(engine_error)?;
@@ -219,24 +217,62 @@ impl Engine<'_> {
             Err(error) => return Err(error),
         };
         if self.journal_len != Some(len) {
-            self.book = fold(&journal::read(self.paths)?);
+            self.project(&journal::read(self.paths)?);
             self.journal_len = Some(len);
-            let mut orders = 0;
-            let mut positions = 0;
-            for account in self.book.accounts.keys() {
-                if let Some(run) = self.book.current_run(account) {
-                    orders += run.orders.len();
-                    positions += run.positions.len();
-                }
-            }
-            self.status.open_orders = orders;
-            self.status.open_positions = positions;
-            self.update_markets();
         }
-        if self.status.open_orders > 0 || self.status.open_positions > 0 {
+        if self.active() {
             self.idle_since = Instant::now();
         }
         Ok(())
+    }
+
+    fn project(&mut self, events: &[Event]) {
+        self.book = fold(events);
+        self.status.open_orders = 0;
+        self.status.open_positions = 0;
+        for run in self
+            .book
+            .accounts
+            .keys()
+            .filter_map(|account| self.book.current_run(account))
+        {
+            self.status.open_orders += run.orders.len();
+            self.status.open_positions += run.positions.len();
+        }
+        if self.active() {
+            self.idle_since = Instant::now();
+        }
+        self.update_markets();
+    }
+
+    fn active(&self) -> bool {
+        self.status.open_orders > 0 || self.status.open_positions > 0
+    }
+
+    fn stop_if_idle(&mut self) -> io::Result<bool> {
+        if self.recording.is_some()
+            || self.idle_since.elapsed() < self.idle_timeout
+        {
+            return Ok(false);
+        }
+        journal::update(self.paths, |existing| {
+            self.project(existing);
+            if self.active() {
+                return Ok((Vec::new(), false));
+            }
+            let events = self.stopped_events();
+            self.heartbeat()?;
+            // A trade appends before it checks for the engine lock.
+            self.lock.take();
+            Ok((events, true))
+        })
+    }
+
+    fn stopped_events(&mut self) -> Vec<Event> {
+        self.take_gap(&timestamp(Utc::now()))
+            .into_iter()
+            .chain([engine_event(EventKind::EngineStopped)])
+            .collect()
     }
 
     fn watches(&self, market: &Market) -> bool {
@@ -268,17 +304,40 @@ impl Engine<'_> {
         self.status.markets_watched.dedup();
     }
 
-    fn append(&mut self, events: &[Event]) -> io::Result<()> {
-        if !events.is_empty() {
-            journal::append(self.paths, events)?;
-            self.refresh()?;
-        }
-        Ok(())
-    }
-
     fn record(&mut self, payload: &Value) -> io::Result<()> {
         self.refresh()?;
         let now = Utc::now();
+        if !self.active() && self.gap.is_none() {
+            self.store(payload, now)?;
+            return Ok(());
+        }
+        journal::update(self.paths, |existing| {
+            self.project(existing);
+            let writes = self.store(payload, now)?;
+            let mut events: Vec<_> =
+                self.take_gap(&timestamp(now)).into_iter().collect();
+            let mut projected = Vec::new();
+            for write in writes {
+                let settled =
+                    rules::on_price(&self.book, &write.into(), &self.params);
+                if !settled.is_empty() {
+                    if projected.is_empty() {
+                        projected.extend_from_slice(existing);
+                    }
+                    projected.extend_from_slice(&settled);
+                    events.extend(settled);
+                    self.project(&projected);
+                }
+            }
+            Ok((events, ()))
+        })
+    }
+
+    fn store(
+        &mut self,
+        payload: &Value,
+        now: chrono::DateTime<Utc>,
+    ) -> io::Result<Vec<TapeWrite>> {
         let seen_at = timestamp(now);
         let writes = payload["data"]["tokenPricesUsd"]
             .as_array()
@@ -314,17 +373,9 @@ impl Engine<'_> {
             self.status.last_write_block = Some(
                 self.status.last_write_block.unwrap_or_default().max(block),
             );
-            self.status.last_write_at = Some(seen_at.clone());
+            self.status.last_write_at = Some(seen_at);
         }
-        if let Some(gap) = self.take_gap(&seen_at) {
-            self.append(&[gap])?;
-        }
-        for write in writes {
-            let events =
-                rules::on_price(&self.book, &write.into(), &self.params);
-            self.append(&events)?;
-        }
-        self.heartbeat()
+        Ok(writes)
     }
 
     fn take_gap(&mut self, to_ts: &str) -> Option<Event> {

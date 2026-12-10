@@ -1,14 +1,15 @@
 use std::{
     collections::BTreeMap,
-    fs::{self, File, OpenOptions},
-    io::{self, BufRead, BufReader, Seek, Write},
+    fs::{self, File},
+    io::{self, BufRead, BufReader, Write},
     path::PathBuf,
 };
 
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
-use super::PaperPaths;
+use super::{PaperPaths, journal};
+use crate::paths as managed_paths;
 
 /// A Keeper oracle write as stored on disk, partitioned by UTC receipt date.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -38,7 +39,9 @@ pub fn read_prices(
     day: NaiveDate,
 ) -> io::Result<Vec<TapeWrite>> {
     let mut writes = Vec::new();
-    scan(File::open(path(paths, day))?, |write| writes.push(write))?;
+    let file = journal::open_if_present(&path(paths, day))?
+        .ok_or(io::ErrorKind::NotFound)?;
+    scan(file, |write| writes.push(write))?;
     Ok(writes)
 }
 
@@ -66,7 +69,10 @@ pub fn list_prices(paths: &PaperPaths) -> io::Result<Vec<TapeDay>> {
             markets: BTreeMap::new(),
             writes: 0,
         };
-        scan(File::open(entry.path())?, |write| {
+        let Some(file) = journal::open_if_present(&entry.path())? else {
+            continue;
+        };
+        scan(file, |write| {
             *counts.markets.entry(write.symbol).or_default() += 1;
             counts.writes += 1;
         })?;
@@ -110,27 +116,19 @@ impl PriceStore {
         if writes.is_empty() {
             return Ok(writes);
         }
-        if self.file.is_none() {
-            // The first snapshot after UTC midnight can still contain yesterday's writes.
-            if let Some(yesterday) = day.pred_opt() {
-                match File::open(path(paths, yesterday)) {
-                    Ok(file) => {
-                        scan(file, |write| {
-                            self.remember(&write);
-                        })?;
-                    }
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                    Err(error) => return Err(error),
-                }
-            }
+        // The first snapshot after UTC midnight can still contain yesterday's writes.
+        if self.file.is_none()
+            && let Some(yesterday) = day.pred_opt()
+            && let Some(file) =
+                journal::open_if_present(&path(paths, yesterday))?
+        {
+            scan(file, |write| {
+                self.remember(&write);
+            })?;
         }
         if self.file.as_ref().is_none_or(|(open, _)| *open != day) {
-            fs::create_dir_all(&paths.prices)?;
-            let file = OpenOptions::new()
-                .create(true)
-                .read(true)
-                .append(true)
-                .open(path(paths, day))?;
+            managed_paths::managed(&paths.prices)?;
+            let file = journal::open_for_append(&path(paths, day))?;
             let complete = scan(file.try_clone()?, |write| {
                 self.remember(&write);
             })?;
@@ -145,7 +143,6 @@ impl PriceStore {
             .collect();
         if !writes.is_empty() {
             let (_, file) = self.file.as_mut().expect("price file open");
-            file.seek(io::SeekFrom::End(0))?;
             let mut lines = Vec::new();
             for write in &writes {
                 serde_json::to_writer(&mut lines, write)?;
@@ -199,10 +196,7 @@ mod tests {
         );
         drop(store);
 
-        let mut file = OpenOptions::new()
-            .append(true)
-            .open(path(&paths, day))
-            .unwrap();
+        let mut file = journal::open_for_append(&path(&paths, day)).unwrap();
         file.write_all(b"{\"token\":").unwrap();
         assert_eq!(read_prices(&paths, day).unwrap(), writes[..1]);
 

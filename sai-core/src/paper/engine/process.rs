@@ -1,5 +1,5 @@
 use std::{
-    fs::{self, File, OpenOptions, TryLockError},
+    fs::{File, TryLockError},
     io::{self, BufReader, Write},
     process::{self, Command, Stdio},
     thread,
@@ -9,8 +9,8 @@ use std::{
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use super::{PaperPaths, engine_error, timestamp};
-use crate::{errors::SaiError, settings::Settings};
+use super::{PaperPaths, engine_error, journal, timestamp};
+use crate::{errors::SaiError, paths as managed_paths, settings::Settings};
 
 const POLL: Duration = Duration::from_millis(50);
 const PROCESS_TIMEOUT: Duration = Duration::from_secs(5);
@@ -57,21 +57,17 @@ impl EngineStatus {
 }
 
 pub fn read_status(paths: &PaperPaths) -> io::Result<Option<EngineStatus>> {
-    match File::open(&paths.engine_status) {
-        Ok(file) => Ok(Some(serde_json::from_reader(BufReader::new(file))?)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
-    }
+    journal::open_if_present(&paths.engine_status)?
+        .map(|file| {
+            serde_json::from_reader(BufReader::new(file)).map_err(Into::into)
+        })
+        .transpose()
 }
 
 pub(super) fn try_lock(paths: &PaperPaths) -> io::Result<Option<File>> {
-    fs::create_dir_all(&paths.engine)?;
-    let file = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(&paths.engine_lock)?;
+    managed_paths::managed(&paths.root)?;
+    managed_paths::managed(&paths.engine)?;
+    let file = journal::open_for_append(&paths.engine_lock)?;
     match file.try_lock() {
         Ok(()) => Ok(Some(file)),
         Err(TryLockError::WouldBlock) => Ok(None),
@@ -94,10 +90,7 @@ pub fn stop(paths: &PaperPaths) -> io::Result<()> {
                 "paper engine did not exit",
             ));
         }
-        OpenOptions::new()
-            .append(true)
-            .open(&paths.engine_lock)?
-            .write_all(b"\n")?;
+        journal::open_for_append(&paths.engine_lock)?.write_all(b"\n")?;
         thread::sleep(POLL);
     }
     Ok(())
@@ -114,10 +107,7 @@ fn start(paths: &PaperPaths, settings: &Settings) -> io::Result<()> {
     if is_running(paths)? {
         return Ok(());
     }
-    let output = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&paths.engine_log)?;
+    let output = journal::open_for_append(&paths.engine_log)?;
     let home = paths
         .root
         .parent()
