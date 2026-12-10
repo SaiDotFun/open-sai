@@ -57,10 +57,14 @@ impl RuleParams {
 impl Trading<'_> {
     /// Read the chain ID advertised by Keeper for public paper placement.
     pub async fn paper_keeper_chain(&self) -> Result<String, SaiError> {
-        use crate::trade::position::PositionRoute;
-
         let route = self.keeper_position_route().await?;
-        Ok(PositionRoute::from_keeper(&route)?.chain_id)
+        route["chainId"]
+            .as_str()
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| {
+                SaiError::new(Code::IncompleteData, "Keeper did not advertise a chain ID")
+            })
     }
 
     /// Read public market parameters using the same LCD queries as live previews.

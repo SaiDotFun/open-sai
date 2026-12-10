@@ -39,7 +39,10 @@ use super::{
 use prices::PriceStore;
 use process::{EngineLock, register_owner, try_lock};
 
-pub use prices::{TapeDay, TapeWrite, latest_prices, list_prices, read_prices, scan as scan_tape};
+pub use prices::{
+    TapeDay, TapeWrite, latest_price_on_day, latest_prices, list_prices, read_prices,
+    scan as scan_tape,
+};
 pub use process::{EngineStatus, ensure_running, is_running, read_status, stop};
 
 const TICK: Duration = Duration::from_secs(1);

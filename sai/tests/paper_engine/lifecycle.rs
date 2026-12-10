@@ -1,4 +1,4 @@
-use std::{fs, process::Output, time::Duration};
+use std::{cell::Cell, fs, process::Output, time::Duration};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use percent_encoding::percent_decode_str;
@@ -29,6 +29,7 @@ async fn paper_binary_trades_and_reports_from_a_recorded_tape() {
     let http_url = format!("http://{}", http.local_addr().unwrap());
     let ws_url = format!("ws://{}", ws.local_addr().unwrap());
     let (height, chain) = watch::channel((tape[0].block, "cataclysm-1"));
+    let live_execution = Cell::new(true);
     let command = |args: &[&str]| {
         let mut cmd = Command::from(sai(home.path()));
         cmd.env("NO_PROXY", "127.0.0.1")
@@ -46,7 +47,7 @@ async fn paper_binary_trades_and_reports_from_a_recorded_tape() {
 
     timeout(Duration::from_secs(15), async {
         tokio::select! {
-            () = serve_http(&http, &tape[0], chain) => unreachable!(),
+            () = serve_http(&http, &tape[0], chain, &live_execution) => unreachable!(),
             () = async {
                 let init = run(&["init"]).await;
                 let run_id = &init["runId"];
@@ -68,6 +69,9 @@ async fn paper_binary_trades_and_reports_from_a_recorded_tape() {
                 };
                 feed(0, &mut socket).await;
 
+                // An invalid archived day makes any accidental scan fail the open.
+                let archive = paths.prices.join("2000-01-01.jsonl");
+                fs::write(&archive, "invalid archived tape\n").unwrap();
                 let market = run(&[
                     "trade", "open", "--market", "BTC", "--side", "long", "--type", "market",
                     "--amount", "100", "--leverage", "2", "--slippage", "1",
@@ -84,6 +88,7 @@ async fn paper_binary_trades_and_reports_from_a_recorded_tape() {
                 assert_eq!(limit["status"], "accepted");
                 // Keeper's HTTP snapshot stays on the first write. Admission uses the newer tape.
                 assert_eq!(limit["referencePrice"], tape[1].price.to_string());
+                fs::remove_file(archive).unwrap();
                 feed(2, &mut socket).await;
                 let fills = run(&["fills"]).await;
                 let fills = fills["fills"].as_array().unwrap();
@@ -116,7 +121,10 @@ async fn paper_binary_trades_and_reports_from_a_recorded_tape() {
                 assert_eq!(tpsl["receipt"]["positionNow"]["tp"], 48000.0);
                 assert_eq!(tpsl["receipt"]["positionNow"]["sl"], 47000.0);
 
-                let partial = run(&["trade", "partial-close", long_id, "--percent", "25"]).await;
+                live_execution.set(false);
+                let partial = run(&[
+                    "trade", "partial-close", long_id, "--percent", "25", "--lcd-endpoint", &http_url,
+                ]).await;
                 assert_eq!(partial["status"], "accepted");
                 let partial_key = partial["intentKey"].as_str().unwrap();
                 feed(4, &mut socket).await;
@@ -185,6 +193,7 @@ async fn serve_http(
     listener: &TcpListener,
     first: &TapeWrite,
     header: watch::Receiver<(u64, &str)>,
+    live_execution: &Cell<bool>,
 ) {
     let mut markets: Value = serde_json::from_str(include_str!(
         "../../src/paper/trade/fixtures/btc-keeper-snapshot.json"
@@ -222,7 +231,11 @@ async fn serve_http(
             } else if query.contains("tokenPricesUsd") {
                 json!({"oracle": prices["data"]})
             } else if query.contains("oneClickTrading") {
-                json!({"oneClickTrading": {"enabled": true, "chainId": "cataclysm-1", "contractAddress": "nibi1paper"}})
+                json!({"oneClickTrading": {
+                    "enabled": live_execution.get(),
+                    "chainId": "cataclysm-1",
+                    "contractAddress": live_execution.get().then_some("nibi1paper"),
+                }})
             } else {
                 panic!("unexpected Keeper query {query}");
             };

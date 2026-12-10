@@ -162,7 +162,7 @@ pub(crate) fn run(ctx: &PaperCtx, args: TradeCommand) -> Result<Value, SaiError>
             change: Change::Cancel | Change::Close(_) | Change::Tpsl { .. },
             ..
         }
-    ) || lcd_endpoint.is_some();
+    );
     let needs_height = matches!(
         action,
         Action::Open(_)
@@ -197,8 +197,19 @@ pub(crate) fn run(ctx: &PaperCtx, args: TradeCommand) -> Result<Value, SaiError>
         let pending = (|| -> Result<Vec<Event>, SaiError> {
             let book = fold(events);
             let run = current_run(&book, ctx)?;
-            if let Some((price, block)) =
-                super::run::latest_market_mark(ctx, snapshot.market_id, snapshot.token_id)?
+            let latest_mark = match &action {
+                Action::Open(_) => engine::latest_price_on_day(
+                    &ctx.paths,
+                    chrono::Utc::now().date_naive(),
+                    snapshot.token_id,
+                )
+                .map_err(engine::engine_error)?
+                .map(|write| (write.price, write.block)),
+                Action::Change { .. } => {
+                    super::run::latest_market_mark(ctx, snapshot.market_id, snapshot.token_id)?
+                }
+            };
+            if let Some((price, block)) = latest_mark
                 && block > snapshot.block
             {
                 snapshot.price = price;
