@@ -1322,14 +1322,18 @@ def windows_launcher_owner(launcher: Path, uv: str | None) -> None:
     raise LookupFailed(f"{launcher} belongs to a different installation")
 
 
-def install_windows(args: argparse.Namespace, tag: str, *, required: bool) -> int | None:
+def install_windows(
+    args: argparse.Namespace, tag: str, *, required: bool
+) -> int | None:
     if not all(
         is_native_release_base(given, official)
         for given, official in ((args.api_base, API_BASE), (args.web_base, WEB_BASE))
     ):
         if not required:
             return None
-        raise LookupFailed("the native installer requires official or loopback release URLs")
+        raise LookupFailed(
+            "the native installer requires official or loopback release URLs"
+        )
     version = version_of(tag)
     name = native_asset(version)
     base = download_base(tag, args.web_base)
@@ -1348,7 +1352,9 @@ def install_windows(args: argparse.Namespace, tag: str, *, required: bool) -> in
                 raise LookupFailed(f"SHA256SUMS must contain one checksum for {name}")
             return None
         uv = find_uv()
-        bin_dir = uv_directory(uv, "--bin") if uv else (Path.home() / ".local/bin").resolve()
+        bin_dir = (
+            uv_directory(uv, "--bin") if uv else (Path.home() / ".local/bin").resolve()
+        )
         launcher = bin_dir / "sai.exe"
         found = shutil.which("sai")
         if found and Path(found).resolve() != launcher:
@@ -1376,7 +1382,20 @@ def install_windows(args: argparse.Namespace, tag: str, *, required: bool) -> in
                     shutil.copyfileobj(source, output)
         except (zipfile.BadZipFile, RuntimeError, zlib.error) as error:
             raise LookupFailed(f"could not extract {name}") from error
-        smoke_native(binary, Path(profile), version)
+        try:
+            probe = subprocess.run(
+                [binary, "--version"],
+                env={**os.environ, "SAI_HOME": profile, "SAI_LOG": "false", "CI": "1"},
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=VERIFY_TIMEOUT,
+                check=True,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            raise LookupFailed(f"could not run sai {version}") from error
+        if probe.stdout.strip() != f"sai {version}".encode():
+            raise LookupFailed(f"the verified executable did not report sai {version}")
+
         import msvcrt
 
         bin_dir.mkdir(parents=True, exist_ok=True)
@@ -1387,12 +1406,19 @@ def install_windows(args: argparse.Namespace, tag: str, *, required: bool) -> in
             try:
                 msvcrt.locking(held.fileno(), msvcrt.LK_NBLCK, 1)
             except OSError as error:
-                raise LookupFailed("another Sai install or update is running") from error
+                raise LookupFailed(
+                    "another Sai install or update is running"
+                ) from error
             windows_launcher_owner(launcher, uv)
             try:
                 subprocess.run(
                     [binary, "update", "--install-windows-launcher", launcher],
-                    env={**os.environ, "SAI_HOME": profile, "SAI_LOG": "false", "CI": "1"},
+                    env={
+                        **os.environ,
+                        "SAI_HOME": profile,
+                        "SAI_LOG": "false",
+                        "CI": "1",
+                    },
                     stdin=subprocess.DEVNULL,
                     timeout=VERIFY_TIMEOUT * 2,
                     check=True,

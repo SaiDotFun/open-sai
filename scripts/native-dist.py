@@ -291,7 +291,10 @@ def run(args: argparse.Namespace) -> None:
         if sys.platform == "win32":
             import platform
 
-            if args.target != WINDOWS_TARGET or platform.machine().lower() not in {"amd64", "x86_64"}:
+            if args.target != WINDOWS_TARGET or platform.machine().lower() not in {
+                "amd64",
+                "x86_64",
+            }:
                 raise ValueError("the archive must be built on a runner for its target")
             name = f"sai-{release}-{WINDOWS_TARGET}.zip"
         else:

@@ -1672,7 +1672,9 @@ def test_windows_native_migrates_the_uv_launcher(
     with zipfile.ZipFile(package) as archive:
         assert archive.namelist() == ["sai.exe"]
         assert install.launcher.read_bytes() == archive.read("sai.exe")
-    assert install.launcher.with_name(".sai.exe.previous").read_bytes() == python_launcher
+    assert (
+        install.launcher.with_name(".sai.exe.previous").read_bytes() == python_launcher
+    )
     assert ok(install.run(install.launcher, "--version")).strip() == f"sai {version}"
     checked = json.loads(ok(install.update(replay, "--check")))
     assert checked["install"]["kind"] == "standalone"
