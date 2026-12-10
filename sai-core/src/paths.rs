@@ -24,21 +24,33 @@ pub(crate) fn profile(path: &Path) -> io::Result<()> {
     } else {
         path
     };
-    private_directory(path, Existing::Preserve)
+    private_directory(path, Existing::Preserve, false)
 }
 
 pub(crate) fn managed(path: &Path) -> io::Result<()> {
-    private_directory(path, Existing::Restrict)
+    private_directory(path, Existing::Restrict, false)
 }
 
-fn private_directory(path: &Path, existing: Existing) -> io::Result<()> {
+pub(crate) fn managed_durable(path: &Path) -> io::Result<()> {
+    private_directory(path, Existing::Restrict, true)
+}
+
+pub(crate) fn sync_parent(path: &Path) -> io::Result<()> {
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    fs::File::open(parent)?.sync_all()
+}
+
+fn private_directory(path: &Path, existing: Existing, durable: bool) -> io::Result<()> {
     let create = match mkdir_private(path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             let parent = path
                 .parent()
                 .filter(|parent| !parent.as_os_str().is_empty())
                 .ok_or(error)?;
-            private_directory(parent, Existing::Ignore)?;
+            private_directory(parent, Existing::Ignore, durable)?;
             mkdir_private(path)
         }
         result => result,
@@ -78,6 +90,9 @@ fn private_directory(path: &Path, existing: Existing) -> io::Result<()> {
             }
             set_private_mode(CWD, path, &expected)?;
         }
+    }
+    if created && durable {
+        sync_parent(path)?;
     }
     Ok(())
 }

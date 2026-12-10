@@ -258,6 +258,26 @@ fn paper_reset_uses_latest_recorded_marks_and_releases_margin() {
 }
 
 #[test]
+fn paper_init_recovers_after_a_legacy_run_end_with_no_successor() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path();
+    let first = json(path, &["paper", "init"]);
+    let run_id = first["runId"].as_str().unwrap();
+    append(
+        &PaperPaths::new(path),
+        &[Event::new(
+            "local",
+            run_id,
+            Origin::Cli,
+            EventKind::RunEnded,
+        )],
+    )
+    .unwrap();
+    assert_eq!(json(path, &["paper", "runs"])["runId"], Value::Null);
+    assert_ne!(json(path, &["paper", "init"])["runId"], run_id);
+}
+
+#[test]
 fn paper_withdraw_reserves_margin_at_decimal_boundary() {
     let home = tempfile::tempdir().unwrap();
     let path = home.path();

@@ -5,6 +5,7 @@ use std::{
 };
 
 use rustix::fs::{Mode, OFlags, open};
+use serde::Serialize;
 
 use super::events::{self, Event, EventKind, VERSION};
 use crate::{paths, settings::repr};
@@ -58,7 +59,7 @@ pub fn update<T>(
     paths: &PaperPaths,
     change: impl FnOnce(&[Event]) -> io::Result<(Vec<Event>, T)>,
 ) -> io::Result<T> {
-    paths::managed(&paths.root)?;
+    paths::managed_durable(&paths.root)?;
     let lock = open_for_append(&paths.journal_lock)?;
     lock.lock()?;
 
@@ -74,7 +75,8 @@ pub fn update<T>(
     }
 
     let mut bytes = Vec::new();
-    for event in new_events {
+    let batch_size = new_events.len();
+    for (index, event) in new_events.iter().enumerate() {
         if event.v != VERSION || matches!(event.kind, EventKind::Unknown) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -82,22 +84,48 @@ pub fn update<T>(
             ));
         }
         let start = bytes.len();
-        serde_json::to_writer(&mut bytes, &event)?;
+        if index == 0 && batch_size > 1 {
+            #[derive(Serialize)]
+            struct BatchHead<'a> {
+                #[serde(flatten)]
+                event: &'a Event,
+                #[serde(rename = "batchSize")]
+                size: usize,
+            }
+            serde_json::to_writer(
+                &mut bytes,
+                &BatchHead {
+                    event,
+                    size: batch_size,
+                },
+            )?;
+        } else {
+            serde_json::to_writer(&mut bytes, event)?;
+        }
         events::decode(&bytes[start..], |_| {})?;
         bytes.push(b'\n');
     }
 
     let mut file = open_for_append(&paths.journal)?;
     if file.metadata()?.len() != complete_len {
-        // A write that never reached its newline did not commit an event.
+        // Discard any trailing line or batch that was never committed.
         file.set_len(complete_len)?;
     }
     let written = file
-        .write_all(&bytes)
-        .and_then(|()| file.sync_all())
+        .write(&bytes)
+        .and_then(|len| {
+            if len != bytes.len() {
+                return Err(io::Error::new(
+                    io::ErrorKind::WriteZero,
+                    "short paper journal append",
+                ));
+            }
+            file.sync_all()
+        })
         .and_then(|()| {
-            if existing.is_none() {
-                File::open(&paths.root)?.sync_all()?;
+            if complete_len == 0 {
+                paths::sync_parent(&paths.journal)?;
+                paths::sync_parent(&paths.root)?;
             }
             Ok(())
         });
@@ -141,16 +169,20 @@ fn read_lines(file: &File) -> io::Result<(Vec<Event>, u64)> {
     let mut events = Vec::new();
     let mut bytes = Vec::new();
     let mut complete_len = 0;
+    let mut offset = 0;
+    let mut committed_events = 0;
+    let mut remaining = 0;
     let mut line = 0;
     loop {
         bytes.clear();
         let len = reader.read_until(b'\n', &mut bytes)?;
         if bytes.last() != Some(&b'\n') {
+            events.truncate(committed_events);
             return Ok((events, complete_len));
         }
-        complete_len += len as u64;
+        offset += len as u64;
         line += 1;
-        let event = events::decode(&bytes, |kind| {
+        let (event, batch_size) = events::decode(&bytes, |kind| {
             eprintln!(
                 "Warning: skipping unknown paper journal event {} on line {line}.",
                 repr(kind)
@@ -161,6 +193,20 @@ fn read_lines(file: &File) -> io::Result<(Vec<Event>, u64)> {
         })?;
         if let Some(event) = event {
             events.push(event);
+        }
+        if let Some(size) = batch_size {
+            if remaining != 0 || size < 2 {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("line {line}: invalid paper journal batch size"),
+                ));
+            }
+            remaining = size;
+        }
+        remaining = remaining.saturating_sub(1);
+        if remaining == 0 {
+            complete_len = offset;
+            committed_events = events.len();
         }
     }
 }
