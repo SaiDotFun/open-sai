@@ -14,7 +14,9 @@ use sai_core::paper::{
     journal::{PaperPaths, append},
 };
 use serde_json::{Value, json};
+use sai_core::storage::{Session, Storage};
 use tempfile::{TempDir, tempdir};
+use zeroize::Zeroizing;
 
 const ACCOUNT: &str = "0x1111111111111111111111111111111111111111";
 const RUN: &str = "paper-positions-run";
@@ -29,7 +31,7 @@ fn account_overview_positions_and_balances_use_keeper_marks() {
     let btc = &trades[0];
     assert_eq!(btc["trader"], ACCOUNT);
     assert_eq!(btc["tradeType"], "trade");
-    assert_eq!(btc["perpBorrowing"]["marketId"], 0);
+    assert_eq!(btc["perpBorrowing"]["marketId"], 7);
     assert_eq!(btc["openPrice"], 48_000.0);
     assert_eq!(btc["markPriceUsd"], 48_135.85);
     assert_eq!(btc["markSource"]["sourceBlock"], 51_882_142);
@@ -165,7 +167,8 @@ fn empty_account_reports_no_run_or_positions() {
         .unwrap();
     assert!(
         output.status.success(),
-        "{}",
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
     let value: Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -270,6 +273,10 @@ fn keeper_fixture(requests: usize) -> (String, thread::JoinHandle<()>) {
                         "marketId": 0,
                         "baseToken": {"id": 3, "symbol": "BTC"},
                         "collateralToken": {"symbol": "USDC"},
+                    }, {
+                        "marketId": 7,
+                        "baseToken": {"id": 3, "symbol": "BTC"},
+                        "collateralToken": {"symbol": "USDC"},
                     }]}})
                 }
                 query => panic!("Unexpected Keeper query {query}"),
@@ -283,6 +290,12 @@ fn keeper_fixture(requests: usize) -> (String, thread::JoinHandle<()>) {
 
 fn journal() -> TempDir {
     let home = tempdir().unwrap();
+    Storage::new(home.path()).save_session(Session::new(
+        Zeroizing::new("synthetic-session-token".into()),
+        ACCOUNT.into(),
+        "2099-01-01T00:00:00Z".into(),
+        "http://127.0.0.1/query".into(),
+    )).unwrap();
     let start = || EventKind::RunStarted {
         capital_usd: 10_000.0,
         relay_delay_blocks: 2,
@@ -291,7 +304,7 @@ fn journal() -> TempDir {
     let mut order = Order {
         order_id: "filled".into(),
         market: "BTC".into(),
-        market_id: None,
+        market_id: Some(7),
         side: Side::Long,
         order_type: OrderType::Market,
         collateral_usd: 100.0,
@@ -341,6 +354,7 @@ fn journal() -> TempDir {
         EventKind::OrderPlaced(Order {
             order_id: "resting".into(),
             market: "0".into(),
+            market_id: None,
             side: Side::Short,
             order_type: OrderType::Stop,
             trigger_price: Some(47_000.0),
@@ -354,6 +368,7 @@ fn journal() -> TempDir {
         EventKind::OrderPlaced(Order {
             order_id: "eth".into(),
             market: "ETH".into(),
+            market_id: None,
             collateral_usd: 50.0,
             reference_price: 1_500.0,
             ..order.clone()
@@ -406,6 +421,7 @@ fn journal() -> TempDir {
     );
     order.order_id = "cancelled".into();
     order.market = "ETH".into();
+    order.market_id = None;
     push("08:37:00", EventKind::OrderPlaced(order));
     push(
         "08:37:01",
