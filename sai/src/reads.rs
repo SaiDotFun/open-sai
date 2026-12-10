@@ -343,7 +343,7 @@ fn stream_endpoint(
     Ok(load_settings(flags, env)?.ws_endpoint().to_owned())
 }
 
-fn runtime() -> Result<tokio::runtime::Runtime, SaiError> {
+pub(super) fn runtime() -> Result<tokio::runtime::Runtime, SaiError> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

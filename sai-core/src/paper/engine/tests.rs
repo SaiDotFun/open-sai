@@ -141,7 +141,7 @@ async fn engine_records_oracle_writes_and_journals_reconnects() {
                 && writes.len() == 2
             {
                 assert_eq!(writes[0].block, first_block);
-                assert_eq!(writes[0].block_ts.as_deref(), Some("1970-01-01T00:00:00Z"));
+                assert_eq!(writes[0].block_ts.map(|time| time.timestamp()), Some(0));
                 break;
             }
             time::sleep(Duration::from_millis(10)).await;

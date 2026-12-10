@@ -5,7 +5,7 @@ use std::{
     path::PathBuf,
 };
 
-use chrono::NaiveDate;
+use chrono::{DateTime, FixedOffset, NaiveDate};
 use serde::{Deserialize, Serialize};
 
 use super::{PaperPaths, journal};
@@ -19,8 +19,18 @@ pub struct TapeWrite {
     pub symbol: String,
     pub price: f64,
     pub block: u64,
-    pub block_ts: Option<String>,
-    pub seen_at: String,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    pub block_ts: Option<DateTime<FixedOffset>>,
+    pub seen_at: DateTime<FixedOffset>,
+}
+
+impl TapeWrite {
+    pub fn at_least_as_recent_as(&self, last: &Self) -> bool {
+        self.block.cmp(&last.block).then_with(|| match (self.block_ts, last.block_ts) {
+            (Some(current), Some(previous)) => current.cmp(&previous),
+            _ => self.seen_at.cmp(&last.seen_at),
+        }).is_ge()
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -79,7 +89,7 @@ pub fn list_prices(paths: &PaperPaths) -> io::Result<Vec<TapeDay>> {
 }
 
 /// Read complete lines and return the byte offset after the last one.
-fn scan(file: File, mut write: impl FnMut(TapeWrite)) -> io::Result<u64> {
+pub fn scan(file: File, mut write: impl FnMut(TapeWrite)) -> io::Result<u64> {
     let mut reader = BufReader::new(file);
     let mut offset = 0;
     let mut line = Vec::new();
@@ -183,9 +193,7 @@ mod tests {
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
             .collect();
-        let day = chrono::DateTime::parse_from_rfc3339(&writes[0].seen_at)
-            .unwrap()
-            .date_naive();
+        let day = writes[0].seen_at.date_naive();
 
         assert!(list_prices(&paths).unwrap().is_empty());
         let mut store = PriceStore::default();

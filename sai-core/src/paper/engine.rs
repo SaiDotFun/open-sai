@@ -39,7 +39,7 @@ use super::{
 use prices::PriceStore;
 use process::try_lock;
 
-pub use prices::{TapeDay, TapeWrite, list_prices, read_prices};
+pub use prices::{TapeDay, TapeWrite, list_prices, read_prices, scan as scan_tape};
 pub use process::{EngineStatus, ensure_running, is_running, read_status, stop};
 
 const TICK: Duration = Duration::from_secs(1);
@@ -420,7 +420,7 @@ impl Engine<'_> {
     }
 
     fn snapshot_writes(&self, payload: &Value, now: DateTime<Utc>) -> Vec<TapeWrite> {
-        let seen_at = timestamp(now);
+        let seen_at = now.fixed_offset();
         payload["data"]["tokenPricesUsd"]
             .as_array()
             .into_iter()
@@ -445,8 +445,8 @@ impl Engine<'_> {
                     block,
                     block_ts: row["lastUpdatedBlock"]["block_ts"]
                         .as_str()
-                        .map(str::to_owned),
-                    seen_at: seen_at.clone(),
+                        .and_then(|value| DateTime::parse_from_rfc3339(value).ok()),
+                    seen_at,
                 })
             })
             .collect()
@@ -468,10 +468,9 @@ impl From<TapeWrite> for PriceWrite {
     fn from(write: TapeWrite) -> Self {
         let ts = write
             .block_ts
-            .filter(|value| {
-                chrono::DateTime::parse_from_rfc3339(value).is_ok_and(|time| time.timestamp() > 0)
-            })
-            .unwrap_or(write.seen_at);
+            .filter(|time| time.timestamp() > 0)
+            .unwrap_or(write.seen_at)
+            .to_rfc3339_opts(SecondsFormat::AutoSi, true);
         Self {
             market: write.symbol,
             price: write.price,

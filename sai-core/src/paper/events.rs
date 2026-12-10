@@ -146,6 +146,7 @@ pub enum CloseType {
 #[serde(rename_all = "camelCase")]
 pub struct Order {
     pub order_id: String,
+    /// Base token symbol or a USDC trade market ID written as a string.
     pub market: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub market_id: Option<u64>,
