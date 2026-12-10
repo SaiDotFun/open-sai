@@ -38,9 +38,17 @@ pub struct Position {
     pub entry_price: f64,
     pub opened_block: u64,
     pub opened_at: String,
+    /// Opening fee allocated to the remaining position collateral.
     pub open_fee_usd: f64,
     pub fill_slippage_usd: f64,
     pub armed_block: u64,
+}
+
+impl Position {
+    pub(super) fn remaining_collateral(&self) -> BigDecimal {
+        (usd(self.order.collateral_usd) - usd(self.open_fee_usd))
+            .max(BigDecimal::from(0))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -78,9 +86,8 @@ impl Run {
     fn margin_in_use(&self) -> BigDecimal {
         self.positions
             .values()
-            .map(|position| position.order.collateral_usd)
-            .chain(self.orders.values().map(|order| order.collateral_usd))
-            .map(usd)
+            .map(Position::remaining_collateral)
+            .chain(self.orders.values().map(|order| usd(order.collateral_usd)))
             .sum()
     }
 
@@ -90,12 +97,12 @@ impl Run {
     }
 }
 
-fn usd(value: f64) -> BigDecimal {
+pub(super) fn usd(value: f64) -> BigDecimal {
     // Use the decimal amount stored in JSON for ledger arithmetic.
     value.to_string().parse().expect("finite USD amount")
 }
 
-fn usd_display(value: &BigDecimal) -> f64 {
+pub(super) fn usd_display(value: &BigDecimal) -> f64 {
     value
         .to_f64()
         .expect("decimal can be represented as a float")
@@ -205,9 +212,15 @@ impl Run {
             }
             EventKind::PositionPartiallyClosed(close) => {
                 if let Some(position) = self.positions.get_mut(&close.position_id) {
+                    let prior_collateral = position.order.collateral_usd;
                     position.order.collateral_usd = usd_display(
-                        &(usd(position.order.collateral_usd) - usd(close.collateral_usd)),
+                        &(usd(prior_collateral) - usd(close.collateral_usd)),
                     );
+                    if prior_collateral > 0.0 {
+                        position.open_fee_usd *= (position.order.collateral_usd
+                            / prior_collateral)
+                            .clamp(0.0, 1.0);
+                    }
                     self.adjust_cash(close.pnl_usd);
                     self.adjust_cash(-close.fee_usd);
                 }

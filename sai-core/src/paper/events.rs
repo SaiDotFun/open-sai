@@ -114,6 +114,7 @@ pub enum OrderType {
 #[serde(rename_all = "snake_case")]
 pub enum NonFillReason {
     Slippage,
+    InvalidTpSl,
     Expired,
     Liquidated,
     Cancelled,
