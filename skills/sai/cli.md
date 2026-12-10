@@ -313,22 +313,30 @@ that lists `skill` in `sai --help` also has:
 
 ```bash
 sai skill show --page mcp
-sai skill source --json
-sai skill show --page cli --ref main
+sai --json skill source
 sai skill install
 ```
 
 - `sai skill show` prints the packaged `SKILL.md` offline. Use `--page NAME`
-  for a child page. With `--ref REF`, give the page's path in the skill
-  directory, such as `references/contracts`. Use `main` for the latest
-  copy, or pass a tag or commit.
-- `sai skill source` reports the packaged path and links to the source
-  folder and pages at the synced commit and at `main`. In JSON, look for
-  the `urls.pinned` and `urls.latest` objects.
+  for a child page.
+- `sai skill source` reports the packaged path and source commit.
 - `sai skill install` copies the whole skill into `~/.agents/skills/sai`, or
   into `--dir DIR`. It refuses to replace a symlink or a copy that differs
   unless given `--force`. Ask the person before using `--force`.
-  Use `--ref REF` to download up to 64 files and 1 MiB from GitHub.
+
+The native CLI (0.3.0 or later) supports these forms:
+
+```bash
+sai skill source --json
+sai skill show --page cli --ref main
+sai skill install --ref main
+```
+
+The JSON fields `urls.pinned` and `urls.latest` link to the source folder
+and pages at the synced commit and at `main`. With `show --ref REF`,
+give the page's path in the skill directory, such as `references/contracts`.
+Use `main` for the latest copy, or pass a tag or commit. With
+`install --ref REF`, the CLI downloads up to 64 files and 1 MiB.
 
 If `sai skill` answers "No such command", the installed CLI predates it. Use
 `sai --skill`, and read the child pages in the

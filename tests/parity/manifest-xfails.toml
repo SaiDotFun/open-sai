@@ -516,7 +516,7 @@ signature = "5ae8c49462c0c2a01cfe44d95295174f5bdfb9bfc2899af7198e98a42bd0de7d"
 [gap."case:skill-install"]
 owner = "#171"
 title = "Matches Python main. Both install the same bundled skill files and report the same source metadata."
-signature = "bdff17d62290622bc8be6cecf9465cff64e2b65adb1e48858e610bd92f51df64"
+signature = "be0b1733da5155725a0bebb494c9facb6b42b252d6f8b3c5b7a4e437b2bac6ef"
 
 [gap."case:skill-page"]
 owner = "#171"

@@ -202,7 +202,7 @@ pub(super) async fn download(
         ));
     }
     let record = json!({
-        "repository": SKILL_REPOSITORY, "path": SKILL_PATH, "ref": reference, "commit": sha
+        "repository": SKILL_REPOSITORY, "path": SKILL_PATH, "ref": sha, "commit": sha
     });
     files.insert(
         ".source.json".into(),
@@ -322,6 +322,9 @@ mod tests {
                 page.into(),
             ),
         ]);
+        let mut pinned_responses = responses.clone();
+        pinned_responses[0].0 = format!("/repos/{REPO}/commits/{SHA}");
+        responses.extend(pinned_responses);
         let (base, server) = serve(responses);
         let files = download(&base, &base, "main").await.unwrap();
         let files: Vec<_> = files
@@ -336,7 +339,12 @@ mod tests {
             page
         );
         assert_eq!(super::super::source_record(&files)["commit"], SHA);
-        assert_eq!(install_dir(&dir, false, &files).unwrap(), "unchanged");
+        let pinned = download(&base, &base, SHA).await.unwrap();
+        let pinned: Vec<_> = pinned
+            .iter()
+            .map(|(name, data)| (name.as_str(), data.as_slice()))
+            .collect();
+        assert_eq!(install_dir(&dir, false, &pinned).unwrap(), "unchanged");
         std::fs::write(dir.join("workflows/new.md"), "Local edit").unwrap();
         let error = install_dir(&dir, false, &files).unwrap_err();
         assert!(error.message.contains("--force"));
