@@ -200,24 +200,44 @@ fn paper_fold_recovers_an_interrupted_reset_at_either_boundary() {
 }
 
 #[test]
-fn paper_account_prefers_explicit_address_then_active_metadata_then_local() {
+fn paper_account_prefers_explicit_connected_address_then_active_account_then_local() {
     let home = tempfile::tempdir().unwrap();
+    let store = Storage::new(home.path());
     assert_eq!(resolve(home.path(), None).unwrap(), "local");
 
-    Storage::new(home.path())
-        .save_session(Session::new(
-            Zeroizing::new("synthetic-session-token".into()),
-            ACCOUNT.into(),
-            "2099-01-01T00:00:00Z".into(),
-            "http://127.0.0.1/query".into(),
-        ))
-        .unwrap();
+    let mixed_case = "0x00112233445566778899AABBCCDDEEFF00112233";
+    assert!(resolve(home.path(), Some(mixed_case)).is_err());
+    for address in [mixed_case, ACCOUNT] {
+        store
+            .save_session(Session::new(
+                Zeroizing::new("synthetic-session-token".into()),
+                address.into(),
+                "2099-01-01T00:00:00Z".into(),
+                "http://127.0.0.1/query".into(),
+            ))
+            .unwrap();
+    }
     assert_eq!(resolve(home.path(), None).unwrap(), ACCOUNT);
     assert_eq!(resolve(home.path(), Some("local")).unwrap(), "local");
-    let mixed_case = "0x00112233445566778899AABBCCDDEEFF00112233";
     assert_eq!(
         resolve(home.path(), Some(mixed_case)).unwrap(),
         mixed_case.to_lowercase()
     );
     assert!(resolve(home.path(), Some("invalid")).is_err());
+    assert!(
+        resolve(
+            home.path(),
+            Some("0x0000000000000000000000000000000000000000")
+        )
+        .is_err()
+    );
+
+    store.delete_session(None).unwrap();
+    assert!(
+        resolve(home.path(), None)
+            .unwrap_err()
+            .message
+            .contains("No active Sai account")
+    );
+    assert_eq!(resolve(home.path(), Some("local")).unwrap(), "local");
 }

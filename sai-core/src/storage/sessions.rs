@@ -2,7 +2,7 @@ use std::{
     collections::BTreeMap,
     fs::{self, OpenOptions},
     io,
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    os::unix::fs::OpenOptionsExt,
     path::Path,
     time::Duration,
 };
@@ -24,7 +24,6 @@ use crate::errors::{Code, SaiError};
 
 const SESSIONS: &str = "sessions.json";
 const LEGACY_SESSION: &str = "session.json";
-const ACTIVE_ACCOUNT: &str = "active-account";
 const SESSION_KEY_SEED: &[u8] = b"sai-cli keyring-backend test; not a secret";
 const VERSION: u64 = 3;
 const AAD: &[u8] = b"sai-sessions-v3";
@@ -32,43 +31,6 @@ const V2_AAD: &[u8] = b"sai-session-v2-test";
 const SIGN_IN_AGAIN: &str = "run `sai auth import` or `sai auth login NAME` again";
 const REQUESTED_ACCOUNT: &str = "Requested account";
 const NO_SESSION: &str = "No Sai session; run `sai auth import` or `sai auth login NAME`";
-const STALE_ACTIVE_ACCOUNT: &str = "Active account metadata is missing or stale. Pass --as ADDR or refresh it with `sai auth use ADDR`.";
-
-// Both auth writers publish this metadata under sessions.lock. Its generation
-// identifies the exact session file without requiring paper to open that file.
-#[derive(Deserialize, Serialize)]
-struct ActiveAccount {
-    generation: (u64, u64, u64, i64, i64, i64, i64),
-    address: Option<String>,
-}
-
-impl ActiveAccount {
-    fn generation(metadata: &fs::Metadata) -> (u64, u64, u64, i64, i64, i64, i64) {
-        (
-            metadata.dev(),
-            metadata.ino(),
-            metadata.len(),
-            metadata.mtime(),
-            metadata.mtime_nsec(),
-            metadata.ctime(),
-            metadata.ctime_nsec(),
-        )
-    }
-}
-
-fn open_account_metadata(path: &Path) -> io::Result<fs::File> {
-    use rustix::fs::{Mode, OFlags, open};
-
-    let file = fs::File::from(open(
-        path,
-        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
-        Mode::empty(),
-    )?);
-    if !file.metadata()?.is_file() {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
-    Ok(file)
-}
 
 /// A stored account session. Call `summary` to display it without the token.
 #[derive(Deserialize, Serialize)]
@@ -341,48 +303,6 @@ fn load_v2(envelope: &Value) -> Result<Accounts, SessionError> {
 }
 
 impl Storage<'_> {
-    /// Read the active address without opening or decrypting a session file.
-    pub fn active_address(&self) -> io::Result<Option<String>> {
-        use std::io::Read;
-
-        let _lock = match open_account_metadata(&self.trader.join("sessions.lock")) {
-            Ok(file) => {
-                file.lock_shared()?;
-                Some(file)
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-            Err(error) => return Err(error),
-        };
-        let stale = || io::Error::new(io::ErrorKind::InvalidData, STALE_ACTIVE_ACCOUNT);
-        let metadata = match fs::metadata(self.trader.join(SESSIONS)) {
-            Ok(metadata) if metadata.is_file() => metadata,
-            Ok(_) => return Err(stale()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                return match fs::metadata(self.trader.join(LEGACY_SESSION)) {
-                    Ok(_) => Err(stale()),
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-                    Err(error) => Err(error),
-                };
-            }
-            Err(error) => return Err(error),
-        };
-        let file = match open_account_metadata(&self.trader.join(ACTIVE_ACCOUNT)) {
-            Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(stale()),
-            Err(error) => return Err(error),
-        };
-        let active: ActiveAccount = serde_json::from_reader(file.take(512)).map_err(|_| stale())?;
-        if active.generation != ActiveAccount::generation(&metadata)
-            || active
-                .address
-                .as_deref()
-                .is_some_and(|addr| !crate::keeper::is_evm_address(addr))
-        {
-            return Err(stale());
-        }
-        Ok(active.address.map(|address| address.to_ascii_lowercase()))
-    }
-
     pub fn load_accounts(&self) -> Result<Accounts, StorageError> {
         let accounts = self.read_accounts().map_err(StorageError::SessionData)?;
         if accounts
@@ -447,20 +367,7 @@ impl Storage<'_> {
             .prefix(".sessions-")
             .tempfile_in(&self.trader)?;
         serde_json::to_writer(temp.as_file_mut(), &envelope).map_err(io::Error::other)?;
-
-        let mut active = Builder::new()
-            .prefix(".active-account-")
-            .tempfile_in(&self.trader)?;
-        let session_file = temp
-            .persist(self.trader.join(SESSIONS))
-            .map_err(|error| error.error)?;
-        let metadata = ActiveAccount {
-            generation: ActiveAccount::generation(&session_file.metadata()?),
-            address: accounts.active.clone(),
-        };
-        serde_json::to_writer(active.as_file_mut(), &metadata).map_err(io::Error::other)?;
-        active
-            .persist(self.trader.join(ACTIVE_ACCOUNT))
+        temp.persist(self.trader.join(SESSIONS))
             .map_err(|error| error.error)?;
         Ok(())
     }
@@ -664,7 +571,6 @@ impl Storage<'_> {
     }
 
     fn remove_session_files(&self) -> io::Result<()> {
-        remove_if_exists(&self.trader.join(ACTIVE_ACCOUNT))?;
         remove_if_exists(&self.trader.join(LEGACY_SESSION))?;
         remove_if_exists(&self.trader.join(SESSIONS))
     }
