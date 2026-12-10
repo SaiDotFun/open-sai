@@ -25,6 +25,7 @@ fn start(capital_usd: f64) -> EventKind {
 fn order(id: &str, collateral_usd: f64) -> EventKind {
     EventKind::OrderPlaced(Order {
         order_id: id.into(),
+        market_id: None,
         market: "BTC".into(),
         side: Side::Long,
         order_type: OrderType::Limit,

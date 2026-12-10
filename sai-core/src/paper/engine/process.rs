@@ -107,7 +107,7 @@ fn start(paths: &PaperPaths, settings: &Settings) -> io::Result<()> {
         .ok_or_else(|| io::Error::other("missing SAI_HOME"))?;
     let mut command = Command::new(std::env::current_exe()?);
     command
-        .args(["paper", "engine", "run"])
+        .args(["--as", "local", "paper", "engine", "run"])
         .env("SAI_HOME", home)
         .env("SAI_ENDPOINT", settings.endpoint())
         .env("SAI_WS_ENDPOINT", settings.ws_endpoint())

@@ -7,7 +7,7 @@ use sai_core::{
     log::EventContext,
     paper::{
         engine,
-        events::{self, CloseType, Event, EventKind, MutationIntent, Order},
+        events::{self, Event, EventKind, MutationIntent, Order},
         journal::update,
         rules::{self, RuleParams},
         state::{PaperBook, Position, Run, fold},
@@ -159,10 +159,10 @@ pub(crate) fn run(ctx: &PaperCtx, args: TradeCommand) -> Result<Value, SaiError>
     let needs_params = !matches!(
         action,
         Action::Change {
-            change: Change::Cancel | Change::Tpsl { .. },
+            change: Change::Cancel | Change::Close(_) | Change::Tpsl { .. },
             ..
         }
-    );
+    ) || lcd_endpoint.is_some();
     let (mut snapshot, params) = snapshot(ctx, &market, needs_params, lcd_endpoint.as_deref())?;
     let intent_key = Uuid::new_v4().simple().to_string();
     let wait = options.wait;
@@ -174,8 +174,9 @@ pub(crate) fn run(ctx: &PaperCtx, args: TradeCommand) -> Result<Value, SaiError>
                 Action::Open(mut order) => {
                     order.order_id.clone_from(&intent_key);
                     order.market.clone_from(&snapshot.market);
+                    order.market_id = Some(snapshot.market_id);
                     order.reference_price = snapshot.price;
-                    order.placed_block = snapshot.block;
+                    order.placed_block = placement_block(&ctx.paths, snapshot.block)?;
                     order.reason = options.reason;
                     validate_open(run, &order, &snapshot, required_params(params.as_ref())?)?;
                     (EventKind::OrderPlaced(order), None)
@@ -187,6 +188,7 @@ pub(crate) fn run(ctx: &PaperCtx, args: TradeCommand) -> Result<Value, SaiError>
                         snapshot.price = price;
                         snapshot.block = block;
                     }
+                    snapshot.block = placement_block(&ctx.paths, snapshot.block)?;
                     let kind = change.apply(run, &id, &snapshot, params.as_ref())?;
                     let mutation = MutationIntent {
                         intent_key: intent_key.clone(),
@@ -251,7 +253,7 @@ enum Action {
 
 enum Change {
     Cancel,
-    Close(f64),
+    Close(u8),
     Tpsl { tp: PricePatch, sl: PricePatch },
     Leverage(f64),
     Margin { delta: f64, cap: Option<f64> },
@@ -315,6 +317,7 @@ fn prepare(ctx: &PaperCtx, args: TradeCommand) -> Result<(Action, String, Submit
             let order = Order {
                 order_id: String::new(),
                 market: String::new(),
+                market_id: None,
                 side: side.1,
                 order_type: order_type.1,
                 collateral_usd: decimal(&args.amount, "Amount")?,
@@ -343,11 +346,11 @@ fn prepare(ctx: &PaperCtx, args: TradeCommand) -> Result<(Action, String, Submit
             return Ok((Action::Open(order), args.market, args.options));
         }
         TradeCommand::Close(args) if args.cancel_order => (args.trade, Change::Cancel),
-        TradeCommand::Close(args) => (args.trade, Change::Close(1.0)),
+        TradeCommand::Close(args) => (args.trade, Change::Close(100)),
         TradeCommand::Cancel(args) => (args, Change::Cancel),
         TradeCommand::PartialClose(args) => {
             let percent = trade::parse_partial_close_percent(&args.percent)?;
-            (args.trade, Change::Close(f64::from(percent) / 100.0))
+            (args.trade, Change::Close(percent))
         }
         TradeCommand::Tpsl(args) => {
             let tp = args.take_profit.as_deref();
@@ -395,7 +398,8 @@ fn prepare(ctx: &PaperCtx, args: TradeCommand) -> Result<(Action, String, Submit
     let book = fold(&ctx.read_events()?);
     let run = current_run(&book, ctx)?;
     let id = target.trade_id;
-    let market = change.order(run, &id)?.market.clone();
+    let order = change.order(run, &id)?;
+    let market = order.market_id.map_or_else(|| order.market.clone(), |id| id.to_string());
     Ok((Action::Change { id, change }, market, target.options))
 }
 
@@ -423,30 +427,14 @@ impl Change {
             Self::Cancel => EventKind::OrderCancelled {
                 order_id: position_id,
             },
-            Self::Close(fraction) => {
-                let mut position = position(run, id)?.clone();
-                position.order.collateral_usd *= fraction;
-                position.open_fee_usd *= fraction;
-                let write = engine::PriceWrite {
-                    market: snapshot.market.clone(),
-                    price: snapshot.price,
-                    block: snapshot.block,
-                    ts: snapshot.ts.clone(),
-                };
-                let close = rules::close_position(
-                    &position,
-                    &write,
-                    CloseType::User,
-                    required_params(params)?,
-                )
-                .ok_or_else(|| {
-                    invalid("Cannot settle the paper close with the current market parameters")
-                })?;
-                if fraction == 1.0 {
-                    EventKind::PositionClosed(close)
-                } else {
-                    EventKind::PositionPartiallyClosed(close)
+            Self::Close(percent) => {
+                if percent < 100 && !snapshot.is_open {
+                    return Err(invalid("Paper market is closed"));
                 }
+                if run.pending_closes.contains_key(id) {
+                    return Err(invalid("A paper close is already pending for that position"));
+                }
+                EventKind::CloseRequested { position_id, percent }
             }
             Self::Tpsl { mut tp, sl } => {
                 let position = position(run, id)?;
@@ -552,6 +540,13 @@ fn required_params(params: Option<&RuleParams>) -> Result<&RuleParams, SaiError>
     params.ok_or_else(SaiError::internal)
 }
 
+fn placement_block(paths: &sai_core::paper::journal::PaperPaths, quote_block: u64) -> Result<u64, SaiError> {
+    let seen = engine::read_status(paths)
+        .map_err(engine::engine_error)?
+        .and_then(|status| status.last_write_block);
+    Ok(quote_block.max(seen.unwrap_or_default()))
+}
+
 fn validate_open(
     run: &Run,
     order: &Order,
@@ -573,7 +568,6 @@ struct Snapshot {
     market: String,
     price: f64,
     block: u64,
-    ts: String,
     is_open: bool,
     min_size: f64,
 }
@@ -670,10 +664,6 @@ fn parse_snapshot(
             .to_owned(),
         price,
         block,
-        ts: row["lastUpdatedBlock"]["block_ts"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned(),
         is_open: market["isOpen"].as_bool().ok_or_else(incomplete)?,
         min_size: number(&market["minPositionSizeUSD"])?,
     })

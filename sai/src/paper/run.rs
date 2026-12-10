@@ -11,7 +11,7 @@ use sai_core::{
     errors::SaiError,
     files::open_regular,
     paper::{
-        events::{Close, CloseType, Event, EventKind, RunSource, Side},
+        events::{Close, CloseType, Event, EventKind, NonFillReason, RunSource, Side},
         journal::update,
         state::{Run, fold},
     },
@@ -128,6 +128,15 @@ fn settle(ctx: &PaperCtx, run: &Run) -> io::Result<Vec<Event>> {
                 "Cannot settle paper position {}: PnL is not finite.",
                 position.id
             )));
+        }
+        if let Some(request) = run.pending_closes.get(&position.id) {
+            let mut cancelled = event(EventKind::CloseNotFilled {
+                position_id: position.id.clone(),
+                reason: NonFillReason::Cancelled,
+                block,
+            });
+            cancelled.intent = Some(request.intent.clone());
+            events.push(cancelled);
         }
         events.push(event(EventKind::PositionClosed(Close {
             position_id: position.id.clone(),

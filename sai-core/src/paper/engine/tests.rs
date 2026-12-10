@@ -154,6 +154,7 @@ async fn engine_records_oracle_writes_and_journals_reconnects() {
                 Origin::Cli,
                 EventKind::OrderPlaced(Order {
                     order_id: "after-start".into(),
+                    market_id: None,
                     market: "ETH".into(),
                     side: Side::Long,
                     order_type: OrderType::Market,

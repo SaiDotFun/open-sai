@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use bigdecimal::{BigDecimal, ToPrimitive};
 
-use super::events::{Close, Event, EventKind, Order, RunSource};
+use super::events::{Close, Event, EventKind, MutationIntent, Order, RunSource};
 
 #[derive(Clone, Debug, Default)]
 pub struct PaperBook {
@@ -28,7 +28,14 @@ pub struct Run {
     cash: BigDecimal,
     pub positions: BTreeMap<String, Position>,
     pub orders: BTreeMap<String, Order>,
+    pub pending_closes: BTreeMap<String, PendingClose>,
     pub closed_positions: Vec<ClosedPosition>,
+}
+
+#[derive(Clone, Debug)]
+pub struct PendingClose {
+    pub percent: u8,
+    pub intent: MutationIntent,
 }
 
 #[derive(Clone, Debug)]
@@ -144,6 +151,7 @@ pub fn fold(events: &[Event]) -> PaperBook {
                         cash: usd(capital_usd),
                         positions: BTreeMap::new(),
                         orders: BTreeMap::new(),
+                        pending_closes: BTreeMap::new(),
                         closed_positions: Vec::new(),
                     },
                 );
@@ -212,7 +220,22 @@ impl Run {
             | EventKind::OrderRejected { order_id, .. } => {
                 self.orders.remove(order_id);
             }
+            EventKind::CloseRequested { position_id, percent } => {
+                if self.positions.contains_key(position_id)
+                    && (1..=100).contains(percent)
+                    && let Some(intent) = &event.intent
+                {
+                    self.pending_closes.entry(position_id.clone()).or_insert_with(|| PendingClose {
+                        percent: *percent,
+                        intent: intent.clone(),
+                    });
+                }
+            }
+            EventKind::CloseNotFilled { position_id, .. } => {
+                self.pending_closes.remove(position_id);
+            }
             EventKind::PositionClosed(close) => {
+                self.pending_closes.remove(&close.position_id);
                 if let Some(position) = self.positions.remove(&close.position_id) {
                     self.adjust_cash(close.pnl_usd);
                     self.adjust_cash(-close.fee_usd);
@@ -224,6 +247,7 @@ impl Run {
                 }
             }
             EventKind::PositionPartiallyClosed(close) => {
+                self.pending_closes.remove(&close.position_id);
                 if let Some(position) = self.positions.get_mut(&close.position_id) {
                     let prior_collateral = position.order.collateral_usd;
                     position.order.collateral_usd =

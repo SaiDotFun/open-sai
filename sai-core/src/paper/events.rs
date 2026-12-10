@@ -147,6 +147,8 @@ pub enum CloseType {
 pub struct Order {
     pub order_id: String,
     pub market: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub market_id: Option<u64>,
     pub side: Side,
     #[serde(rename = "type")]
     pub order_type: OrderType,
@@ -231,6 +233,15 @@ pub enum EventKind {
         order_id: String,
         code: String,
         message: String,
+    },
+    CloseRequested {
+        position_id: String,
+        percent: u8,
+    },
+    CloseNotFilled {
+        position_id: String,
+        reason: NonFillReason,
+        block: u64,
     },
     PositionClosed(Close),
     PositionPartiallyClosed(Close),

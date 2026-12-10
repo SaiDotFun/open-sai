@@ -20,6 +20,41 @@ fn paper_snapshot_resolves_btc_by_symbol_and_usdc_market_id() {
 
 #[test]
 fn review_5_clamps_the_130_tp_to_118_on_a_100_entry_at_50x() {
+    let book = position_book();
+    let run = book.current_run("local").unwrap();
+    let snapshot = synthetic_snapshot(true);
+    let event = Change::Tpsl { tp: PricePatch::Set(130.0), sl: PricePatch::Keep }
+        .apply(run, "position", &snapshot, None).unwrap();
+    assert!(matches!(event, EventKind::TpslChanged { tp: Some(118.0), .. }));
+}
+
+#[test]
+fn review_1_partial_close_rejects_a_closed_market() {
+    let book = position_book();
+    let run = book.current_run("local").unwrap();
+    let snapshot = synthetic_snapshot(false);
+    assert_eq!(Change::Close(25).apply(run, "position", &snapshot, None).unwrap_err().message,
+        "Paper market is closed");
+    assert!(matches!(Change::Close(100).apply(run, "position", &snapshot, None).unwrap(),
+        EventKind::CloseRequested { percent: 100, .. }));
+}
+
+#[test]
+fn review_2_placement_uses_51885754_when_the_quote_is_at_51885748() {
+    let home = tempfile::tempdir().unwrap();
+    let paths = sai_core::paper::journal::PaperPaths::new(home.path());
+    std::fs::create_dir_all(&paths.engine).unwrap();
+    std::fs::write(&paths.engine_status, json!({
+        "pid": 1, "version": "test", "startedAt": "2026-12-10T09:34:30Z",
+        "heartbeatAt": "2026-12-10T09:34:33Z", "lastWriteBlock": 51885754,
+        "lastWriteAt": "2026-12-10T09:34:32.936952Z", "marketsWatched": ["BTC"],
+        "openOrders": 0, "openPositions": 0,
+    }).to_string()).unwrap();
+    assert_eq!(placement_block(&paths, 51885748).unwrap(), 51885754);
+    assert_eq!(placement_block(&paths, 51885755).unwrap(), 51885755);
+}
+
+fn position_book() -> PaperBook {
     use sai_core::paper::events::RunSource;
 
     let home = tempfile::tempdir().unwrap();
@@ -29,6 +64,7 @@ fn review_5_clamps_the_130_tp_to_118_on_a_100_entry_at_50x() {
         event(EventKind::RunStarted { capital_usd: 1000.0, relay_delay_blocks: 2, source: RunSource::Init }),
         event(EventKind::OrderPlaced(Order {
             order_id: "order".into(), market: "BTC".into(), side: events::Side::Long,
+            market_id: None,
             order_type: events::OrderType::Market, collateral_usd: 100.0, leverage: 50.0,
             trigger_price: None, slippage_pct: 1.0, tp: None, sl: None,
             reference_price: 100.0, placed_block: 10, reason: None,
@@ -36,11 +72,9 @@ fn review_5_clamps_the_130_tp_to_118_on_a_100_entry_at_50x() {
         event(EventKind::OrderFilled { order_id: "order".into(), position_id: "position".into(),
             price: 100.0, block: 13, fee_usd: 0.0, fill_slippage_usd: 0.0 }),
     ]).unwrap();
-    let book = fold(&sai_core::paper::journal::read(&paths).unwrap());
-    let run = book.current_run("local").unwrap();
-    let snapshot = Snapshot { market_id: 0, market: "BTC".into(), price: 101.0, block: 14,
-        ts: String::new(), is_open: true, min_size: 1.0 };
-    let event = Change::Tpsl { tp: PricePatch::Set(130.0), sl: PricePatch::Keep }
-        .apply(run, "position", &snapshot, None).unwrap();
-    assert!(matches!(event, EventKind::TpslChanged { tp: Some(118.0), .. }));
+    fold(&sai_core::paper::journal::read(&paths).unwrap())
+}
+
+fn synthetic_snapshot(is_open: bool) -> Snapshot {
+    Snapshot { market_id: 0, market: "BTC".into(), price: 101.0, block: 14, is_open, min_size: 1.0 }
 }

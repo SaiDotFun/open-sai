@@ -58,6 +58,7 @@ fn fill(key: &str) -> EventKind {
 fn order(key: &str) -> EventKind {
     EventKind::OrderPlaced(Order {
         order_id: key.into(),
+        market_id: None,
         market: "BTC".into(),
         side: Side::Long,
         order_type: OrderType::Market,

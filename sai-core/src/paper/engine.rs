@@ -31,7 +31,7 @@ use crate::{
 };
 
 use super::{
-    events::{Event, EventKind, Origin},
+    events::{Event, EventKind, Order, Origin},
     journal::{self, PaperPaths},
     rules::{self, RuleParams, TriggerState},
     state::{PaperBook, fold},
@@ -136,6 +136,7 @@ struct Gap {
 
 struct Market {
     id: u64,
+    token: u64,
     symbol: String,
 }
 
@@ -291,17 +292,25 @@ impl Engine<'_> {
     }
 
     fn has_exposure(&self, market: &Market) -> bool {
+        let matches = |order: &Order| match order.market_id {
+            Some(id) => id == market.id,
+            None => order.market.parse::<u64>() == Ok(market.id)
+                || (self.is_legacy_market(market) && market.symbol.eq_ignore_ascii_case(&order.market)),
+        };
         self.book.accounts.keys().any(|account| {
             self.book.current_run(account).is_some_and(|run| {
-                run.orders
-                    .values()
-                    .any(|order| market.matches(&order.market))
+                run.orders.values().any(matches)
                     || run
                         .positions
                         .values()
-                        .any(|position| market.matches(&position.order.market))
+                        .any(|position| matches(&position.order))
             })
         })
+    }
+
+    fn is_legacy_market(&self, market: &Market) -> bool {
+        self.markets.values().find(|candidate| candidate.token == market.token)
+            .is_some_and(|candidate| candidate.id == market.id)
     }
 
     async fn load_params(&mut self, trading: &Trading<'_>, missing: Vec<u64>) -> bool {
@@ -339,7 +348,7 @@ impl Engine<'_> {
             let missing: Vec<_> = writes
                 .iter()
                 .filter(|write| self.prices.is_new(write))
-                .filter_map(|write| self.markets.get(&write.token))
+                .flat_map(|write| self.markets.values().filter(|market| market.token == write.token))
                 .filter(|market| self.has_exposure(market) && !self.params.contains_key(&market.id))
                 .map(|market| market.id)
                 .collect();
@@ -352,26 +361,33 @@ impl Engine<'_> {
                 self.status.last_write_block =
                     Some(self.status.last_write_block.unwrap_or_default().max(block));
                 self.status.last_write_at = Some(timestamp(now));
+                // Placement reads this block under the same journal lock.
+                self.status.save(self.paths)?;
             }
             let mut events: Vec<_> = self.take_gap(&timestamp(now)).into_iter().collect();
             let mut projected = Vec::new();
             for write in writes {
-                let Some(params) = self
-                    .markets
-                    .get(&write.token)
-                    .and_then(|market| self.params.get(&market.id))
-                else {
-                    continue;
-                };
-                let settled =
-                    rules::on_price(&self.book, &write.into(), params, &mut self.triggers);
-                if !settled.is_empty() {
-                    if projected.is_empty() {
-                        projected.extend_from_slice(existing);
+                let market_ids: Vec<_> = self.markets.values()
+                    .filter(|market| market.token == write.token)
+                    .map(|market| market.id)
+                    .collect();
+                let write = PriceWrite::from(write);
+                for id in market_ids {
+                    let Some(params) = self.params.get(&id) else {
+                        continue;
+                    };
+                    let include_legacy = self.is_legacy_market(&self.markets[&id]);
+                    let settled = rules::on_market_price(
+                        &self.book, &write, params, &mut self.triggers, Some(id), include_legacy,
+                    );
+                    if !settled.is_empty() {
+                        if projected.is_empty() {
+                            projected.extend_from_slice(existing);
+                        }
+                        projected.extend_from_slice(&settled);
+                        events.extend(settled);
+                        self.project(&projected);
                     }
-                    projected.extend_from_slice(&settled);
-                    events.extend(settled);
-                    self.project(&projected);
                 }
             }
             Ok((events, Vec::new()))
@@ -395,8 +411,8 @@ impl Engine<'_> {
                 let token = row["token"]["id"].as_u64()?;
                 let market = self
                     .markets
-                    .get(&token)
-                    .filter(|market| self.watches(market))?;
+                    .values()
+                    .find(|market| market.token == token && self.watches(market))?;
                 let price = row["priceUsd"]
                     .as_f64()
                     .or_else(|| row["priceUsd"].as_str()?.parse().ok())?;
@@ -518,9 +534,10 @@ fn parse_markets(data: Map<String, Value>) -> Result<BTreeMap<u64, Market>, SaiE
                 .as_str()
                 .ok_or_else(SaiError::internal)?;
             Ok((
-                token,
+                id,
                 Market {
                     id,
+                    token,
                     symbol: symbol.into(),
                 },
             ))

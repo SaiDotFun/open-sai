@@ -113,7 +113,7 @@ fn positive(value: f64) -> bool {
 /// when refolding the journal. Replay the tape in order to rebuild it.
 #[derive(Debug, Default)]
 pub struct TriggerState {
-    markets: BTreeMap<String, Crossings>,
+    markets: BTreeMap<(String, Option<u64>), Crossings>,
 }
 
 type Crossings = BTreeMap<(String, String, String, TriggerKind), Crossing>;
@@ -186,17 +186,39 @@ pub fn on_price(
     params: &RuleParams,
     triggers: &mut TriggerState,
 ) -> Vec<Event> {
+    on_market_price(book, write, params, triggers, None, true)
+}
+
+/// Settle a resolved market. Legacy symbol-only orders use the first market for the token.
+pub fn on_market_price(
+    book: &PaperBook,
+    write: &PriceWrite,
+    params: &RuleParams,
+    triggers: &mut TriggerState,
+    market_id: Option<u64>,
+    include_legacy: bool,
+) -> Vec<Event> {
     if !positive(write.price) {
         return Vec::new();
     }
+    let market_key = (write.market.clone(), market_id);
+    let matches_market = |order: &Order| match (market_id, order.market_id) {
+        (Some(id), Some(order_id)) => id == order_id,
+        (Some(id), None) => {
+            order.market.parse::<u64>() == Ok(id)
+                || (include_legacy && order.market.eq_ignore_ascii_case(&write.market))
+        }
+        (None, _) => order.market == write.market,
+    };
     let mut step = PriceStep {
         write,
-        previous: triggers.markets.remove(&write.market).unwrap_or_default(),
+        previous: triggers.markets.remove(&market_key).unwrap_or_default(),
         pending: BTreeMap::new(),
     };
     let mut liquidations = Vec::new();
     let mut entries = Vec::new();
     let mut exits = Vec::new();
+    let mut user_closes = Vec::new();
     let mut markets = Vec::new();
     for account in book.accounts.keys() {
         let Some(run) = book
@@ -214,8 +236,19 @@ pub fn on_price(
             intent: None,
             kind,
         };
+        let close_failed = |position_id: &str, reason: NonFillReason| {
+            run.pending_closes.get(position_id).map(|request| {
+                let mut outcome = event(EventKind::CloseNotFilled {
+                    position_id: position_id.into(),
+                    reason,
+                    block: write.block,
+                });
+                outcome.intent = Some(request.intent.clone());
+                outcome
+            })
+        };
         for position in run.positions.values().filter(|position| {
-            position.order.market == write.market
+            matches_market(&position.order)
                 && write.block >= position.opened_block
         }) {
             let short = position.order.side == Side::Short;
@@ -229,9 +262,11 @@ pub fn on_price(
                     params,
                 ) {
                     liquidations.push(event(EventKind::PositionClosed(close)));
+                    liquidations.extend(close_failed(&position.id, NonFillReason::Liquidated));
                 }
                 continue;
             }
+            let mut triggered_exit = None;
             for (kind, close_type, price, above, armed_block) in [
                 (TriggerKind::Tp, CloseType::Tp, position.order.tp, !short, position.tp_armed_block),
                 (TriggerKind::Sl, CloseType::Sl, position.order.sl, short, position.sl_armed_block),
@@ -251,15 +286,40 @@ pub fn on_price(
                         params,
                     )
                 {
-                    exits.push(event(EventKind::PositionClosed(close)));
+                    triggered_exit = Some(close);
                     break;
+                }
+            }
+            if let Some(close) = triggered_exit {
+                exits.push(event(EventKind::PositionClosed(close)));
+                exits.extend(close_failed(&position.id, NonFillReason::Cancelled));
+                continue;
+            }
+            if let Some(request) = run.pending_closes.get(&position.id)
+                && write.block > request.intent.placed_block.saturating_add(run.relay_delay_blocks)
+            {
+                let mut closing = position.clone();
+                let fraction = f64::from(request.percent) / 100.0;
+                closing.order.collateral_usd *= fraction;
+                closing.open_fee_usd *= fraction;
+                if let Some(close) = close_position(&closing, write, CloseType::User, params) {
+                    let kind = if request.percent == 100 {
+                        EventKind::PositionClosed(close)
+                    } else {
+                        EventKind::PositionPartiallyClosed(close)
+                    };
+                    let mut outcome = event(kind);
+                    outcome.intent = Some(request.intent.clone());
+                    user_closes.push(outcome);
+                } else {
+                    user_closes.extend(close_failed(&position.id, NonFillReason::Expired));
                 }
             }
         }
         for order in run
             .orders
             .values()
-            .filter(|order| order.market == write.market)
+            .filter(|order| matches_market(order))
         {
             let long = order.side == Side::Long;
             let valid_tpsl = || {
@@ -323,9 +383,9 @@ pub fn on_price(
         }
     }
     if !step.pending.is_empty() {
-        triggers.markets.insert(write.market.clone(), step.pending);
+        triggers.markets.insert(market_key, step.pending);
     }
-    [liquidations, entries, exits, markets]
+    [liquidations, entries, exits, user_closes, markets]
         .into_iter()
         .flatten()
         .collect()

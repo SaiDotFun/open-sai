@@ -37,6 +37,7 @@ fn params() -> RuleParams {
 fn order(id: &str, side: Side, order_type: OrderType) -> Order {
     Order {
         order_id: id.into(),
+        market_id: None,
         market: "BTC".into(),
         side,
         order_type,
@@ -761,4 +762,70 @@ fn review_4_tp_only_edit_preserves_sl_crossing_until_b_plus_two() {
     assert!(matches!(&events[..], [Event {
         kind: EventKind::PositionClosed(Close { close_type: CloseType::Sl, price: 95.0, .. }), ..
     }]));
+}
+
+#[test]
+fn review_1_full_and_partial_closes_fill_at_the_first_write_after_two_blocks() {
+    for percent in [100, 25] {
+        let mut position = position("btc", Side::Long, 48_000.0);
+        position.order.leverage = 2.0;
+        let (_dir, paths) = journal(1000.0, 2, vec![], vec![position]);
+        let placement = write(46);
+        let mut request = event(EventKind::CloseRequested {
+            position_id: "btc".into(),
+            percent,
+        });
+        request.intent = Some(crate::paper::events::MutationIntent {
+            intent_key: "close".into(),
+            reference_price: placement.price,
+            placed_block: placement.block,
+            reason: None,
+        });
+        append(&paths, &[request]).unwrap();
+        let book = fold(&read(&paths).unwrap());
+        let mut triggers = TriggerState::default();
+        assert!(on_price(&book, &placement, &params(), &mut triggers).is_empty());
+        let at_delay = PriceWrite { block: placement.block + 2, ..write(48) };
+        assert!(on_price(&book, &at_delay, &params(), &mut triggers).is_empty());
+        let next = write(63);
+        let events = on_price(&book, &next, &params(), &mut triggers);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].origin, Origin::Engine);
+        assert_eq!(events[0].intent.as_ref().unwrap().intent_key, "close");
+        let close = match (&events[0].kind, percent) {
+            (EventKind::PositionClosed(close), 100) | (EventKind::PositionPartiallyClosed(close), 25) => close,
+            _ => panic!("unexpected close: {:?}", events[0].kind),
+        };
+        assert_eq!(close.block, next.block);
+        assert_eq!(close.price, next.price);
+        assert_eq!(close.collateral_usd, f64::from(percent));
+        append(&paths, &events).unwrap();
+        let book = fold(&read(&paths).unwrap());
+        let run = book.current_run("local").unwrap();
+        assert!(run.pending_closes.is_empty());
+        assert_eq!(run.positions.get("btc").map(|position| position.order.collateral_usd),
+            (percent == 25).then_some(75.0));
+    }
+}
+
+#[test]
+fn review_8_two_markets_for_one_token_use_the_requested_market_fee() {
+    let mut first = order("first", Side::Long, OrderType::Market);
+    first.market_id = Some(0);
+    let second = Order { order_id: "second".into(), market_id: Some(7), ..first.clone() };
+    let (_dir, paths) = journal(1000.0, 2, vec![first, second], vec![]);
+    let book = fold(&read(&paths).unwrap());
+    let mark = write(48);
+    let other_params = RuleParams::from_quote(
+        &json!({"min_leverage":"1","max_leverage":"100"}), 0,
+        json!({"min_position_size_usd":"2000000000","open_fee_p":"0.001",
+             "close_fee_p":"0.0005","trigger_order_fee_p":"0.0001"}),
+    ).unwrap();
+    let mut triggers = TriggerState::default();
+    for (id, params, key, fee) in [(0, params(), "first", 0.5), (7, other_params, "second", 1.0)] {
+        let fills = on_market_price(&book, &mark, &params, &mut triggers, Some(id), id == 0);
+        assert!(matches!(&fills[..], [Event {
+            kind: EventKind::OrderFilled { order_id, fee_usd, .. }, ..
+        }] if order_id == key && *fee_usd == fee), "{fills:?}");
+    }
 }

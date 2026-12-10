@@ -291,6 +291,7 @@ fn journal() -> TempDir {
     let mut order = Order {
         order_id: "filled".into(),
         market: "BTC".into(),
+        market_id: None,
         side: Side::Long,
         order_type: OrderType::Market,
         collateral_usd: 100.0,

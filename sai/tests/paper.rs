@@ -72,6 +72,7 @@ fn placed(write: &PriceWrite, order_id: &str, collateral_usd: f64, side: Side) -
     EventKind::OrderPlaced(Order {
         order_id: order_id.into(),
         market: write.market.clone(),
+        market_id: None,
         side,
         order_type: OrderType::Limit,
         collateral_usd,
