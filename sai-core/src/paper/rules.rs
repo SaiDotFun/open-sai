@@ -486,7 +486,7 @@ pub fn liquidation_price(position: &Position) -> Option<f64> {
     )
 }
 
-fn remaining_collateral(position: &Position) -> f64 {
+pub(super) fn remaining_collateral(position: &Position) -> f64 {
     (position.order.collateral_usd - position.open_fee_usd).max(0.0)
 }
 

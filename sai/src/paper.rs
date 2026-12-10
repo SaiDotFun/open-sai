@@ -216,7 +216,7 @@ impl PaperCommand {
             Self::Pnl(args) => (report::pnl(ctx, args), pretty),
             Self::Equity(args) => (report::equity(ctx, args), pretty),
             Self::Stats(args) => (report::stats(ctx, args), pretty),
-            Self::Compare(args) => (report::compare(ctx, args), pretty),
+            Self::Compare(args) => (report::compare(ctx, args), report::render_compare),
             Self::Export(args) => (report::export(ctx, args), pretty),
             Self::Verify(args) => (report::verify(ctx, args), pretty),
             Self::Engine(args) => {

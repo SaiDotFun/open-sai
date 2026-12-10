@@ -7,9 +7,8 @@ use crate::{
 };
 
 use super::{
-    Price, SCALE, Trading, USDC_PLACES, base_fees, decimal, fixed,
-    lcd::QuoteLcd, leverage_bounds, liquidation_fee, minimum_fee_usd,
-    open_liquidation, positive_decimal,
+    Price, SCALE, Trading, USDC_PLACES, base_fees, decimal, fixed, lcd::QuoteLcd, leverage_bounds,
+    liquidation_fee, minimum_fee_usd, open_liquidation, positive_decimal,
 };
 
 /// Leverage bounds and the USDC fee schedule for one market.
@@ -22,20 +21,14 @@ pub struct RuleParams {
 }
 
 impl RuleParams {
-    pub(crate) fn from_quote(
-        group: &Value,
-        custom_max: u128,
-        fees: Value,
-    ) -> Option<Self> {
+    pub(crate) fn from_quote(group: &Value, custom_max: u128, fees: Value) -> Option<Self> {
         let (min_leverage, max_leverage) = leverage_bounds(group, custom_max)?;
         let min_collateral_usd = minimum_fee_usd(&fees)? * 5u32;
         decimal(&fees["close_fee_p"])?;
         Some(Self {
             min_leverage: fixed(&min_leverage.into(), 18).parse().ok()?,
             max_leverage: fixed(&max_leverage.into(), 18).parse().ok()?,
-            min_collateral_usd: fixed(&min_collateral_usd, USDC_PLACES)
-                .parse()
-                .ok()?,
+            min_collateral_usd: fixed(&min_collateral_usd, USDC_PLACES).parse().ok()?,
             fees,
         })
     }
