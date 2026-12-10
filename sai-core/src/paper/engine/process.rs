@@ -1,13 +1,16 @@
 use std::{
     fs::{File, TryLockError},
     io::{self, BufReader, Write},
-    path::PathBuf,
     process::{self, Command, Stdio},
     thread,
     time::{Duration, Instant},
 };
 
 use chrono::{DateTime, Utc};
+#[cfg(unix)]
+use std::path::PathBuf;
+
+#[cfg(unix)]
 use rustix::{
     fs::{FlockOperation, fcntl_lock},
     io::Errno,
@@ -51,7 +54,7 @@ impl EngineStatus {
     }
 
     pub(super) fn save(&self, paths: &PaperPaths) -> io::Result<()> {
-        let mut file = tempfile::NamedTempFile::new_in(&paths.engine)?;
+        let mut file = crate::files::private_tempfile(&paths.engine, ".status-")?;
         serde_json::to_writer(&mut file, self)?;
         file.write_all(b"\n")?;
         file.as_file().sync_all()?;
@@ -69,7 +72,7 @@ pub fn read_status(paths: &PaperPaths) -> io::Result<Option<EngineStatus>> {
 pub(super) fn try_lock(paths: &PaperPaths) -> io::Result<Option<File>> {
     managed_paths::managed(&paths.root)?;
     managed_paths::managed(&paths.engine)?;
-    let file = journal::open_for_append(&paths.engine_lock)?;
+    let file = journal::open_lock(&paths.engine_lock)?;
     match file.try_lock() {
         Ok(()) => Ok(Some(file)),
         Err(TryLockError::WouldBlock) => Ok(None),
@@ -81,31 +84,42 @@ pub fn is_running(paths: &PaperPaths) -> io::Result<bool> {
     Ok(try_lock(paths)?.is_none())
 }
 
+#[cfg(unix)]
 fn owner_path(paths: &PaperPaths) -> PathBuf {
     paths.engine.join("owner.lock")
 }
 
 pub(super) struct EngineLock {
     // flock and POSIX locks can conflict on the same inode on macOS.
+    #[cfg(unix)]
     _owner: File,
     _engine: File,
 }
 
 pub(super) fn register_owner(paths: &PaperPaths, engine: File) -> io::Result<EngineLock> {
-    let owner = journal::open_for_append(&owner_path(paths))?;
-    fcntl_lock(&owner, FlockOperation::NonBlockingLockExclusive)?;
+    #[cfg(unix)]
+    let owner = {
+        let owner = journal::open_lock(&owner_path(paths))?;
+        fcntl_lock(&owner, FlockOperation::NonBlockingLockExclusive)?;
+        owner
+    };
+    #[cfg(windows)]
+    drop(journal::open_lock(&stop_path(paths))?);
     Ok(EngineLock {
+        #[cfg(unix)]
         _owner: owner,
         _engine: engine,
     })
 }
 
+#[cfg(unix)]
 fn owner(file: &File) -> io::Result<Option<Pid>> {
     Ok(fcntl_getlk(file, &FlockType::WriteLock.into())?
         .and_then(|lock| lock.pid)
         .filter(|pid| pid.as_raw_pid() > 0))
 }
 
+#[cfg(unix)]
 pub fn stop(paths: &PaperPaths) -> io::Result<()> {
     let Some(file) = journal::open_if_present(&paths.engine_lock)? else {
         return Ok(());
@@ -176,6 +190,46 @@ pub fn stop(paths: &PaperPaths) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
+fn stop_path(paths: &PaperPaths) -> std::path::PathBuf {
+    paths.engine.join("stop.lock")
+}
+
+#[cfg(windows)]
+pub(super) fn stop_requested(paths: &PaperPaths) -> io::Result<bool> {
+    let file = journal::open_lock(&stop_path(paths))?;
+    match file.try_lock_shared() {
+        Ok(()) => Ok(false),
+        Err(TryLockError::WouldBlock) => Ok(true),
+        Err(TryLockError::Error(error)) => Err(error),
+    }
+}
+
+#[cfg(windows)]
+pub fn stop(paths: &PaperPaths) -> io::Result<()> {
+    if !is_running(paths)? {
+        return Ok(());
+    }
+    // The engine observes this lock on its next tick. A crashed stopper
+    // releases its request automatically.
+    let request = journal::open_lock(&stop_path(paths))?;
+    match request.try_lock() {
+        Ok(()) | Err(TryLockError::WouldBlock) => {}
+        Err(TryLockError::Error(error)) => return Err(error),
+    }
+    let deadline = Instant::now() + PROCESS_TIMEOUT;
+    while is_running(paths)? {
+        if Instant::now() >= deadline {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "paper engine did not exit",
+            ));
+        }
+        thread::sleep(POLL);
+    }
+    Ok(())
+}
+
 pub fn ensure_running(paths: &PaperPaths, settings: &Settings) -> Result<(), SaiError> {
     start(paths, settings).map_err(engine_error)
 }
@@ -184,7 +238,7 @@ fn start(paths: &PaperPaths, settings: &Settings) -> io::Result<()> {
     if is_running(paths)? {
         return Ok(());
     }
-    let output = journal::open_for_append(&paths.engine_log)?;
+    let output = journal::open_log(&paths.engine_log)?;
     let home = paths
         .root
         .parent()

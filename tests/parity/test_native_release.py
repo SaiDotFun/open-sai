@@ -69,6 +69,7 @@ def candidate(tmp_path: Path) -> tuple[Path, Path, Path, set[str]]:
     cargo = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]
     shim = tomllib.loads((ROOT / "shim/pyproject.toml").read_text())["project"]
     archives = {f"sai-{cargo['version']}-{target}.tar.gz" for target in TARGETS}
+    archives.add(f"sai-{cargo['version']}-x86_64-pc-windows-msvc.zip")
     native = tmp_path / "native CI"
     native.mkdir()
     for name in archives | packages(shim["version"]):
@@ -121,7 +122,7 @@ def test_renders_native_release_notes_for_the_staged_packages(candidate) -> None
     result = native_dist("release-notes")
     assert result.returncode == 0, result.stderr
 
-    (bundle,) = output.glob("*.zip")
+    (bundle,) = output.glob("*-full-python.zip")
     (shim,) = output.glob("*.whl")
     release = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"][
         "version"

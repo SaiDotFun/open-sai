@@ -10,7 +10,6 @@ mod reads;
 mod repl;
 mod skill;
 mod trade;
-#[cfg(unix)]
 mod update;
 
 use std::{
@@ -86,7 +85,6 @@ enum Command {
         command: WatchCommand,
     },
     /// Install the latest sai-cli release over this install.
-    #[cfg(unix)]
     Update(update::UpdateCommand),
     /// Manage local Sai sessions.
     Auth {
@@ -151,7 +149,6 @@ impl Cli {
             lcd_endpoint: self.lcd_endpoint,
         };
         match self.command {
-            #[cfg(unix)]
             Some(Command::Update(command)) => command.run(&flags, env, json, events),
             Some(Command::Auth { command }) => {
                 auth::dispatch(command, self.account.as_deref(), &flags, env, json, events)
@@ -314,7 +311,6 @@ fn execute(args: Vec<OsString>, environment: &Result<Environment, SettingsError>
                 .as_ref()
                 .map_err(|error| SaiError::from(error.clone()))
                 .and_then(|env| {
-                    #[cfg(unix)]
                     if !paper {
                         update::tick(command, json, &env.home, events);
                     }

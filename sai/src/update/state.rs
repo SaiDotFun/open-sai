@@ -1,15 +1,16 @@
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, Write},
-    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     path::Path,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+
 use chrono::{SecondsFormat, Utc};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
-use tempfile::NamedTempFile;
 
 const STATE: &str = "update.json";
 const STATE_LOCK: &str = "update.lock";
@@ -18,29 +19,29 @@ const CHECK_INTERVAL: f64 = 24.0 * 60.0 * 60.0;
 const RETRY_INTERVAL: f64 = 15.0 * 60.0;
 
 pub(super) fn private_dir(path: &Path) -> io::Result<()> {
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(path)
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    builder.mode(0o700);
+    builder.create(path)
 }
 
 pub(super) fn try_lock(path: &Path) -> io::Result<Option<File>> {
     try_lock_with(path, false)
 }
 
-fn try_lock_with(path: &Path, private: bool) -> io::Result<Option<File>> {
+fn try_lock_with(path: &Path, _private: bool) -> io::Result<Option<File>> {
     let mut options = OpenOptions::new();
-    options
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .mode(0o600);
-    if private {
+    options.create(true).truncate(false).read(true).write(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    #[cfg(unix)]
+    if _private {
         options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
     let file = options.open(path)?;
-    if private {
+    #[cfg(unix)]
+    if _private {
         let info = file.metadata()?;
         if !info.is_file()
             || info.uid() != rustix::process::getuid().as_raw()
@@ -113,14 +114,18 @@ pub(super) fn atomic_json(path: &Path, value: &impl Serialize) -> io::Result<()>
     let parent = path
         .parent()
         .ok_or_else(|| io::Error::other("missing parent directory"))?;
-    let mut temp = NamedTempFile::new_in(parent)?;
+    let mut temp = sai_core::files::private_tempfile(parent, ".update-")?;
     serde_json::to_writer(&mut temp, value)?;
     temp.write_all(b"\n")?;
     temp.as_file().sync_all()?;
     temp.persist(path)?;
-    sync_dir(parent)
+    #[cfg(unix)]
+    return sync_dir(parent);
+    #[cfg(windows)]
+    Ok(())
 }
 
+#[cfg(unix)]
 pub(super) fn sync_dir(path: &Path) -> io::Result<()> {
     let result = File::open(path)?.sync_all();
     #[cfg(target_os = "macos")]

@@ -43,12 +43,19 @@ pub(crate) fn managed_durable(path: &Path) -> io::Result<()> {
     private_directory(path, Existing::Restrict, true)
 }
 
+#[cfg(unix)]
 pub(crate) fn sync_parent(path: &Path) -> io::Result<()> {
     let parent = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     fs::File::open(parent)?.sync_all()
+}
+
+#[cfg(windows)]
+pub(crate) fn sync_parent(_path: &Path) -> io::Result<()> {
+    // Windows file flushes work without a POSIX-style directory fsync.
+    Ok(())
 }
 
 fn private_directory(path: &Path, existing: Existing, durable: bool) -> io::Result<()> {
@@ -77,7 +84,19 @@ fn private_directory(path: &Path, existing: Existing, durable: bool) -> io::Resu
         Err(error) => return Err(error),
     };
     let info = fs::symlink_metadata(path)?;
-    if info.is_symlink() {
+    #[cfg(windows)]
+    let reparse = {
+        use std::os::windows::fs::MetadataExt;
+        info.file_attributes() & 0x400 != 0
+    };
+    #[cfg(unix)]
+    let reparse = info.is_symlink();
+    #[cfg(windows)]
+    if reparse && matches!(existing, Existing::Preserve) && crate::files::windows::is_junction(path)
+    {
+        return Ok(());
+    }
+    if reparse {
         return Err(io::Error::other(format!(
             "{} is a symlink or reparse point",
             path.display()
@@ -109,9 +128,13 @@ fn private_directory(path: &Path, existing: Existing, durable: bool) -> io::Resu
 }
 
 fn mkdir_private(path: &Path) -> io::Result<()> {
-    let mut builder = fs::DirBuilder::new();
+    let builder = fs::DirBuilder::new();
     #[cfg(unix)]
-    builder.mode(0o700);
+    let builder = {
+        let mut builder = builder;
+        builder.mode(0o700);
+        builder
+    };
     let deadline = Instant::now() + Duration::from_millis(500);
     loop {
         match builder.create(path) {

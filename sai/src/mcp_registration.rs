@@ -21,7 +21,9 @@ use serde_json::{Value, json};
 
 use crate::doctor::shell_quote;
 
-use client::{CodexLookup, Result as ClientResult, absolute, basename, resolved, which};
+use client::{CodexLookup, Result as ClientResult, absolute, basename, resolved};
+
+pub(crate) use client::which;
 
 const RETIRED_NAME: &str = "sai-mcp";
 const NAMES: [&str; 2] = ["sai", RETIRED_NAME];
@@ -410,6 +412,7 @@ fn reported_target(override_argv: Vec<String>, home: &Path) -> ClientResult<Targ
 }
 
 fn doctor_target(home: &Path, profile_dir: &Path) -> Option<Target> {
+    #[cfg(unix)]
     use std::os::unix::fs::MetadataExt;
 
     let executable = env::current_exe().ok()?;
@@ -422,22 +425,26 @@ fn doctor_target(home: &Path, profile_dir: &Path) -> Option<Target> {
     }
     #[cfg(target_os = "linux")]
     let running = std::fs::metadata("/proc/self/exe").ok()?;
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(all(unix, not(target_os = "linux")))]
     let running = executable.metadata().ok()?;
 
+    #[cfg(unix)]
     let runs_executable = |path: &Path| {
         path.metadata()
             .is_ok_and(|meta| meta.dev() == running.dev() && meta.ino() == running.ino())
     };
+    #[cfg(windows)]
+    let runs_executable = |path: &Path| resolved(path) == resolved(&executable);
     let usable = |path: &Path| {
         path.is_absolute() && !in_uv_cache(path, home) && path.to_str().and_then(which).is_some()
     };
     let path = env::var_os("PATH").unwrap_or_default();
+    let binary = if cfg!(windows) { "sai.exe" } else { "sai" };
     let launcher = crate::update::mcp_repair_launcher(&executable, profile_dir, runs_executable)
         .filter(|path| usable(path))
         .or_else(|| {
-            std::iter::once(home.join(".local/bin/sai"))
-                .chain(env::split_paths(&path).map(|dir| absolute(&dir).join("sai")))
+            std::iter::once(home.join(".local/bin").join(binary))
+                .chain(env::split_paths(&path).map(|dir| absolute(&dir).join(binary)))
                 .find(|launcher| usable(launcher) && runs_executable(launcher))
         })?;
     Some(Target::generated(

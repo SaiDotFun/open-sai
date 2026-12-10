@@ -8,7 +8,7 @@ Finds the highest `sai-cli/vX.Y.Z` release of SaiDotFun/open-sai, downloads
 its wheel and SHA256SUMS, checks the hash, and runs `uv tool install` on the
 downloaded file. `--source` builds that release's tag from Git instead.
 Before the first release exists, it installs from `main` and says so.
-Pass `--native` for the standalone Linux and macOS install.
+Pass `--native` for the standalone install. Windows x86-64 prefers native Sai.
 
 What it checks: the wheel it downloads must match the release's SHA256SUMS,
 and the cache it keeps the wheel in must be private to you. It does not defend
@@ -80,6 +80,8 @@ DIGEST = r"[0-9a-f]{64}"
 NATIVE_DIRECTORY = re.compile(rf"{NATIVE_VERSION}-{DIGEST}")
 NATIVE_ROOT = ".sai-native"
 NATIVE_LOCK = ".sai-update.lock"
+WINDOWS_MARKER = ".sai-windows-install"
+WINDOWS_TARGET = "x86_64-pc-windows-msvc"
 NATIVE_PENDING = "pending.json"
 NATIVE_SELECTOR = "current"
 MAX_BINARY = 96 << 20
@@ -707,7 +709,13 @@ def uv_tool_install(uv: str | None, requirement: str, shown: str, dry_run: bool)
     return code
 
 
+def windows_native() -> bool:
+    return sys.platform == "win32" and platform.machine().lower() in {"amd64", "x86_64"}
+
+
 def native_asset(version: str) -> str:
+    if windows_native():
+        return f"sai-{version}-{WINDOWS_TARGET}.zip"
     system = {"Linux": "unknown-linux-gnu", "Darwin": "apple-darwin"}.get(
         platform.system()
     )
@@ -719,7 +727,7 @@ def native_asset(version: str) -> str:
     }.get(platform.machine().lower())
     if system is None or cpu is None:
         raise LookupFailed(
-            "native Sai supports Linux and macOS on x86-64 and ARM64."
+            "native Sai supports Linux and macOS on x86-64 and ARM64, and Windows on x86-64."
             " Run this installer without --native to install full Python."
         )
     return f"sai-{version}-{cpu}-{system}.tar.gz"
@@ -1277,6 +1285,155 @@ def is_native_release_base(given: str, official: str) -> bool:
     )
 
 
+def uv_directory(uv: str, *options: str) -> Path:
+    try:
+        result = subprocess.run(
+            [uv, "tool", "dir", *options],
+            capture_output=True,
+            encoding="utf-8",
+            timeout=VERIFY_TIMEOUT,
+            check=True,
+        )
+    except (subprocess.SubprocessError, OSError, UnicodeError) as error:
+        raise LookupFailed("uv could not report its tool directories") from error
+    directory = Path(result.stdout.strip())
+    if not directory.is_absolute():
+        raise LookupFailed("uv did not report an absolute tool directory")
+    return directory.resolve()
+
+
+def windows_launcher_owner(launcher: Path, uv: str | None) -> Path | None:
+    if not launcher.exists() and not launcher.is_symlink():
+        return uv_directory(uv) / "sai-cli" if uv is not None else None
+    marker = launcher.with_name(WINDOWS_MARKER)
+    if launcher.is_symlink() or not launcher.is_file():
+        raise LookupFailed(f"{launcher} is not a regular file")
+    if marker.is_file() and not marker.is_symlink():
+        return uv_directory(uv) / "sai-cli" if uv is not None else None
+    if uv is not None:
+        prefix = uv_directory(uv) / "sai-cli"
+        source = prefix / "Scripts" / "sai.exe"
+        if (
+            (prefix / "uv-receipt.toml").is_file()
+            and source.is_file()
+            and file_digest(source) == file_digest(launcher)
+        ):
+            return prefix
+    raise LookupFailed(f"{launcher} belongs to a different installation")
+
+
+def install_windows(
+    args: argparse.Namespace, tag: str, *, required: bool
+) -> int | None:
+    if not all(
+        is_native_release_base(given, official)
+        for given, official in ((args.api_base, API_BASE), (args.web_base, WEB_BASE))
+    ):
+        if not required:
+            return None
+        raise LookupFailed(
+            "the native installer requires official or loopback release URLs"
+        )
+    version = version_of(tag)
+    name = native_asset(version)
+    base = download_base(tag, args.web_base)
+    with (
+        tempfile.TemporaryDirectory(prefix="sai-windows-") as scratch,
+        tempfile.TemporaryDirectory(prefix="sai-install-profile-") as profile,
+    ):
+        stage = Path(scratch)
+        sums = stage / "SHA256SUMS"
+        deadline = time.monotonic() + args.timeout * 4
+        download(f"{base}/SHA256SUMS", sums, MAX_SUMS, deadline, origin=args.web_base)
+        manifest = sums.read_text(encoding="utf-8")
+        expected = native_digest(manifest, name)
+        if expected is None:
+            if required or expected_hash(manifest, name) is not None:
+                raise LookupFailed(f"SHA256SUMS must contain one checksum for {name}")
+            return None
+        uv = find_uv()
+        bin_dir = (
+            uv_directory(uv, "--bin") if uv else (Path.home() / ".local/bin").resolve()
+        )
+        launcher = bin_dir / "sai.exe"
+        found = shutil.which("sai")
+        if found and Path(found).resolve() != launcher:
+            raise LookupFailed(f"PATH launches {found}, which shadows {launcher}")
+        if args.dry_run:
+            print(f"Would verify and install {name} at {launcher}.")
+            return 0
+
+        archive = stage / name
+        download(f"{base}/{name}", archive, MAX_WHEEL, deadline, origin=args.web_base)
+        if file_digest(archive) != expected:
+            raise LookupFailed(f"{name} does not match its SHA256SUMS entry")
+        binary = stage / "sai.exe"
+        try:
+            with zipfile.ZipFile(archive) as package:
+                entries = package.infolist()
+                if (
+                    len(entries) != 1
+                    or entries[0].filename != binary.name
+                    or not 0 < entries[0].file_size <= MAX_BINARY
+                    or stat.S_ISLNK(entries[0].external_attr >> 16)
+                ):
+                    raise LookupFailed(f"{name} must contain one regular sai.exe")
+                with package.open(entries[0]) as source, binary.open("xb") as output:
+                    shutil.copyfileobj(source, output)
+        except (zipfile.BadZipFile, RuntimeError, zlib.error) as error:
+            raise LookupFailed(f"could not extract {name}") from error
+        try:
+            probe = subprocess.run(
+                [binary, "--version"],
+                env={**os.environ, "SAI_HOME": profile, "SAI_LOG": "false", "CI": "1"},
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=VERIFY_TIMEOUT,
+                check=True,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            raise LookupFailed(f"could not run sai {version}") from error
+        if probe.stdout.strip() != f"sai {version}".encode():
+            raise LookupFailed(f"the verified executable did not report sai {version}")
+
+        import msvcrt
+
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        # Windows file and directory permissions inherit the user's bin ACL.
+        lock = bin_dir / NATIVE_LOCK
+        with lock.open("a+b") as held:
+            held.seek(0)
+            try:
+                msvcrt.locking(held.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError as error:
+                raise LookupFailed(
+                    "another Sai install or update is running"
+                ) from error
+            prefix = windows_launcher_owner(launcher, uv)
+            command: list[str | Path] = [
+                binary,
+                "update",
+                "--install-windows-launcher",
+                launcher,
+            ]
+            if prefix is not None and prefix.is_dir():
+                command.extend(["--windows-uv-prefix", prefix])
+            try:
+                subprocess.run(
+                    command,
+                    env={**os.environ, "SAI_LOG": "false", "CI": "1"},
+                    stdin=subprocess.DEVNULL,
+                    timeout=VERIFY_TIMEOUT * 2,
+                    check=True,
+                )
+            except (OSError, subprocess.SubprocessError) as error:
+                raise LookupFailed(f"could not install {launcher}") from error
+        if not found and not shutil.which("sai"):
+            print(f"Add {bin_dir} to PATH to run sai.", file=sys.stderr)
+        print(f"Installed sai {version} at {launcher}.")
+        return 0
+
+
 def install_native(args: argparse.Namespace) -> int:
     # Validate the platform before looking up a release or creating directories.
     native_asset("")
@@ -1285,6 +1442,11 @@ def install_native(args: argparse.Namespace) -> int:
             raise LookupFailed(
                 "the native installer requires official or loopback release URLs"
             )
+    if windows_native():
+        tag, _, _ = native_release(args)
+        result = install_windows(args, tag, required=True)
+        assert result is not None
+        return result
     home = Path.home().resolve()
     launcher = (home / ".local" / "bin").resolve() / "sai"
     root = launcher.parent / NATIVE_ROOT
@@ -1385,7 +1547,7 @@ def main(argv: list[str]) -> int:
     mode.add_argument(
         "--native",
         action="store_true",
-        help="install the standalone Linux or macOS binary",
+        help="install the standalone Linux, macOS, or Windows binary",
     )
     mode.add_argument(
         "--full-python",
@@ -1442,6 +1604,13 @@ def main(argv: list[str]) -> int:
             requirement = f"{git}@refs/tags/{tag}"
         code = uv_tool_install(uv, requirement, requirement, args.dry_run)
     else:
+        if windows_native() and not args.full_python:
+            try:
+                result = install_windows(args, tag, required=False)
+            except (LookupFailed, OSError, UnicodeError) as error:
+                return give_up(error)
+            if result is not None:
+                return result
         print(f"Installing sai-cli {version_of(tag)} from its release wheel.")
         if args.dry_run:
             asset = wheel_url(tag, args.web_base)

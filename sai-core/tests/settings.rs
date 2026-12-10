@@ -1,4 +1,7 @@
-use std::{fs, path::Path, sync::Barrier, thread};
+use std::{fs, path::Path};
+
+#[cfg(unix)]
+use std::{sync::Barrier, thread};
 
 use sai_core::settings::{self, Environment, Flags, KEYS, Key, Settings, Source};
 use serde_json::json;

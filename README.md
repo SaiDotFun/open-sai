@@ -37,15 +37,23 @@ sai update --to 0.1.3
 sai update
 ```
 
-Use the managed Python installer on Windows or when you want the full Python
-package on another platform. It verifies the release download against
-`SHA256SUMS` and records the release for `sai update`. Add `--version X.Y.Z`
-to pin a stable release. If an older Windows `sai update` asks you to keep
-your current Python version, use this installer to update first.
+On Windows x86-64, use the standalone installer to verify the native ZIP
+and install `sai.exe` in the directory reported by `uv tool dir --bin`.
+It can replace a Sai launcher already installed by uv and retain the same
+path for MCP clients. After migration, `uv tool uninstall sai-cli` removes
+the Python environment and leaves the native launcher in place. Add the
+launcher directory to PATH if needed. Use `sai update` for future releases.
 
 ```powershell
-uv run https://raw.githubusercontent.com/SaiDotFun/open-sai/main/scripts/install.py --full-python
+uv run https://raw.githubusercontent.com/SaiDotFun/open-sai/main/scripts/install.py --native
+sai --version
 ```
+
+Run the installer with `--full-python` to install the managed Python
+package. Add `--version X.Y.Z` to pin a release. An older Windows
+Python CLI can update through the full Python package. Run
+`sai update` again to switch to the Windows executable when the release
+includes a native ZIP.
 
 On a native release, the standard `sai-cli` wheel is the native shim. To
 inspect the full Python packages, download `sai-cli-X.Y.Z-full-python.zip`
@@ -361,7 +369,7 @@ package, Cargo workspace, and shim on the same release version. In the shim,
 use `X.Y.ZrcN` for release candidates. Run the
 [Release workflow](.github/workflows/release.yml) manually on the candidate
 commit with the planned tag. The workflow checks the package versions, runs
-the Python tests and the four native smoke jobs, and uploads the
+the Python tests and the five native smoke jobs, and uploads the
 `sai-release-candidate` Actions artifact. Complete the rehearsal below for
 the planned tag before publishing.
 
@@ -369,8 +377,8 @@ Run `just release X.Y.Z` on `main` to check the tree and preview the Git
 commands. A stable release also needs its upgrade guide at
 `docs/releases/sai-cli-vX.Y.Z.md`, which leads the release notes. Add `--run`
 to create and push the tag. The tag workflow checks that
-the tagged commit is on main's first-parent history. It publishes four native
-archives, the shim wheel and sdist, a ZIP containing the full Python wheel and
+the tagged commit is on main's first-parent history. It publishes five native
+archives, including a Windows x86-64 ZIP, the shim wheel and sdist, a ZIP containing the full Python wheel and
 sdist, and one `SHA256SUMS` file in one immutable release. After publication,
 it checks the tag and every file against GitHub's signed release attestation.
 Sai does not sign the binaries separately.

@@ -2,12 +2,14 @@ use std::{
     env,
     fs::{self, File, Metadata},
     io::{self, Read, Seek, Write},
-    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process::{Command, ExitStatus, Stdio},
     thread,
     time::{Duration, Instant},
 };
+
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
 
 use serde_json::{Map, Value};
 
@@ -15,7 +17,7 @@ use super::{Client, NAMES, Registration, Scope, Target, private_server_args, she
 
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(super) use tests::SAVE_BEFORE_PUBLISH;
 
 pub(super) type Result<T> = std::result::Result<T, String>;
@@ -431,9 +433,14 @@ fn claude_checkout_key(home: &Path, cwd: &Path, deadline: Instant) -> PathBuf {
             .next()
             .and_then(|line| line.strip_prefix(b"worktree "))
         {
-            use std::os::unix::ffi::OsStrExt;
-            let root = Path::new(std::ffi::OsStr::from_bytes(root));
-            if root.is_absolute()
+            #[cfg(unix)]
+            let root = {
+                use std::os::unix::ffi::OsStrExt;
+                Some(Path::new(std::ffi::OsStr::from_bytes(root)))
+            };
+            #[cfg(windows)]
+            let root = std::str::from_utf8(root).ok().map(Path::new);
+            if let Some(root) = root.filter(|root| root.is_absolute())
                 && root != home
                 && !lines.any(|line| line == b"bare")
                 && owned_checkout(root)
@@ -452,7 +459,10 @@ fn owned_checkout(root: &Path) -> bool {
     [root.to_owned(), root.join(".git"), root.join(".claude")]
         .iter()
         .all(|path| match path.metadata() {
+            #[cfg(unix)]
             Ok(meta) => meta.uid() == rustix::process::getuid().as_raw(),
+            #[cfg(windows)]
+            Ok(_) => true,
             Err(error) => error.kind() == io::ErrorKind::NotFound,
         })
 }
@@ -554,10 +564,15 @@ pub(super) fn run_step(args: &[String], cwd: &Path, deadline: Instant) -> Result
 }
 
 fn exit_message(label: &str, status: ExitStatus) -> String {
-    use std::os::unix::process::ExitStatusExt;
-    let code = status
-        .code()
-        .unwrap_or_else(|| -status.signal().unwrap_or(1));
+    #[cfg(unix)]
+    let code = {
+        use std::os::unix::process::ExitStatusExt;
+        status
+            .code()
+            .unwrap_or_else(|| -status.signal().unwrap_or(1))
+    };
+    #[cfg(windows)]
+    let code = status.code().unwrap_or(1);
     format!("`{label}` exited {code}. Run the client command directly for details.")
 }
 
@@ -637,7 +652,8 @@ pub(super) fn basename(command: &str) -> &str {
         .unwrap_or_default()
 }
 
-pub(super) fn which(command: &str) -> Option<PathBuf> {
+#[cfg(unix)]
+pub(crate) fn which(command: &str) -> Option<PathBuf> {
     use std::os::unix::fs::PermissionsExt;
     let executable = |path: &Path| {
         path.metadata()
@@ -693,6 +709,24 @@ pub(super) fn resolved(path: &Path) -> PathBuf {
         }
     }
     current
+}
+
+#[cfg(windows)]
+pub(crate) fn which(command: &str) -> Option<PathBuf> {
+    let executable = |path: PathBuf| {
+        if path.extension().is_some() {
+            return path.is_file().then_some(path);
+        }
+        ["exe", "cmd", "bat"]
+            .into_iter()
+            .map(|extension| path.with_extension(extension))
+            .find(|path| path.is_file())
+    };
+    let path = Path::new(command);
+    if path.components().count() > 1 {
+        return executable(path.to_owned());
+    }
+    env::split_paths(&env::var_os("PATH")?).find_map(|directory| executable(directory.join(path)))
 }
 
 fn read(path: &Path, deadline: Instant) -> io::Result<Option<Vec<u8>>> {
@@ -840,7 +874,7 @@ fn replace_if_current(
     }
     let parent = destination.parent().ok_or("Missing config directory")?;
     fs::create_dir_all(parent).map_err(io_kind)?;
-    let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(io_kind)?;
+    let mut temp = sai_core::files::private_tempfile(parent, ".mcp-config-").map_err(io_kind)?;
     temp.write_all(replacement).map_err(io_kind)?;
     if let Some(meta) = original_metadata {
         temp.as_file()
@@ -855,17 +889,26 @@ fn replace_if_current(
     }
     if let Some(expected) = original_metadata
         && !destination.metadata().is_ok_and(|actual| {
-            actual.dev() == expected.dev()
+            #[cfg(unix)]
+            return actual.dev() == expected.dev()
                 && actual.ino() == expected.ino()
                 && actual.mode() == expected.mode()
                 && actual.uid() == expected.uid()
-                && actual.gid() == expected.gid()
+                && actual.gid() == expected.gid();
+            #[cfg(windows)]
+            return actual.created().ok() == expected.created().ok()
+                && actual.modified().ok() == expected.modified().ok()
+                && actual.permissions() == expected.permissions();
         })
     {
         return Ok(None);
     }
     #[cfg(test)]
     tests::publish_fixture_save(destination);
+    #[cfg(windows)]
+    if original_metadata.is_some() {
+        sai_core::files::windows::copy_dacl(destination, temp.as_file()).map_err(io_kind)?;
+    }
     temp.persist(destination)
         .map_err(|error| io_kind(error.error))?;
     Ok(Some(published_metadata))
@@ -876,9 +919,11 @@ pub(super) fn check_writable(path: &Path) -> Result<()> {
 }
 
 fn writable(path: &Path, metadata: &Metadata) -> Result<()> {
-    if metadata.permissions().readonly()
-        || rustix::fs::access(path, rustix::fs::Access::WRITE_OK).is_err()
-    {
+    #[cfg(unix)]
+    let denied = rustix::fs::access(path, rustix::fs::Access::WRITE_OK).is_err();
+    #[cfg(windows)]
+    let denied = fs::OpenOptions::new().write(true).open(path).is_err();
+    if metadata.permissions().readonly() || denied {
         return Err(READ_ONLY_CONFIG.into());
     }
     Ok(())

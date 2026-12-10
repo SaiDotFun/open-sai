@@ -44,6 +44,19 @@ pub fn open_regular(path: &Path) -> io::Result<File> {
     Ok(file)
 }
 
+#[cfg(windows)]
+#[path = "files_windows.rs"]
+pub mod windows;
+
+pub fn private_tempfile(directory: &Path, prefix: &str) -> io::Result<tempfile::NamedTempFile> {
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(prefix);
+    #[cfg(unix)]
+    return builder.tempfile_in(directory);
+    #[cfg(windows)]
+    builder.make_in(directory, windows::create_private)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -250,6 +250,7 @@ impl PriceStore {
                 serde_json::to_writer(&mut lines, write)?;
                 lines.push(b'\n');
             }
+            journal::seek_append(file)?;
             file.write_all(&lines)?;
             file.sync_data()?;
         }

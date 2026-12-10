@@ -14,6 +14,9 @@ on:
       - 'scripts/native-dist.py'
       - 'scripts/release-rehearsal.py'
       - 'tests/parity/test_native_distribution.py'
+      - 'tests/parity/test_installer_bridge.py'
+      - 'scripts/install.py'
+      - 'cli/sai_cli/core/updater.py'
       - 'tests/parity/native_release_source.py'
       - 'cli/sai_cli/tests/fixtures/intent_outcomes.json'
       - 'cli/sai_cli/tests/loopback_keeper.py'
@@ -129,8 +132,121 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  windows:
+    name: Archive and smoke (x86_64-pc-windows-msvc)
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          python-version: '3.11'
+      - name: Build and package native Sai
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $target = 'x86_64-pc-windows-msvc'
+          cargo build --locked --release --bin sai --target $target
+          uv run --no-project python scripts/native-dist.py archive "target/$target/release/sai.exe" dist/native --target $target
+      - name: Smoke the Windows ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $archive = Get-ChildItem dist/native/sai-*.zip
+          $unpacked = Join-Path $env:RUNNER_TEMP 'sai native'
+          Expand-Archive -LiteralPath $archive.FullName -DestinationPath $unpacked
+          $sai = Join-Path $unpacked 'sai.exe'
+          $env:SAI_HOME = Join-Path $env:RUNNER_TEMP 'sai paper profile'
+          $profile = Join-Path $env:RUNNER_TEMP 'sai paper data'
+          $null = New-Item -ItemType Directory -Path $profile
+          $null = New-Item -ItemType Junction -Path $env:SAI_HOME -Target $profile
+          & $sai --version
+          & $sai config set paper.capital_usd 10000
+          & $sai paper init
+          if (!(Test-Path (Join-Path $profile 'paper/journal.jsonl'))) {
+            throw 'The paper journal was not written through the profile junction'
+          }
+          try {
+            & $sai paper engine start
+            $prices = & $sai market prices
+            $prices | Select-Object -First 12
+          } finally {
+            & $sai paper engine stop
+          }
+      - name: Smoke Windows profile storage
+        shell: pwsh
+        run: |
+          $env:SAI_HOME = Join-Path $env:RUNNER_TEMP 'sai ledger profile'
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo test --locked -p sai-core --test storage sessions_are_private_and_reads_do_not_create_files
+          cargo test --locked -p sai-core --test storage migrates_v0_rows_and_rejects_future_schemas
+      - name: Rehearse Windows installation and update
+        shell: pwsh
+        env:
+          SAI_C10B_REQUIRED: '1'
+          SAI_C10B_WINDOWS_PYTHON: ${{ runner.temp }}/sai-windows-python
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:SAI_HOME = Join-Path $env:RUNNER_TEMP 'sai migration profile'
+          $env:SAI_C10B_WINDOWS_ZIP = (Get-ChildItem dist/native/sai-*.zip).FullName
+          uv build --wheel --out-dir $env:SAI_C10B_WINDOWS_PYTHON
+          uv run --locked pytest -ra -s tests/parity/test_installer_bridge.py -k windows_native
+      - name: Smoke Windows MCP registrations
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $clients = Join-Path $env:RUNNER_TEMP 'sai registration clients'
+          npm install --prefix $clients --no-audit --no-fund @openai/codex@0.175.0 @anthropic-ai/claude-code@2.1.341
+          $env:PATH = "$(Join-Path $clients 'node_modules/.bin');$env:PATH"
+          $env:USERPROFILE = Join-Path $env:RUNNER_TEMP 'sai mcp home'
+          $env:CODEX_HOME = Join-Path $env:USERPROFILE '.codex'
+          $env:CLAUDE_CONFIG_DIR = Join-Path $env:USERPROFILE '.claude'
+          $env:SAI_HOME = Join-Path $env:USERPROFILE 'sai profile'
+          $null = New-Item -ItemType Directory -Path $env:CODEX_HOME, $env:CLAUDE_CONFIG_DIR, $env:SAI_HOME
+          $sai = Join-Path $env:RUNNER_TEMP 'sai native/sai.exe'
+          $cursor = Join-Path $env:USERPROFILE '.cursor'
+          $null = New-Item -ItemType Directory -Path $cursor
+          icacls.exe $cursor /grant '*S-1-1-0:(OI)(CI)(RX)'
+          $config = Join-Path $cursor 'mcp.json'
+          Set-Content -LiteralPath $config -Value '{"mcpServers":{"other":{"command":"example"}}}'
+          $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          icacls.exe $config /grant:r "*${sid}:(F)"
+          icacls.exe $config /inheritance:r /grant '*S-1-5-18:(RX)'
+          function Get-ConfigAcl {
+            $acl = [IO.FileSystemAclExtensions]::GetAccessControl([IO.FileInfo]::new($config))
+            $rules = $acl.GetSecurityDescriptorSddlForm('Access') -replace '^D:[A-Z]*', 'D:'
+            return "$($acl.AreAccessRulesProtected):$rules"
+          }
+          $originalAcl = Get-ConfigAcl
+          & $sai mcp install claude codex cursor -- $sai mcp serve
+          if ((Get-ConfigAcl) -ne $originalAcl) {
+            throw 'MCP install changed the client config ACL'
+          }
+          & $sai mcp list
+          & $sai mcp uninstall cursor
+          if ((Get-ConfigAcl) -ne $originalAcl) {
+            throw 'MCP uninstall changed the client config ACL'
+          }
+          $entries = (Get-Content -Raw -LiteralPath $config | ConvertFrom-Json).mcpServers
+          if ($entries.other.command -ne 'example' -or $entries.sai) {
+            throw 'MCP uninstall did not keep the unrelated client entry'
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-part-x86_64-pc-windows-msvc
+          path: dist/native/sai-*.zip
+          if-no-files-found: error
+          compression-level: 0
+
   bundle:
-    needs: archive
+    needs: [archive, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

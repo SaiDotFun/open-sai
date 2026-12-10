@@ -1,11 +1,17 @@
 use std::{
     env,
-    io::{self, IsTerminal, Write},
+    io::{self, IsTerminal},
+};
+
+#[cfg(unix)]
+use std::{
+    io::Write,
     os::fd::{AsFd, BorrowedFd},
 };
 
 use chrono::{TimeDelta, Utc};
 use clap::Subcommand;
+#[cfg(unix)]
 use rustix::{
     fs::{OFlags, fcntl_getfl, fcntl_setfl},
     termios::{InputModes, LocalModes, OptionalActions, Termios, tcgetattr, tcsetattr},
@@ -20,6 +26,7 @@ use sai_core::{
     storage::{RemovedSession, SessionSummary, Storage, StorageError, StorageEvent},
 };
 use serde::Serialize;
+#[cfg(unix)]
 use tokio::{
     io::{Interest, unix::AsyncFd},
     signal::unix::{SignalKind, signal},
@@ -304,6 +311,7 @@ fn login_failure(error: LoginError) -> SaiError {
     }
 }
 
+#[cfg(unix)]
 async fn import(
     storage: &Storage<'_>,
     flags: &Flags,
@@ -321,6 +329,7 @@ async fn import(
     result.unwrap_or_else(|| terminate_import())
 }
 
+#[cfg(unix)]
 fn terminate_import() -> ! {
     // SAFETY: Restore the default disposition for SIGTERM before raising it
     // in this process. Tokio's handler would otherwise consume it again.
@@ -332,6 +341,9 @@ fn terminate_import() -> ! {
     std::process::exit(128 + libc::SIGTERM);
 }
 
+#[cfg(windows)]
+use import_with_interrupt as import;
+
 async fn import_with_interrupt(
     storage: &Storage<'_>,
     flags: &Flags,
@@ -339,7 +351,7 @@ async fn import_with_interrupt(
     json: bool,
     addr: Option<&str>,
 ) -> Result<(), SaiError> {
-    let mut interrupt = signal(SignalKind::interrupt()).map_err(|_| SaiError::internal())?;
+    let mut interrupt = crate::local::wait_signal()?;
     let (token, summary) = tokio::select! {
         biased;
         _ = interrupt.recv() => {
@@ -368,12 +380,14 @@ async fn import_with_interrupt(
     emit(&summary, json)
 }
 
+#[cfg(unix)]
 struct HiddenInput<'a> {
     stdin: &'a io::Stdin,
     original: Termios,
     flags: OFlags,
 }
 
+#[cfg(unix)]
 impl<'a> HiddenInput<'a> {
     fn new(stdin: &'a io::Stdin) -> io::Result<Self> {
         let original = tcgetattr(stdin)?;
@@ -400,6 +414,7 @@ impl<'a> HiddenInput<'a> {
     }
 }
 
+#[cfg(unix)]
 impl Drop for HiddenInput<'_> {
     fn drop(&mut self) {
         let _ = fcntl_setfl(self.stdin, self.flags);
@@ -407,6 +422,7 @@ impl Drop for HiddenInput<'_> {
     }
 }
 
+#[cfg(unix)]
 async fn hidden_line(terminal: &AsyncFd<BorrowedFd<'_>>) -> io::Result<Zeroizing<String>> {
     let mut token = Zeroizing::new(Vec::new());
     let mut buffer = Zeroizing::new([0u8; 1024]);
@@ -429,6 +445,7 @@ async fn hidden_line(terminal: &AsyncFd<BorrowedFd<'_>>) -> io::Result<Zeroizing
     Ok(Zeroizing::new(text.trim().to_owned()))
 }
 
+#[cfg(unix)]
 async fn prompt_token(stdin: &io::Stdin) -> Result<Zeroizing<String>, SaiError> {
     let _hidden = HiddenInput::new(stdin).map_err(|_| aborted())?;
     // SAFETY: BorrowedFd keeps stdin's descriptor valid and unchanged while
@@ -442,6 +459,24 @@ async fn prompt_token(stdin: &io::Stdin) -> Result<Zeroizing<String>, SaiError> 
     let result = hidden_line(&terminal).await.map_err(|_| aborted());
     eprintln!();
     result
+}
+
+#[cfg(windows)]
+async fn prompt_token(_stdin: &io::Stdin) -> Result<Zeroizing<String>, SaiError> {
+    let (send, receive) = tokio::sync::oneshot::channel();
+    std::thread::Builder::new()
+        .spawn(move || {
+            let token = rpassword::prompt_password(
+                "Paste the Sai session token (Enter reads the clipboard): ",
+            )
+            .map(|mut token| {
+                token.truncate(token.trim_end().len());
+                Zeroizing::new(token)
+            });
+            let _ = send.send(token);
+        })
+        .map_err(|_| aborted())?;
+    receive.await.map_err(|_| aborted())?.map_err(|_| aborted())
 }
 
 fn aborted() -> SaiError {

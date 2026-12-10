@@ -1,7 +1,9 @@
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+
 use std::{
     env, fs,
     io::{Read, Write},
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
 };
@@ -11,8 +13,10 @@ use serde_json::Value;
 use tempfile::tempdir;
 
 const ENDPOINT: &str = "http://127.0.0.1:9345";
+#[cfg(unix)]
 const OTHER_ENDPOINT: &str = "http://127.0.0.1:9346";
 const ADDR: &str = "0xAA00000000000000000000000000000000000001";
+#[cfg(unix)]
 const SECOND: &str = "0xbb00000000000000000000000000000000000002";
 
 fn clean_env(command: &mut Command, home: &Path) {
@@ -54,6 +58,7 @@ fn parity(home: &Path, args: &[&str], code: i32) -> Output {
     rust
 }
 
+#[cfg(unix)]
 fn accounts(home: &Path) -> Value {
     let output = parity(home, &["--json", "auth", "list"], 0);
     serde_json::from_slice::<Value>(&output.stdout).unwrap()["accounts"].clone()
@@ -305,6 +310,7 @@ fn invalid_settings_match_python_for_local_commands() {
     parity(home.path(), &["--json", "auth", "list"], 0);
 }
 
+#[cfg(unix)]
 #[test]
 #[ignore = "requires uv and a Python reference checkout"]
 fn python_import_rust_switch_and_python_logout() {
@@ -385,6 +391,7 @@ Path(os.environ["SAI_HOME"], "clipboard-tools", "contents").write_bytes(
     assert_eq!(rows[0]["active"], true);
     assert_eq!(rows[1]["active"], false);
     let envelope = home.join("trader/sessions.json");
+    #[cfg(unix)]
     assert_eq!(
         fs::metadata(&envelope).unwrap().permissions().mode() & 0o777,
         0o600

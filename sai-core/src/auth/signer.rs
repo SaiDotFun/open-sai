@@ -1,9 +1,7 @@
-use std::{
-    fs, io,
-    os::unix::fs::{OpenOptionsExt, PermissionsExt},
-    path::Path,
-    process::Stdio,
-};
+use std::{fs, io, path::Path, process::Stdio};
+
+#[cfg(unix)]
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 
 use regex::Regex;
 use serde_json::Value;
@@ -286,11 +284,11 @@ async fn sign_file(
     name: &str,
     signer: Signer,
 ) -> Result<Zeroizing<String>, LoginError> {
-    let directory = Builder::new()
-        .prefix("sai-auth-")
-        .permissions(fs::Permissions::from_mode(0o700))
-        .tempdir()
-        .map_err(|_| SaiError::internal())?;
+    let mut builder = Builder::new();
+    builder.prefix("sai-auth-");
+    #[cfg(unix)]
+    builder.permissions(fs::Permissions::from_mode(0o700));
+    let directory = builder.tempdir().map_err(|_| SaiError::internal())?;
     let path = directory.path().join("challenge.json");
     write_challenge(&path, typed).map_err(|_| SaiError::internal())?;
     let mut command;
@@ -333,10 +331,13 @@ async fn sign_file(
 }
 
 fn write_challenge(path: &Path, typed: &Value) -> io::Result<()> {
+    #[cfg(unix)]
     let file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
         .open(path)?;
+    #[cfg(windows)]
+    let file = crate::files::windows::create_private(path)?;
     serde_json::to_writer(file, typed).map_err(io::Error::other)
 }

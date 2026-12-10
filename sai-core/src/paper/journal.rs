@@ -4,6 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[cfg(unix)]
 use rustix::fs::{Mode, OFlags, open};
 use serde::Serialize;
 
@@ -61,7 +62,7 @@ pub fn update<T>(
     change: impl FnOnce(&[Event]) -> io::Result<(Vec<Event>, T)>,
 ) -> io::Result<T> {
     paths::managed_durable(&paths.root)?;
-    let lock = open_for_append(&paths.journal_lock)?;
+    let lock = open_lock(&paths.journal_lock)?;
     lock.lock()?;
 
     let existing = open_if_present(&paths.journal)?;
@@ -112,6 +113,7 @@ pub fn update<T>(
         // Discard any trailing line or batch that was never committed.
         file.set_len(complete_len)?;
     }
+    seek_append(&mut file)?;
     let written = file
         .write(&bytes)
         .and_then(|len| {
@@ -146,10 +148,59 @@ pub fn update<T>(
     Ok(result)
 }
 
-pub(super) fn open_for_append(path: &Path) -> io::Result<File> {
-    open_file(path, OFlags::RDWR | OFlags::APPEND | OFlags::CREATE)
+pub(super) fn open_lock(path: &Path) -> io::Result<File> {
+    #[cfg(unix)]
+    return open_file(path, OFlags::RDWR | OFlags::CREATE);
+    #[cfg(windows)]
+    return crate::files::windows::open_private(path, false);
 }
 
+pub(super) fn open_for_append(path: &Path) -> io::Result<File> {
+    #[cfg(unix)]
+    return open_file(path, OFlags::RDWR | OFlags::APPEND | OFlags::CREATE);
+    #[cfg(windows)]
+    // Windows append-only handles cannot truncate a torn write.
+    return crate::files::windows::open_private(path, false);
+}
+
+pub(super) fn seek_append(_file: &mut File) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::io::{Seek, SeekFrom};
+        _file.seek(SeekFrom::End(0))?;
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+pub(super) fn open_log(path: &Path) -> io::Result<File> {
+    crate::files::windows::open_private(path, true)
+}
+
+#[cfg(unix)]
+pub(super) use open_for_append as open_log;
+
+#[cfg(windows)]
+fn open_windows(path: &Path) -> io::Result<File> {
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    const REPARSE_POINT: u32 = 0x400;
+
+    let file = File::options()
+        .read(true)
+        .custom_flags(OPEN_REPARSE_POINT)
+        .open(path)?;
+    let info = file.metadata()?;
+    if !info.is_file() || info.file_attributes() & REPARSE_POINT != 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "not a regular file",
+        ));
+    }
+    Ok(file)
+}
+
+#[cfg(unix)]
 fn open_file(path: &Path, flags: OFlags) -> io::Result<File> {
     let file = File::from(open(
         path,
@@ -166,7 +217,11 @@ fn open_file(path: &Path, flags: OFlags) -> io::Result<File> {
 }
 
 pub(super) fn open_if_present(path: &Path) -> io::Result<Option<File>> {
-    match open_file(path, OFlags::RDONLY) {
+    #[cfg(unix)]
+    let opened = open_file(path, OFlags::RDONLY);
+    #[cfg(windows)]
+    let opened = open_windows(path);
+    match opened {
         Ok(file) => Ok(Some(file)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),

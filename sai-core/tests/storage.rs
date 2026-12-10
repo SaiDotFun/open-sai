@@ -1,11 +1,13 @@
 use std::{
     fs,
     io::{self, Read, Write},
-    os::unix::fs::PermissionsExt,
     process::{self, Child, Command, Stdio},
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
+
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 
 use rusqlite::Connection;
 use sai_core::storage::{
@@ -18,6 +20,41 @@ const ENDPOINT: &str = "http://127.0.0.1:9345/query";
 const ADDR: &str = "0xABCD";
 const KIND: &str = "CLOSE_POSITION";
 
+#[cfg(windows)]
+fn assert_file_acl(path: &std::path::Path, condition: &str) {
+    let script = format!(
+        "$ErrorActionPreference = 'Stop';          $acl = [IO.File]::GetAccessControl($env:SAI_TEST_FILE);          $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User;          $rules = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]));          if (!({condition})) {{ exit 1 }}"
+    );
+    let output = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .env("SAI_TEST_FILE", path)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "unexpected file permissions for {}: {output:?}",
+        path.display()
+    );
+}
+
+#[cfg(windows)]
+fn expect_owner_only(path: &std::path::Path) {
+    assert_file_acl(
+        path,
+        "$acl.AreAccessRulesProtected -and $rules.Count -eq 1 -and          $rules[0].IdentityReference -eq $sid -and !$rules[0].IsInherited -and          $acl.GetOwner([Security.Principal.SecurityIdentifier]) -eq $sid",
+    );
+}
+
+#[cfg(windows)]
+fn grant_read(path: &std::path::Path, grant: &str) {
+    let output = Command::new("icacls.exe")
+        .arg(path)
+        .args(["/grant", grant])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+}
+
 #[test]
 fn sessions_are_private_and_reads_do_not_create_files() {
     let home = tempdir().unwrap();
@@ -25,6 +62,12 @@ fn sessions_are_private_and_reads_do_not_create_files() {
     let trader = home.path().join("trader");
     assert_eq!(storage.load_accounts().unwrap().iter().count(), 0);
     assert!(!trader.exists());
+
+    #[cfg(windows)]
+    {
+        fs::create_dir(&trader).unwrap();
+        grant_read(&trader, "*S-1-1-0:(OI)(CI)(RX)");
+    }
 
     let fixture = "synthetic-session-token";
     let saved = AtomicBool::new(false);
@@ -49,16 +92,43 @@ fn sessions_are_private_and_reads_do_not_create_files() {
         .unwrap();
     assert!(saved.load(Ordering::Relaxed));
 
+    #[cfg(unix)]
     assert_eq!(
         fs::metadata(&trader).unwrap().permissions().mode() & 0o777,
         0o700
     );
     let path = trader.join("sessions.json");
+    #[cfg(unix)]
     assert_eq!(
         fs::metadata(&path).unwrap().permissions().mode() & 0o777,
         0o600
     );
-    assert!(!fs::read_to_string(path).unwrap().contains(fixture));
+    assert!(!fs::read_to_string(&path).unwrap().contains(fixture));
+    #[cfg(windows)]
+    {
+        expect_owner_only(&path);
+        // Prove the parent grants broader access to an ordinary new file.
+        let inherited = trader.join("inherited.txt");
+        fs::write(&inherited, "ordinary file").unwrap();
+        assert_file_acl(
+            &inherited,
+            "($rules | Where-Object { $_.IsInherited -and $_.IdentityReference.Value -eq 'S-1-1-0' })",
+        );
+        grant_read(&path, "*S-1-1-0:(RX)");
+        let storage = Storage::new(home.path());
+        let accounts = storage.load_accounts().unwrap();
+        expect_owner_only(&path);
+        let session = accounts.iter().next().unwrap().0;
+        storage
+            .save_session(Session::new(
+                Zeroizing::new(fixture.into()),
+                session.addr().into(),
+                session.expires_at().into(),
+                ENDPOINT.into(),
+            ))
+            .unwrap();
+        expect_owner_only(&path);
+    }
     assert_eq!(fs::metadata(trader.join("sessions.lock")).unwrap().len(), 0);
     let storage = Storage::new(home.path());
     let loaded = storage
@@ -107,6 +177,7 @@ fn migrates_v0_rows_and_rejects_future_schemas() {
         .query_row("SELECT created_at FROM intents", [], |row| row.get(0))
         .unwrap();
     assert_eq!(timestamp, None);
+    #[cfg(unix)]
     assert_eq!(
         fs::metadata(&path).unwrap().permissions().mode() & 0o777,
         0o600

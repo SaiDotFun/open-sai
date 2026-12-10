@@ -11,7 +11,6 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
-    time::Duration,
 };
 
 use chrono::Utc;
@@ -227,9 +226,16 @@ pub async fn interruptible<T>(
     let Some(interrupt) = interrupt_flag() else {
         return operation.await;
     };
+    #[cfg(unix)]
     let wait_for_interrupt = async {
         while !interrupt.load(Ordering::Relaxed) {
-            tokio::time::sleep(Duration::from_millis(20)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    };
+    #[cfg(windows)]
+    let wait_for_interrupt = async {
+        if !interrupt.load(Ordering::Relaxed) && tokio::signal::ctrl_c().await.is_err() {
+            std::future::pending::<()>().await;
         }
     };
     tokio::select! {
@@ -239,8 +245,10 @@ pub async fn interruptible<T>(
     }
 }
 
+#[cfg(unix)]
 struct InterruptRegistration(signal_hook::SigId);
 
+#[cfg(unix)]
 impl Drop for InterruptRegistration {
     fn drop(&mut self) {
         signal_hook::low_level::unregister(self.0);
@@ -415,12 +423,8 @@ fn open_history(directory: &Path) -> io::Result<File> {
         file.set_permissions(fs::Permissions::from_mode(0o600))?;
         Ok(file)
     }
-    #[cfg(not(unix))]
-    fs::OpenOptions::new()
-        .read(true)
-        .append(true)
-        .create(true)
-        .open(path)
+    #[cfg(windows)]
+    sai_core::files::windows::open_private(&path, true)
 }
 
 fn load_history(
@@ -500,6 +504,7 @@ pub fn run(
     // The terminal installs its own SIGINT handler during editor creation.
     // Register afterward so command cancellation and terminal signals coexist.
     let interrupt = Arc::new(AtomicBool::new(false));
+    #[cfg(unix)]
     let _registration = InterruptRegistration(
         signal_hook::flag::register(signal_hook::consts::SIGINT, Arc::clone(&interrupt))
             .map_err(|_| SaiError::internal())?,
@@ -540,7 +545,9 @@ pub fn run(
                     break;
                 }
                 Ok(_) => line,
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {
+                    continue;
+                }
                 Err(_) => return Err(SaiError::internal()),
             }
         };

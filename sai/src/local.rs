@@ -23,7 +23,10 @@ use sai_core::{
 use serde::Serialize;
 use serde_json::ser::{Formatter, PrettyFormatter};
 use serde_json::{Value, json};
-use tokio::signal::unix::{self, Signal, SignalKind};
+#[cfg(unix)]
+pub(crate) use tokio::signal::unix::Signal;
+#[cfg(windows)]
+pub(crate) use tokio::signal::windows::CtrlC as Signal;
 
 use crate::{load_settings, usage};
 
@@ -205,7 +208,11 @@ pub fn intent(
 }
 
 pub(crate) fn wait_signal() -> Result<Signal, SaiError> {
-    unix::signal(SignalKind::interrupt()).map_err(|_| SaiError::internal())
+    #[cfg(unix)]
+    let signal = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt());
+    #[cfg(windows)]
+    let signal = tokio::signal::windows::ctrl_c();
+    signal.map_err(|_| SaiError::internal())
 }
 
 pub(crate) fn wait_aborted() -> SaiError {

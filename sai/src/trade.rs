@@ -4,6 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::local::Signal;
 use clap::{Args, Subcommand, ValueEnum};
 use sai_core::{
     errors::{Code, ExitCode, SaiError},
@@ -18,7 +19,6 @@ use sai_core::{
     wait,
 };
 use serde_json::{Value, json};
-use tokio::signal::unix::Signal;
 
 use crate::{load_settings, local};
 

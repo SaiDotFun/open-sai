@@ -1,8 +1,9 @@
-use std::{
-    io,
-    os::fd::{AsFd, BorrowedFd},
-    thread,
-};
+use std::{io, thread};
+
+#[cfg(windows)]
+use std::io::Write;
+#[cfg(unix)]
+use std::os::fd::{AsFd, BorrowedFd};
 
 use tokio::sync::oneshot;
 
@@ -12,8 +13,10 @@ pub(super) async fn write_stdout(line: String) -> io::Result<()> {
     thread::Builder::new().spawn(move || {
         // The CLI can exit while this worker is blocked. Write directly so
         // the worker never holds the Rust stdout lock during process cleanup.
-        let stdout = io::stdout();
-        let status = write_all(stdout.as_fd(), line.as_bytes(), || done.is_closed());
+        #[cfg(unix)]
+        let status = write_all(io::stdout().as_fd(), line.as_bytes(), || done.is_closed());
+        #[cfg(windows)]
+        let status = io::stdout().write_all(line.as_bytes());
         let _ = done.send(status);
     })?;
     result.await.map_err(io::Error::other)?
@@ -23,11 +26,14 @@ pub(super) async fn write_stdout(line: String) -> io::Result<()> {
 /// terminal or a full pipe never holds up polling or Ctrl-C.
 pub(crate) fn write_stderr_detached(line: String) {
     let _ = thread::Builder::new().spawn(move || {
-        let stderr = io::stderr();
-        let _ = write_all(stderr.as_fd(), line.as_bytes(), || false);
+        #[cfg(unix)]
+        let _ = write_all(io::stderr().as_fd(), line.as_bytes(), || false);
+        #[cfg(windows)]
+        let _ = io::stderr().write_all(line.as_bytes());
     });
 }
 
+#[cfg(unix)]
 fn write_all(fd: BorrowedFd<'_>, mut bytes: &[u8], stop: impl Fn() -> bool) -> io::Result<()> {
     loop {
         if bytes.is_empty() || stop() {
