@@ -927,3 +927,25 @@ fn review_round_2_epoch_writes_obey_the_open_and_close_admission_blocks() {
         kind: EventKind::PositionClosed(Close { block: 51887595, .. }), ..
     }]));
 }
+
+#[test]
+fn review_round_2_epoch_write_cannot_start_a_zero_delay_crossing_at_admission() {
+    let mark = PriceWrite {
+        block: 51887555,
+        oracle_time_unknown: true,
+        ..write(44)
+    };
+    let mut order = order("btc", Side::Long, OrderType::Limit);
+    order.market_id = Some(0);
+    order.placed_block = mark.block;
+    order.trigger_price = Some(mark.price);
+    let (_dir, paths) = journal(1000.0, 0, vec![order], vec![]);
+    let book = fold(&read(&paths).unwrap());
+    let mut triggers = TriggerState::default();
+    assert!(on_market_price(&book, &mark, &params(), &mut triggers, Some(0), true).is_empty());
+    let next = PriceWrite { block: 51887556, ..mark };
+    let fills = on_market_price(&book, &next, &params(), &mut triggers, Some(0), true);
+    assert!(matches!(&fills[..], [Event {
+        kind: EventKind::OrderFilled { block: 51887556, .. }, ..
+    }]));
+}

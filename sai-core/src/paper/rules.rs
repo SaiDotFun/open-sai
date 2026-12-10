@@ -327,6 +327,9 @@ pub fn on_market_price(
         for order in run.orders.values().filter(|order| {
             matches_market(order) && !predates_placement(run.order_placed_at.get(&order.order_id))
         }) {
+            if oracle_time.is_none() && write.block <= order.placed_block {
+                continue;
+            }
             let long = order.side == Side::Long;
             let valid_tpsl = || validate_tpsl(order.side, write.price, order.tp, order.sl).is_ok();
             match order.order_type {

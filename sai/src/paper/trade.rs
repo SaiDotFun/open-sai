@@ -156,7 +156,6 @@ pub(crate) fn run(ctx: &PaperCtx, args: TradeCommand) -> Result<Value, SaiError>
         _ => None,
     };
     let (action, market, options) = prepare(ctx, args)?;
-    let queues_for_engine = matches!(action, Action::Open(_) | Action::Change { change: Change::Close(_), .. });
     let needs_params = !matches!(
         action,
         Action::Change {
@@ -164,8 +163,17 @@ pub(crate) fn run(ctx: &PaperCtx, args: TradeCommand) -> Result<Value, SaiError>
             ..
         }
     ) || lcd_endpoint.is_some();
-    let (mut snapshot, params, chain_height) =
-        snapshot(ctx, &market, needs_params, lcd_endpoint.as_deref(), queues_for_engine)?;
+    let lcd_endpoint = lcd_endpoint.as_deref().unwrap_or_else(|| ctx.settings.lcd_endpoint());
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| SaiError::internal())?;
+    let (mut snapshot, params) = runtime.block_on(crate::repl::interruptible(
+        snapshot(ctx, &market, needs_params, lcd_endpoint),
+    ))?;
+    let chain_height = || runtime.block_on(crate::repl::interruptible(
+        engine::admission_height(lcd_endpoint),
+    ));
     let intent_key = Uuid::new_v4().simple().to_string();
     let wait = options.wait;
     update(&ctx.paths, |events| {
@@ -178,9 +186,10 @@ pub(crate) fn run(ctx: &PaperCtx, args: TradeCommand) -> Result<Value, SaiError>
                     order.market.clone_from(&snapshot.market);
                     order.market_id = Some(snapshot.market_id);
                     order.reference_price = snapshot.price;
-                    order.placed_block = placement_block(&ctx.paths, snapshot.block, chain_height)?;
                     order.reason = options.reason;
                     validate_open(run, &order, &snapshot, required_params(params.as_ref())?)?;
+                    // Sample the chain after acquiring the journal lock and validating.
+                    order.placed_block = placement_block(&ctx.paths, snapshot.block, Some(chain_height()?))?;
                     (EventKind::OrderPlaced(order), None)
                 }
                 Action::Change { id, change } => {
@@ -191,12 +200,17 @@ pub(crate) fn run(ctx: &PaperCtx, args: TradeCommand) -> Result<Value, SaiError>
                         snapshot.price = price;
                         snapshot.block = block;
                     }
-                    snapshot.block = placement_block(&ctx.paths, snapshot.block, chain_height)?;
+                    snapshot.block = placement_block(&ctx.paths, snapshot.block, None)?;
                     let kind = change.apply(run, &id, &snapshot, params.as_ref())?;
+                    let placed_block = if matches!(kind, EventKind::CloseRequested { .. }) {
+                        snapshot.block.max(chain_height()?)
+                    } else {
+                        snapshot.block
+                    };
                     let mutation = MutationIntent {
                         intent_key: intent_key.clone(),
                         reference_price: snapshot.price,
-                        placed_block: snapshot.block,
+                        placed_block,
                         reason: options.reason,
                     };
                     (kind, Some(mutation))
@@ -621,20 +635,13 @@ fn recapped_take_profit(position: &Position, block: u64) -> Option<TakeProfitUpd
     })
 }
 
-fn snapshot(
+async fn snapshot(
     ctx: &PaperCtx,
     market: &str,
     needs_params: bool,
-    lcd_endpoint: Option<&str>,
-    queues_for_engine: bool,
-) -> Result<(Snapshot, Option<RuleParams>, Option<u64>), SaiError> {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|_| SaiError::internal())?;
+    lcd_endpoint: &str,
+) -> Result<(Snapshot, Option<RuleParams>), SaiError> {
     let keeper = Keeper::new(ctx.settings.endpoint(), EventContext::quiet());
-    let lcd_endpoint = lcd_endpoint.unwrap_or_else(|| ctx.settings.lcd_endpoint());
-    runtime.block_on(crate::repl::interruptible(async {
         let (markets, prices) = tokio::try_join!(
             keeper.request(keeper::MARKETS, Map::new(), None, keeper::TIMEOUT),
             keeper.request(keeper::PRICES, Map::new(), None, keeper::TIMEOUT),
@@ -649,14 +656,7 @@ fn snapshot(
         } else {
             None
         };
-        // Sample the committed chain head after quoting and parameter reads.
-        let chain_height = if queues_for_engine {
-            Some(engine::admission_height(lcd_endpoint).await?)
-        } else {
-            None
-        };
-        Ok((snapshot, params, chain_height))
-    }))
+        Ok((snapshot, params))
 }
 
 fn parse_snapshot(
