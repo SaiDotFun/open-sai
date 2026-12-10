@@ -544,6 +544,7 @@ fn paper_reset_settles_and_caps_pnl_on_remaining_collateral() {
     for (mark, leverage, fee, pnl) in [
         (90.0, 20.0, 0.0, -100.0),
         (200.0, 20.0, 0.0, 900.0),
+        (110.0, 100.0, 5.0, 855.0),
         (110.0, 2.0, 10.0, 18.0),
     ] {
         let home = tempfile::tempdir().unwrap();
