@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{errors::{Code, SaiError}, settings::Settings};
+use crate::{
+    errors::{Code, SaiError},
+    settings::Settings,
+};
 
 use super::journal::PaperPaths;
 
@@ -13,5 +16,8 @@ pub struct PriceWrite {
 }
 
 pub fn ensure_running(_paths: &PaperPaths, _settings: &Settings) -> Result<(), SaiError> {
-    Err(SaiError::new(Code::InvalidRequest, "Paper engine is not built yet"))
+    Err(SaiError::new(
+        Code::InvalidRequest,
+        "Paper engine is not built yet",
+    ))
 }
