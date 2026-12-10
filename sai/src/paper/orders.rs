@@ -88,7 +88,7 @@ pub(crate) fn orders(ctx: &PaperCtx, args: OrdersArgs) -> Result<Value, SaiError
         }
         orders.extend(statuses.into_values().map(|(order, status, reason)| {
             let mark = (status == "resting")
-                .then(|| snapshot.get(&order.market).map(|mark| mark.price))
+                .then(|| snapshot.get_order(&order).map(|mark| mark.price))
                 .flatten();
             let mut row = entry_order(order, mark);
             row["status"] = json!(status);
@@ -97,7 +97,7 @@ pub(crate) fn orders(ctx: &PaperCtx, args: OrdersArgs) -> Result<Value, SaiError
         }));
         for position in run.positions.values() {
             let order = &position.order;
-            let mark = snapshot.get(&order.market).map(|mark| mark.price);
+            let mark = snapshot.get_order(order).map(|mark| mark.price);
             let long = order.side == Side::Long;
             for (kind, trigger, up, armed_block) in [
                 ("tp", order.tp, long, position.tp_armed_block),

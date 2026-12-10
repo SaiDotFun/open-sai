@@ -345,6 +345,15 @@ impl Engine<'_> {
         journal::update(self.paths, |existing| {
             self.project(existing);
             let writes = self.snapshot_writes(payload, now);
+            if let Some(block) = writes.iter().map(|write| write.block).max()
+                && self.status.last_write_block.is_none_or(|seen| block > seen)
+            {
+                self.status.last_write_block = Some(block);
+                self.status.last_write_at = Some(timestamp(now));
+                // Placement reads this block under the same journal lock, even
+                // while fee rules for this snapshot are still loading.
+                self.status.save(self.paths)?;
+            }
             let missing: Vec<_> = writes
                 .iter()
                 .filter(|write| self.prices.is_new(write))
@@ -357,13 +366,6 @@ impl Engine<'_> {
                 return Ok((Vec::new(), missing));
             }
             let writes = self.prices.record(self.paths, now.date_naive(), writes)?;
-            if let Some(block) = writes.iter().map(|write| write.block).max() {
-                self.status.last_write_block =
-                    Some(self.status.last_write_block.unwrap_or_default().max(block));
-                self.status.last_write_at = Some(timestamp(now));
-                // Placement reads this block under the same journal lock.
-                self.status.save(self.paths)?;
-            }
             let mut events: Vec<_> = self.take_gap(&timestamp(now)).into_iter().collect();
             let mut projected = Vec::new();
             for write in writes {

@@ -88,12 +88,12 @@ fn account_snapshot(
     let positions: Vec<_> = run
         .into_iter()
         .flat_map(|run| run.positions.values())
-        .map(|position| position_row(position, snapshot.get(&position.order.market), now))
+        .map(|position| position_row(position, snapshot.get_order(&position.order), now))
         .collect();
     let pending: Vec<_> = run
         .into_iter()
         .flat_map(|run| run.orders.values())
-        .map(|order| pending_row(order, snapshot.get(&order.market)))
+        .map(|order| pending_row(order, snapshot.get_order(order)))
         .collect();
     let pnl = positions
         .iter()
@@ -206,7 +206,7 @@ fn balances(events: &[Event], run: Option<&Run>, account: &str, pnl: Option<f64>
 fn order_fields(order: &Order, mark: Option<&Mark>) -> Value {
     json!({
         "market": mark.map_or(order.market.as_str(), |mark| &mark.symbol),
-        "marketId": mark.and_then(|m| m.market_id).or_else(|| order.market.parse::<u64>().ok()),
+        "marketId": order.market_id.or_else(|| mark.and_then(|m| m.market_id)).or_else(|| order.market.parse::<u64>().ok()),
         "side": order.side,
         "orderType": order.order_type,
         "collateralToken": "USDC",
@@ -455,7 +455,11 @@ impl Mark {
 }
 
 impl Marks {
-    pub(super) fn get(&self, market: &str) -> Option<&Mark> {
+    pub(super) fn get_order(&self, order: &Order) -> Option<&Mark> {
+        if let Some(id) = order.market_id {
+            return self.by_market.get(&id);
+        }
+        let market = &order.market;
         if let Ok(id) = market.parse::<u64>() {
             self.by_market.get(&id)
         } else {

@@ -15,6 +15,7 @@ fn paper_snapshot_resolves_btc_by_symbol_and_usdc_market_id() {
         assert_eq!(snapshot.price, 47959.3);
         assert_eq!(snapshot.block, 51882248);
         assert_eq!(snapshot.market_id, 0);
+        assert_eq!(snapshot.token_id, 3);
     }
 }
 
@@ -76,5 +77,5 @@ fn position_book() -> PaperBook {
 }
 
 fn synthetic_snapshot(is_open: bool) -> Snapshot {
-    Snapshot { market_id: 0, market: "BTC".into(), price: 101.0, block: 14, is_open, min_size: 1.0 }
+    Snapshot { market_id: 0, token_id: 3, market: "BTC".into(), price: 101.0, block: 14, is_open, min_size: 1.0 }
 }

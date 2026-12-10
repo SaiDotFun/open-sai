@@ -829,3 +829,25 @@ fn review_8_two_markets_for_one_token_use_the_requested_market_fee() {
         }] if order_id == key && *fee_usd == fee), "{fills:?}");
     }
 }
+
+#[test]
+fn review_2_first_snapshot_cannot_fill_from_the_reviewers_pre_placement_timestamp() {
+    let (_dir, paths) = journal(1000.0, 2, vec![], vec![]);
+    let mut order = order("new", Side::Long, OrderType::Market);
+    order.market_id = Some(0);
+    order.placed_block = 51885748;
+    let mut placement = event(EventKind::OrderPlaced(order));
+    placement.ts = "2026-12-10T09:34:33.326Z".into();
+    append(&paths, &[placement]).unwrap();
+    let book = fold(&read(&paths).unwrap());
+    let older = PriceWrite {
+        block: 51885754,
+        ts: "2026-12-10T09:34:32.936952Z".into(),
+        ..write(44)
+    };
+    let mut triggers = TriggerState::default();
+    assert!(on_market_price(&book, &older, &params(), &mut triggers, Some(0), true).is_empty());
+    let next = PriceWrite { block: 51885755, ts: "2026-12-10T09:34:33.327Z".into(), ..older };
+    assert!(matches!(&on_market_price(&book, &next, &params(), &mut triggers, Some(0), true)[..],
+        [Event { kind: EventKind::OrderFilled { block: 51885755, .. }, .. }]));
+}

@@ -182,7 +182,8 @@ pub(crate) fn run(ctx: &PaperCtx, args: TradeCommand) -> Result<Value, SaiError>
                     (EventKind::OrderPlaced(order), None)
                 }
                 Action::Change { id, change } => {
-                    if let Some((price, block)) = super::run::latest_market_mark(ctx, &market)?
+                    if let Some((price, block)) =
+                        super::run::latest_market_mark(ctx, &snapshot.token_id.to_string())?
                         && block > snapshot.block
                     {
                         snapshot.price = price;
@@ -565,6 +566,7 @@ fn validate_open(
 
 struct Snapshot {
     market_id: u64,
+    token_id: u64,
     market: String,
     price: f64,
     block: u64,
@@ -658,6 +660,7 @@ fn parse_snapshot(
     }
     Ok(Snapshot {
         market_id: id,
+        token_id: token,
         market: market["baseToken"]["symbol"]
             .as_str()
             .ok_or_else(incomplete)?

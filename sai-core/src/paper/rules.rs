@@ -4,6 +4,7 @@
 mod tests;
 
 use std::collections::BTreeMap;
+use chrono::DateTime;
 
 use bigdecimal::BigDecimal;
 
@@ -202,6 +203,11 @@ pub fn on_market_price(
         return Vec::new();
     }
     let market_key = (write.market.clone(), market_id);
+    let oracle_time = DateTime::parse_from_rfc3339(&write.ts)
+        .ok()
+        .filter(|time| time.timestamp() > 0);
+    let predates_placement = |placed_at| oracle_time.as_ref().zip(placed_at)
+        .is_some_and(|(write, placement)| write < placement);
     let matches_market = |order: &Order| match (market_id, order.market_id) {
         (Some(id), Some(order_id)) => id == order_id,
         (Some(id), None) => {
@@ -297,6 +303,7 @@ pub fn on_market_price(
             }
             if let Some(request) = run.pending_closes.get(&position.id)
                 && write.block > request.intent.placed_block.saturating_add(run.relay_delay_blocks)
+                && !predates_placement(request.placed_at.as_ref())
             {
                 let mut closing = position.clone();
                 let fraction = f64::from(request.percent) / 100.0;
@@ -319,7 +326,7 @@ pub fn on_market_price(
         for order in run
             .orders
             .values()
-            .filter(|order| matches_market(order))
+            .filter(|order| matches_market(order) && !predates_placement(run.order_placed_at.get(&order.order_id)))
         {
             let long = order.side == Side::Long;
             let valid_tpsl = || {

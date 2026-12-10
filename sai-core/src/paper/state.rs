@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use bigdecimal::{BigDecimal, ToPrimitive};
+use chrono::{DateTime, FixedOffset};
 
 use super::events::{Close, Event, EventKind, MutationIntent, Order, RunSource};
 
@@ -28,6 +29,7 @@ pub struct Run {
     cash: BigDecimal,
     pub positions: BTreeMap<String, Position>,
     pub orders: BTreeMap<String, Order>,
+    pub(super) order_placed_at: BTreeMap<String, DateTime<FixedOffset>>,
     pub pending_closes: BTreeMap<String, PendingClose>,
     pub closed_positions: Vec<ClosedPosition>,
 }
@@ -36,6 +38,7 @@ pub struct Run {
 pub struct PendingClose {
     pub percent: u8,
     pub intent: MutationIntent,
+    pub(super) placed_at: Option<DateTime<FixedOffset>>,
 }
 
 #[derive(Clone, Debug)]
@@ -151,6 +154,7 @@ pub fn fold(events: &[Event]) -> PaperBook {
                         cash: usd(capital_usd),
                         positions: BTreeMap::new(),
                         orders: BTreeMap::new(),
+                        order_placed_at: BTreeMap::new(),
                         pending_closes: BTreeMap::new(),
                         closed_positions: Vec::new(),
                     },
@@ -186,6 +190,11 @@ impl Run {
             EventKind::Funded { amount_usd } => self.adjust_cash(*amount_usd),
             EventKind::Withdrawn { amount_usd } => self.adjust_cash(-amount_usd),
             EventKind::OrderPlaced(order) => {
+                if order.market_id.is_some()
+                    && let Ok(time) = DateTime::parse_from_rfc3339(&event.ts)
+                {
+                    self.order_placed_at.insert(order.order_id.clone(), time);
+                }
                 self.orders.insert(order.order_id.clone(), order.clone());
             }
             EventKind::OrderFilled {
@@ -196,6 +205,7 @@ impl Run {
                 fee_usd,
                 fill_slippage_usd,
             } => {
+                self.order_placed_at.remove(order_id);
                 if let Some(order) = self.orders.remove(order_id) {
                     self.adjust_cash(-fee_usd);
                     self.positions.insert(
@@ -218,6 +228,7 @@ impl Run {
             EventKind::OrderNotFilled { order_id, .. }
             | EventKind::OrderCancelled { order_id }
             | EventKind::OrderRejected { order_id, .. } => {
+                self.order_placed_at.remove(order_id);
                 self.orders.remove(order_id);
             }
             EventKind::CloseRequested { position_id, percent } => {
@@ -228,6 +239,7 @@ impl Run {
                     self.pending_closes.entry(position_id.clone()).or_insert_with(|| PendingClose {
                         percent: *percent,
                         intent: intent.clone(),
+                        placed_at: DateTime::parse_from_rfc3339(&event.ts).ok(),
                     });
                 }
             }
