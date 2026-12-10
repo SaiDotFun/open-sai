@@ -308,13 +308,13 @@ fn trade_row(account: &str, mut row: Value, filled: bool) -> Value {
     row["sl"] = row["stopLossPriceUsd"].clone();
     row["state"] = if filled {
         let pnl = row["unrealizedPnlUsd"].as_f64();
-        let collateral = row["collateralBaseUnits"].as_f64();
+        let collateral = row["collateralUsd"].as_f64();
         json!({
             "liquidationPrice": row["liquidationPriceUsd"],
             "pnlCollateral": pnl.map(|usd| usd * USDC_BASE_UNITS),
             "pnlPct": row["unrealizedPnlPercent"].as_f64().map(|pct| pct / 100.0),
             "positionValue": pnl.zip(collateral).map(|(usd, collateral)| {
-                collateral + usd * USDC_BASE_UNITS
+                (collateral + usd) * USDC_BASE_UNITS
             }),
         })
     } else {

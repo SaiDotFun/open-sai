@@ -226,7 +226,7 @@ fn review_2_prorates_the_open_fee_on_half_and_almost_full_closes() {
 #[test]
 fn review_3_caps_unsettled_mark_losses_at_remaining_collateral() {
     let home = review_position("BTC", Side::Long, 20.0);
-    let (endpoint, keeper) = keeper_with_price(2, 90.0);
+    let (endpoint, keeper) = keeper_with_price(4, 90.0);
     let overview = read(
         &home,
         &["account", "overview", "--as", ACCOUNT],
@@ -236,6 +236,17 @@ fn review_3_caps_unsettled_mark_losses_at_remaining_collateral() {
     assert_eq!(position["unrealizedPnlUsd"], -98.0);
     assert_eq!(position["unrealizedPnlPercent"], -200.0);
     assert_eq!(overview["balances"]["paper"]["equityUsd"], 0.0);
+
+    append_review(
+        &home,
+        [EventKind::PositionPartiallyClosed(review_close(
+            33.33336, 0.0, 0.0,
+        ))],
+    );
+    let positions = read(&home, &["account", "positions", ACCOUNT], Some(&endpoint));
+    let position = &positions["perp"]["trades"][0];
+    assert_eq!(position["collateralAmount"].as_u64(), Some(65_333_307));
+    assert_eq!(position["state"]["positionValue"], 0.0);
     keeper.join().unwrap();
 }
 
