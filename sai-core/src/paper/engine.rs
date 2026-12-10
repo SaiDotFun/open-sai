@@ -452,3 +452,6 @@ fn parse_markets(
     }
     Ok(markets)
 }
+
+#[cfg(test)]
+mod tests;

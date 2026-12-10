@@ -128,6 +128,7 @@ fn start(paths: &PaperPaths, settings: &Settings) -> io::Result<()> {
         .env("SAI_HOME", home)
         .env("SAI_ENDPOINT", settings.endpoint())
         .env("SAI_WS_ENDPOINT", settings.ws_endpoint())
+        .env("SAI_LCD_ENDPOINT", settings.lcd_endpoint())
         .stdin(Stdio::null())
         .stdout(output.try_clone()?)
         .stderr(output);
@@ -135,7 +136,7 @@ fn start(paths: &PaperPaths, settings: &Settings) -> io::Result<()> {
     let mut child = command.spawn()?;
 
     let deadline = Instant::now() + PROCESS_TIMEOUT;
-    loop {
+    let result = loop {
         if let Some(exit) = child.try_wait()? {
             if exit.success() && is_running(paths)? {
                 return Ok(());
@@ -147,16 +148,19 @@ fn start(paths: &PaperPaths, settings: &Settings) -> io::Result<()> {
         if is_running(paths)?
             && read_status(paths)?.is_some_and(|status| status.pid == child.id())
         {
-            return Ok(());
+            break Ok(());
         }
         if Instant::now() >= deadline {
-            return Err(io::Error::new(
+            break Err(io::Error::new(
                 io::ErrorKind::TimedOut,
                 "paper engine did not report startup. See paper engine logs",
             ));
         }
         thread::sleep(POLL);
-    }
+    };
+    // A long-lived caller such as MCP can outlive its engine.
+    thread::Builder::new().spawn(move || child.wait())?;
+    result
 }
 
 #[cfg(unix)]
