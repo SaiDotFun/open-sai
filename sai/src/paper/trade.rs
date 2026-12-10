@@ -633,6 +633,7 @@ fn snapshot(
         .build()
         .map_err(|_| SaiError::internal())?;
     let keeper = Keeper::new(ctx.settings.endpoint(), EventContext::quiet());
+    let lcd_endpoint = lcd_endpoint.unwrap_or_else(|| ctx.settings.lcd_endpoint());
     runtime.block_on(crate::repl::interruptible(async {
         let (markets, prices) = tokio::try_join!(
             keeper.request(keeper::MARKETS, Map::new(), None, keeper::TIMEOUT),
@@ -643,14 +644,14 @@ fn snapshot(
             let home = ctx.paths.root.parent().ok_or_else(SaiError::internal)?;
             let storage = Storage::new(home);
             let trading = Trading::new(ctx.settings.endpoint(), &storage, EventContext::quiet())
-                .with_lcd_endpoint(lcd_endpoint.unwrap_or_else(|| ctx.settings.lcd_endpoint()));
+                .with_lcd_endpoint(lcd_endpoint);
             Some(trading.load_paper_market_params(snapshot.market_id).await?)
         } else {
             None
         };
         // Sample the committed chain head after quoting and parameter reads.
         let chain_height = if queues_for_engine {
-            Some(engine::admission_height(ctx.settings.lcd_endpoint()).await?)
+            Some(engine::admission_height(lcd_endpoint).await?)
         } else {
             None
         };

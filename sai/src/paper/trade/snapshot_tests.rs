@@ -77,6 +77,7 @@ fn review_2_placement_uses_51885754_when_the_quote_is_at_51885748() {
     .unwrap();
     assert_eq!(placement_block(&paths, 51885748, None).unwrap(), 51885754);
     assert_eq!(placement_block(&paths, 51885755, None).unwrap(), 51885755);
+    assert_eq!(placement_block(&paths, 51887549, Some(51887555)).unwrap(), 51887555);
 }
 
 fn position_book() -> PaperBook {

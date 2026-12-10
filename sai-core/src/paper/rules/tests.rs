@@ -901,7 +901,7 @@ fn review_round_2_epoch_writes_obey_the_open_and_close_admission_blocks() {
         assert!(on_market_price(&book, &mark, &params, &mut triggers, Some(0), true).is_empty());
     }
     let fills = on_market_price(
-        &book, &epoch(51887558, "2026-12-10T10:01:40Z"), &params, &mut triggers, Some(0), true,
+        &book, &epoch(51887558, "2026-12-10T10:01:38Z"), &params, &mut triggers, Some(0), true,
     );
     assert!(matches!(&fills[..], [Event { kind: EventKind::OrderFilled { block: 51887558, .. }, .. }]));
     append(&paths, &fills).unwrap();
