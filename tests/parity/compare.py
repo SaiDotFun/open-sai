@@ -779,6 +779,19 @@ def trade_estimate_clocks(value: Any) -> None:
             replace_if(source, "observedAt", timestamp)
 
 
+def legacy_help(display: str) -> str:
+    """Compare shared help with old releases independently of native format options."""
+    notes = (
+        "Output defaults to JSON.",
+        "Output is JSONL. Watch errors",
+        "Stdout carries MCP JSON-RPC.",
+    )
+    lines = display.splitlines(keepends=True)
+    if lines and lines[-1].startswith(notes):
+        lines = lines[:-2]
+    return "".join(line for line in lines if not line.lstrip().startswith("--text "))
+
+
 def stdout(raw: str, mode: str, command: str, normalize: Normalize) -> Any:
     if raw == "":
         return ""

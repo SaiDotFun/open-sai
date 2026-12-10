@@ -168,7 +168,6 @@ fn auth_output_shows_only_the_origin_but_checks_the_full_endpoint() {
     ] {
         let output = rust(home.path())
             .env("SAI_ENDPOINT", endpoint)
-            .arg("--json")
             .args(args)
             .output()
             .unwrap();
@@ -184,7 +183,13 @@ fn auth_output_shows_only_the_origin_but_checks_the_full_endpoint() {
         assert_eq!(summary["expiresAt"], "2099-01-01T00:00:00+0000");
     }
     let output = rust(home.path())
-        .args(["--endpoint", "http://[::1]:9345", "auth", "status"])
+        .args([
+            "--text",
+            "--endpoint",
+            "http://[::1]:9345",
+            "auth",
+            "status",
+        ])
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(1));
@@ -209,7 +214,7 @@ fn local_commands_reject_an_invalid_lcd_setting_before_accessing_storage() {
         &["auth", "status"][..],
         &["intent", "local", ADDR][..],
     ] {
-        let output = rust(home.path()).args(args).output().unwrap();
+        let output = rust(home.path()).arg("--text").args(args).output().unwrap();
         assert_eq!(output.status.code(), Some(2));
         assert!(output.stdout.is_empty());
         assert_eq!(output.stderr, expected.as_bytes());
@@ -231,8 +236,12 @@ fn url_validation_rejects_malformed_authorities_without_echoing_them() {
             .output()
             .unwrap();
         assert_eq!(output.status.code(), Some(2));
-        assert!(output.stdout.is_empty());
-        assert!(output.stderr == b"Error: SAI_LCD_ENDPOINT: Invalid value for lcd.endpoint: expected a URL starting with https:// or http://\n");
+        assert!(output.stderr.is_empty());
+        let error = &serde_json::from_slice::<Value>(&output.stdout).unwrap()["error"];
+        assert_eq!(
+            error["message"],
+            "SAI_LCD_ENDPOINT: Invalid value for lcd.endpoint: expected a URL starting with https:// or http://"
+        );
     }
 }
 
@@ -277,8 +286,10 @@ fn invalid_settings_diagnostics_omit_supplied_values() {
     .unwrap();
     let output = rust(home.path()).args(["auth", "list"]).output().unwrap();
     assert_eq!(output.status.code(), Some(1));
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(stderr.contains("Cannot parse") && !stderr.contains(marker));
+    assert!(output.stderr.is_empty());
+    let error = &serde_json::from_slice::<Value>(&output.stdout).unwrap()["error"];
+    let message = error["message"].as_str().unwrap();
+    assert!(message.contains("Cannot parse") && !message.contains(marker));
 }
 
 #[test]
@@ -627,11 +638,13 @@ else:
     assert_eq!(rows[0]["status"], "unknown");
     assert_eq!(rows[1]["intentKey"], "from-python");
     assert_eq!(rows[1]["status"], "terminal");
-    parity(
-        home.path(),
-        &["--endpoint", ENDPOINT, "intent", "local", ADDR],
-        0,
-    );
+    let default = rust(home.path())
+        .args(["--endpoint", ENDPOINT, "intent", "local", ADDR])
+        .output()
+        .unwrap();
+    assert!(default.status.success());
+    assert!(default.stderr.is_empty());
+    assert_eq!(default.stdout, output.stdout);
 }
 
 #[test]

@@ -37,6 +37,7 @@ from compare import (
     config_text,
     first_difference,
     ledger,
+    legacy_help,
     mask_doctor_stream,
     mask_overview_stdout,
     project_historical_overview_balances,
@@ -118,16 +119,54 @@ class Case:
     def command(self) -> str:
         return " ".join(command_path(python_cli, self.args)) or self.args[0]
 
-    def rust_case(self) -> Case:
+    def rust_case(self, *, cutover: bool = False) -> Case:
         wire = list(self.wire or [])
         if self.position_case:
             # Rust checks the position owner before its first LCD request.
             for index in range(len(wire) - 2):
                 if wire[index : index + 3] == ["oneClickTrading", "node_info", "trade"]:
                     wire[index + 1 : index + 3] = ["trade", "node_info"]
+        args = self.args
+        group, _, _ = self.command.partition(" ")
+        if (
+            self.mode == "text"
+            and "--help" not in args
+            and (
+                (
+                    " " in self.command
+                    and group in {"market", "account", "intent", "trade"}
+                )
+                or self.command
+                in {
+                    "auth use",
+                    "config list",
+                    "config set",
+                    "config unset",
+                    "logs intent",
+                    "logs run",
+                    "mcp install",
+                }
+            )
+            and not (
+                cutover
+                and self.name
+                in {
+                    "bare-help-logs-intent",
+                    "bare-help-logs-run",
+                    "config-list-extra-default",
+                    "intent-local-reserved-default",
+                }
+            )
+        ):
+            # These rows compare terminal rendering with the pinned Python CLI.
+            args = ["--text", *(arg for arg in args if arg != "--json")]
         return replace(
             self,
-            **{"wire": wire if self.wire is not None else None, **(self.rust or {})},
+            **{
+                "args": args,
+                "wire": wire if self.wire is not None else None,
+                **(self.rust or {}),
+            },
         )
 
     @property
@@ -588,6 +627,46 @@ def observe(
     for mismatch in state_differences(state, files):
         check_failed(mismatch)
     display = result.stdout
+    diagnostic = result.stderr
+    if candidate and case.command.startswith("watch ") and result.returncode:
+        # The pinned CLI put a terminal error on the data pipe. Check its new
+        # channel, then compare the same error and data records with Python.
+        lines = diagnostic.splitlines(keepends=True)
+        if not lines or not isinstance(json.loads(lines[-1]).get("error"), dict):
+            raise ValueError("Watch terminal error is missing from stderr")
+        if any("error" in json.loads(line) for line in display.splitlines()):
+            raise ValueError("Watch stdout contains a terminal error")
+        if case.mode == "text":
+            # Bare-watch rows used to print their help on stderr.
+            help_result = invoke(binary, [*args, "--help"], home, env)
+            if help_result.returncode or help_result.stderr:
+                raise ValueError("Watch help failed")
+            diagnostic = legacy_help(help_result.stdout)
+            cli_log = files.get("logs/cli.jsonl")
+            if cli_log:
+                for event in cli_log.data:
+                    if event["event"] == "command.end":
+                        event.pop("error", None)
+        else:
+            display += lines[-1]
+            diagnostic = "".join(lines[:-1])
+    if case.mode == "text" and "--help" in args:
+        display = legacy_help(display)
+    if (
+        candidate
+        and case.command in {"mcp install", "mcp uninstall"}
+        and case.mode == "json"
+        and result.returncode
+    ):
+        # The receipt still carries the guidance that native also prints on stderr.
+        details = json.loads(display)["error"].get("details", {})
+        guidance = "".join(
+            f"{row['fix']}\n" for row in details.get("results", []) if "fix" in row
+        )
+        if guidance:
+            if not diagnostic.endswith(guidance):
+                raise ValueError("MCP repair guidance is missing from stderr")
+            diagnostic = diagnostic.removesuffix(guidance)
     if case.accepted_divergence == "overview-lcd-risk-error" and not candidate:
         # The pinned Python CLI records the failed LCD reads on each row.
         # Rust also reports the failure on the positions section.
@@ -652,7 +731,7 @@ def observe(
                         # comparing the shared base-unit binding and digest.
                         # Python v0.1.3 shows it for leverage changes only.
                         preview.pop("collateral", None)
-    stderr = stderr_category(result.stderr)
+    stderr = stderr_category(diagnostic)
     if case.accepted_divergence == "uninstall-read-only":
         check_read_only_uninstall(case, result.returncode, output, stderr, candidate)
     if contender:
@@ -680,7 +759,6 @@ def observe(
         # the two source times allocated by the overview fixture.
         output = clocks.paths(output)
         display = clocks.text(display)
-    diagnostic = result.stderr
     if case.command == "doctor" and case.exact_output:
         if case.mode == "json":
             display = mask_doctor_stream(display, checkout=cutover)
@@ -1206,7 +1284,7 @@ def run_case(
     current_margin_preview = python_main and case.compare_current_margin_preview
     # The release cases retain their recorded Rust wire expectations.
     selected_case = replace(case, rust=None) if current_margin_preview else case
-    candidate_case = selected_case.rust_case() if rust else case
+    candidate_case = selected_case.rust_case(cutover=cutover) if rust else case
     account_balances = case.command == "account balances"
     with (
         tempfile.TemporaryDirectory(prefix="sai-parity-") as temp,

@@ -92,12 +92,20 @@ def test_invalid_update_environment_exits_2(
     for index, binary in enumerate(wave_clis):
         home = tmp_path / str(index)
         home.mkdir()
+        text = (
+            ("--text",) if index == 1 and not flags and command[0] == "config" else ()
+        )
         result = run_cli(
-            binary, home, *flags, *command, overrides={"SAI_UPDATE_AUTO": invalid}
+            binary,
+            home,
+            *flags,
+            *text,
+            *command,
+            overrides={"SAI_UPDATE_AUTO": invalid},
         )
         assert result.returncode == 2
         assert invalid not in result.stdout + result.stderr
-        if flags:
+        if flags and not (index == 1 and command == ("mcp", "serve")):
             assert not result.stderr
             error = json.loads(result.stdout)["error"]
             assert error["code"] == "INVALID_REQUEST"
@@ -369,7 +377,12 @@ def test_invalid_update_override_wins_over_invalid_file_value(
         )
         assert result.returncode == 2
         assert private not in result.stdout + result.stderr
-        message = json.loads(result.stdout)["error"]["message"]
+        if index == 1 and command == ("mcp", "serve"):
+            assert not result.stdout
+            message = result.stderr.rstrip()
+        else:
+            assert not result.stderr
+            message = json.loads(result.stdout)["error"]["message"]
         assert message.endswith(
             "SAI_UPDATE_AUTO: Invalid value for update.auto: expected true or false"
         )
@@ -535,6 +548,7 @@ def test_mcp_install_rejects_explicit_launcher_before_reporting(
     text = run_cli(
         rust,
         tmp_path,
+        "--text",
         "mcp",
         "install",
         "claude",

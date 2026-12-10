@@ -1,5 +1,6 @@
 use std::{
     future::{Future, pending},
+    path::Path,
     sync::OnceLock,
     time::{Duration, Instant},
 };
@@ -20,7 +21,7 @@ use sai_core::{
 };
 use serde_json::{Value, json};
 
-use crate::{load_settings, local};
+use crate::{CommandOutcome, load_settings, local};
 
 #[derive(Subcommand)]
 pub enum TradeCommand {
@@ -397,7 +398,7 @@ pub fn run(
     env: &Environment,
     json: bool,
     events: EventContext<'_>,
-) -> Result<ExitCode, SaiError> {
+) -> Result<CommandOutcome, SaiError> {
     match &command {
         TradeCommand::Open(open) => check_ascii_decimals(&[
             ("--amount", Some(&open.amount)),
@@ -602,8 +603,7 @@ pub fn run(
                 session.as_ref(),
                 false,
             ))?;
-            emit_preview(output, json)?;
-            return Ok(ExitCode::Ok);
+            return emit_preview(output, json, &env.home);
         }
         let prepare = trading.prepare_preview(preview, session.as_ref(), PreviewMode::Cli);
         let preview = runtime.block_on(async {
@@ -621,7 +621,7 @@ pub fn run(
             &preview.cli_preview_output(session.as_ref().map(Session::addr)),
             json,
         )?;
-        return Ok(ExitCode::Ok);
+        return Ok((ExitCode::Ok, None));
     }
     let session = session.ok_or_else(SaiError::internal)?;
     if preview.requires_market_price_refresh() && supplied_price && confirmation.is_none() {
@@ -659,20 +659,27 @@ pub fn run(
         Ok(output)
     };
     if wait_for_trade {
-        return runtime.block_on(waiting.finish(submit, wait_signal));
+        return runtime
+            .block_on(waiting.finish(submit, wait_signal))
+            .map(|code| (code, None));
     }
     local::emit(&runtime.block_on(submit)?, json)?;
-    Ok(ExitCode::Ok)
+    Ok((ExitCode::Ok, None))
 }
 
-fn emit_preview(output: Value, json: bool) -> Result<(), SaiError> {
+fn emit_preview(mut output: Value, json: bool, home: &Path) -> Result<CommandOutcome, SaiError> {
     let execution = &output["estimates"]["execution"];
-    if !json
-        && execution["status"] == "would_be_rejected"
+    if execution["status"] == "would_be_rejected"
         && execution["code"] == "InsufficientDepositBalance"
         && let Some(reason) = execution["reason"].as_str()
     {
-        return Err(SaiError::new(Code::PreviewMismatch, reason));
+        let error = SaiError::new(Code::PreviewMismatch, reason);
+        if !json {
+            return Err(error);
+        }
+        output["error"] = crate::error_record(&error, &|text| sai_core::log::redact(home, text));
+        local::emit(&output, true)?;
+        return Ok((error.exit_code, Some(error)));
     }
     let collateral = &output["collateral"];
     if !json
@@ -689,7 +696,24 @@ fn emit_preview(output: Value, json: bool) -> Result<(), SaiError> {
             println!("{warning}");
         }
     }
-    local::emit(&output, json)
+    local::emit(&output, json)?;
+    Ok((ExitCode::Ok, None))
+}
+
+#[test]
+fn insufficient_deposit_preview_exits_rejected_in_both_formats() {
+    let home = tempfile::tempdir().unwrap();
+    let preview = json!({"estimates": {"execution": {
+        "status": "would_be_rejected",
+        "code": "InsufficientDepositBalance",
+        "reason": "The account has insufficient deposit balance."
+    }}});
+    let error = emit_preview(preview.clone(), false, home.path()).unwrap_err();
+    assert_eq!(error.exit_code, ExitCode::Rejected);
+    assert_eq!(error.code, Code::PreviewMismatch);
+    let (code, logged_error) = emit_preview(preview, true, home.path()).unwrap();
+    assert_eq!(code, ExitCode::Rejected);
+    assert_eq!(logged_error.unwrap().code, Code::PreviewMismatch);
 }
 
 fn check_ascii_decimals(fields: &[(&str, Option<&str>)]) -> Result<(), SaiError> {
@@ -837,7 +861,7 @@ impl Position {
         account: Option<&str>,
         action: PositionAction<'_>,
         waiting: &WaitTrade<'_>,
-    ) -> Result<ExitCode, SaiError> {
+    ) -> Result<CommandOutcome, SaiError> {
         if let Some(endpoint) = &self.lcd_endpoint {
             Key::LcdEndpoint.parse_value(endpoint)?;
         }
@@ -889,15 +913,16 @@ impl Position {
                 })
         };
         if wait_for_trade {
-            return runtime.block_on(waiting.finish(submit, None));
+            return runtime
+                .block_on(waiting.finish(submit, None))
+                .map(|code| (code, None));
         }
         let output = runtime.block_on(submit)?;
         if self.dry_run {
-            emit_preview(output, waiting.json)?;
-        } else {
-            local::emit(&output, waiting.json)?;
+            return emit_preview(output, waiting.json, &waiting.env.home);
         }
-        Ok(ExitCode::Ok)
+        local::emit(&output, waiting.json)?;
+        Ok((ExitCode::Ok, None))
     }
 }
 

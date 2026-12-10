@@ -36,6 +36,9 @@ use config::ConfigCommand;
 use local::IntentCommand;
 use reads::{AccountCommand, MarketCommand, WatchCommand};
 
+// After rendering, keep the exit code and any error for the command log.
+type CommandOutcome = (ExitCode, Option<SaiError>);
+
 #[derive(Parser)]
 #[command(
     bin_name = "sai",
@@ -51,6 +54,9 @@ struct Cli {
     /// Print compact machine-readable JSON.
     #[arg(long)]
     json: bool,
+    /// Use the terminal renderer instead of the JSON default where available.
+    #[arg(long, global = true)]
+    text: bool,
     /// Keeper GraphQL HTTP endpoint.
     #[arg(long)]
     endpoint: Option<String>,
@@ -142,7 +148,7 @@ impl Cli {
         operands: &[String],
         start_log: impl FnOnce(),
         writer: Option<&Arc<LogWriter>>,
-    ) -> Result<ExitCode, SaiError> {
+    ) -> Result<CommandOutcome, SaiError> {
         let flags = Flags {
             endpoint: self.endpoint,
             ws_endpoint: self.ws_endpoint,
@@ -154,7 +160,8 @@ impl Cli {
                 auth::dispatch(command, self.account.as_deref(), &flags, env, json, events)
             }
             Some(Command::Intent { command, .. }) => {
-                return local::intent(command, self.account.as_deref(), &flags, env, json, events);
+                return local::intent(command, self.account.as_deref(), &flags, env, json, events)
+                    .map(|code| (code, None));
             }
             Some(Command::Config { command }) => command.run(&flags, env, json),
             Some(Command::Mcp(args)) => args.run(
@@ -184,7 +191,7 @@ impl Cli {
             Some(Command::Paper { command, .. }) => {
                 let account = command.account_override().or(self.account.as_deref());
                 let mut ctx = paper::PaperCtx::load(env, &flags, account, &command)?;
-                return command.run(&mut ctx, json);
+                return command.run(&mut ctx, json).map(|code| (code, None));
             }
             None if self.skill => skill::show(None),
             None if json => Err(SaiError::usage("Pass a command when using --json.")),
@@ -198,7 +205,7 @@ impl Cli {
                 })
             }
         }
-        .map(|()| ExitCode::Ok)
+        .map(|()| (ExitCode::Ok, None))
     }
 }
 
@@ -227,9 +234,14 @@ fn execute(args: Vec<OsString>, environment: &Result<Environment, SettingsError>
         .ok()
         .filter(|_| !paper)
         .map(|env| env.home.as_path());
-    let requested_json = json_requested(&argv);
+    let requested_json = json_requested(&argv, command);
+    let requested_text = has_option(&argv, "--text");
     if eager_skill(&argv) {
-        let outcome = complete(skill::show(None), Some("skill show"), requested_json, home);
+        let format = OutputFormat::resolve("skill show", &[], requested_json, requested_text);
+        let result = format
+            .validate(requested_json, requested_text)
+            .and_then(|()| skill::show(None));
+        let outcome = complete(result, Some("skill show"), format, home);
         return Execution {
             status: (outcome.0 as u8).into(),
             command_succeeded: false,
@@ -296,7 +308,7 @@ fn execute(args: Vec<OsString>, environment: &Result<Environment, SettingsError>
     let dispatched = parsed.is_ok();
     let outcome = match parsed {
         Ok(cli) => {
-            let json = cli.json
+            let quiet_update = cli.json
                 || matches!(
                     &cli.command,
                     Some(
@@ -305,31 +317,46 @@ fn execute(args: Vec<OsString>, environment: &Result<Environment, SettingsError>
                             | Command::Skill { json: true, .. }
                     )
                 );
+            let explicit_json = quiet_update
+                || matches!(
+                    &cli.command,
+                    Some(Command::Account {
+                        command: AccountCommand::Overview { json: true, .. }
+                    })
+                );
+            let format = OutputFormat::resolve(command, operands, explicit_json, cli.text);
             let usage_command =
                 (!matches!(&cli.command, Some(Command::Doctor(_)))).then_some(command);
-            let result = environment
-                .as_ref()
-                .map_err(|error| SaiError::from(error.clone()))
+            let result = format
+                .validate(explicit_json, cli.text)
+                .and_then(|()| {
+                    environment
+                        .as_ref()
+                        .map_err(|error| SaiError::from(error.clone()))
+                })
                 .and_then(|env| {
                     if !paper {
-                        update::tick(command, json, &env.home, events);
+                        update::tick(command, quiet_update, &env.home, events);
                     }
-                    cli.run(env, json, events, operands, start_log, writer.as_ref())
+                    cli.run(
+                        env,
+                        format.json(),
+                        events,
+                        operands,
+                        start_log,
+                        writer.as_ref(),
+                    )
                 });
             match result {
-                Ok(code) => (code, None),
-                Err(error) => {
-                    let json =
-                        json && (command != "mcp serve" || error.exit_code == ExitCode::Usage);
-                    complete(Err(error), usage_command, json, home)
-                }
+                Ok(outcome) => outcome,
+                Err(error) => complete(Err(error), usage_command, format, home),
             }
         }
         Err(error) => print_parse_error(
             &error,
             command,
             operands,
-            requested_json,
+            OutputFormat::resolve(command, operands, requested_json, requested_text),
             home,
             auth_attempt,
         ),
@@ -363,7 +390,7 @@ fn eager_skill(argv: &[String]) -> bool {
     false
 }
 
-fn json_requested(args: &[String]) -> bool {
+fn json_requested(args: &[String], command: &str) -> bool {
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -377,11 +404,82 @@ fn json_requested(args: &[String]) -> bool {
                     .take_while(|arg| *arg != "--")
                     .any(|arg| arg == "--json");
             }
+            "account" if command == "account overview" => {
+                return args
+                    .take_while(|arg| *arg != "--")
+                    .any(|arg| arg == "--json");
+            }
             arg if !arg.starts_with('-') => break,
             _ => {}
         }
     }
     false
+}
+
+fn has_option(args: &[String], option: &str) -> bool {
+    args.iter()
+        .take_while(|arg| *arg != "--")
+        .any(|arg| arg == option)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OutputFormat {
+    Text,
+    Json,
+    JsonLines,
+    Mcp,
+}
+
+impl OutputFormat {
+    fn resolve(command: &str, operands: &[String], json: bool, text: bool) -> Self {
+        match command {
+            "mcp serve" => return Self::Mcp,
+            "watch positions" | "watch balances" | "watch price" | "paper watch" => {
+                return Self::JsonLines;
+            }
+            "paper engine logs" if json && has_option(operands, "--follow") => {
+                return Self::JsonLines;
+            }
+            _ => {}
+        }
+        if json {
+            return Self::Json;
+        }
+        if text || repl::active() {
+            return Self::Text;
+        }
+        match command {
+            "auth list" | "auth status" | "auth use" | "auth logout" | "config list"
+            | "config set" | "config unset" | "mcp list" | "mcp install" | "mcp uninstall"
+            | "skill source" | "skill install" | "logs intent" | "logs run" | "logs stats" => {
+                Self::Json
+            }
+            "update" if has_option(operands, "--check") => Self::Json,
+            "paper engine" | "paper engine run" | "paper engine logs" | "paper tape"
+            | "paper trade" | "paper intent" | "paper account" | "paper view" => Self::Text,
+            _ if command.split_once(' ').is_some_and(|(group, _)| {
+                matches!(group, "market" | "account" | "trade" | "intent" | "paper")
+            }) =>
+            {
+                Self::Json
+            }
+            _ => Self::Text,
+        }
+    }
+
+    fn validate(self, json: bool, text: bool) -> Result<(), SaiError> {
+        if json && text {
+            return Err(SaiError::usage("Use either --json or --text."));
+        }
+        if text && matches!(self, Self::Mcp | Self::JsonLines) {
+            return Err(SaiError::usage("This command does not support --text."));
+        }
+        Ok(())
+    }
+
+    fn json(self) -> bool {
+        matches!(self, Self::Json | Self::JsonLines)
+    }
 }
 
 fn load_settings(flags: &Flags, env: &Environment) -> Result<Settings, SettingsError> {
@@ -397,13 +495,14 @@ const INVALID_ARGUMENTS: &str = "Invalid command arguments.";
 fn complete(
     result: Result<(), SaiError>,
     usage_command: Option<&str>,
-    json_output: bool,
+    format: OutputFormat,
     home: Option<&Path>,
-) -> (ExitCode, Option<SaiError>) {
+) -> CommandOutcome {
     let Err(error) = result else {
         return (ExitCode::Ok, None);
     };
-    if repl::active()
+    if format == OutputFormat::Text
+        && repl::active()
         && error.code == sai_core::errors::Code::InvalidRequest
         && error.message == "Aborted"
     {
@@ -412,25 +511,19 @@ fn complete(
     }
     let redact =
         |text: &str| home.map_or_else(|| log::redact_known(text), |home| log::redact(home, text));
-    let message = redact(&error.message);
     let interrupted = error.code == Code::InvalidRequest && error.message == "Aborted";
     // Auth import emits its own newline on cancellation.
     if interrupted && usage_command != Some("auth import") {
         eprintln!();
     }
-    if json_output {
-        let mut body =
-            json!({"code": error.code, "message": message, "retryable": error.retryable()});
-        if let Some(key) = &error.intent_key {
-            body["intentKey"] = json!(redact(key));
+    if format.json() {
+        let output = json!({"error": error_record(&error, &redact)}).to_string();
+        let output = local::ascii_json(&output);
+        if format == OutputFormat::JsonLines {
+            eprintln!("{output}");
+        } else {
+            println!("{output}");
         }
-        if let Some(hint) = &error.hint {
-            body["hint"] = json!(redact(hint));
-        }
-        if let Some(details) = &error.details {
-            body["details"] = redact_details(&Value::Object((**details).clone()), &redact);
-        }
-        println!("{}", local::ascii_json(&json!({"error": body}).to_string()));
     } else if interrupted {
         eprintln!("Aborted!");
     } else {
@@ -444,9 +537,23 @@ fn complete(
                 command_line(command)
             );
         }
-        eprintln!("Error: {message}");
+        eprintln!("Error: {}", redact(&error.message));
     }
     (error.exit_code, Some(error))
+}
+
+fn error_record(error: &SaiError, redact: &impl Fn(&str) -> String) -> Value {
+    let mut body = json!({"code": error.code, "message": redact(&error.message), "retryable": error.retryable()});
+    if let Some(key) = &error.intent_key {
+        body["intentKey"] = json!(redact(key));
+    }
+    if let Some(hint) = &error.hint {
+        body["hint"] = json!(redact(hint));
+    }
+    if let Some(details) = &error.details {
+        body["details"] = redact_details(&Value::Object((**details).clone()), redact);
+    }
+    body
 }
 
 fn usage(command: &str) -> String {
@@ -513,7 +620,7 @@ fn finish(
     surface: Surface,
     command: Field,
     started: Instant,
-    (code, error): (ExitCode, Option<SaiError>),
+    (code, error): CommandOutcome,
 ) -> process::ExitCode {
     if let Some(writer) = writer {
         let duration_ms = (started.elapsed().as_secs_f64() * 1_000.0).round_ties_even() as u64;
@@ -681,10 +788,11 @@ fn print_parse_error(
     error: &clap::Error,
     command: &str,
     operands: &[String],
-    json: bool,
+    format: OutputFormat,
     home: Option<&Path>,
     auth_attempt: bool,
-) -> (ExitCode, Option<SaiError>) {
+) -> CommandOutcome {
+    let json = format.json();
     let help = || {
         logs::help(command)
             .or_else(|| skill::help(command))
@@ -704,6 +812,21 @@ fn print_parse_error(
             } else {
                 let _ = error.print();
             }
+            match OutputFormat::resolve(command, operands, false, false) {
+                OutputFormat::Json if command == "update" => println!(
+                    "\nOutput defaults to JSON. Use `sai --text update --check` for terminal output."
+                ),
+                OutputFormat::Json => {
+                    println!("\nOutput defaults to JSON. Add `--text` for terminal output.")
+                }
+                OutputFormat::JsonLines => {
+                    println!("\nOutput is JSONL. Watch errors use stderr. --text is unavailable.")
+                }
+                OutputFormat::Mcp => println!(
+                    "\nStdout carries MCP JSON-RPC. Launcher errors use stderr. --text is unavailable."
+                ),
+                OutputFormat::Text => {}
+            }
             return (ExitCode::Ok, None);
         }
         ErrorKind::DisplayVersion => {
@@ -719,7 +842,7 @@ fn print_parse_error(
                 _ => help().or_else(|| clap_help(command)),
             };
             if let Some(message) = message {
-                return complete(Err(SaiError::usage(message)), Some(command), json, home);
+                return complete(Err(SaiError::usage(message)), Some(command), format, home);
             }
         }
         ErrorKind::MissingRequiredArgument if !json && operands.is_empty() => {
@@ -747,7 +870,7 @@ fn print_parse_error(
                 eprintln!("Error: {}", usage.message);
                 return (ExitCode::Usage, Some(usage));
             }
-            return complete(Err(usage), Some(command), json, home);
+            return complete(Err(usage), Some(command), format, home);
         }
         let choices = choices
             .iter()
@@ -757,7 +880,7 @@ fn print_parse_error(
         let usage = SaiError::usage(format!(
             "Invalid value for '--scope': expected one of {choices}."
         ));
-        return complete(Err(usage), Some(command), json, home);
+        return complete(Err(usage), Some(command), format, home);
     }
     let usage_command = match error.get(ContextKind::Usage) {
         Some(ContextValue::StyledStr(usage)) => {
@@ -782,7 +905,7 @@ fn print_parse_error(
         return complete(
             Err(auth_usage_error(error, command)),
             Some(usage_command),
-            json,
+            format,
             home,
         );
     }
@@ -792,12 +915,12 @@ fn print_parse_error(
             eprintln!("Error: {}", usage.message);
             return (ExitCode::Usage, Some(usage));
         }
-        return complete(Err(usage), Some(usage_command), json, home);
+        return complete(Err(usage), Some(usage_command), format, home);
     }
     complete(
         Err(SaiError::usage(INVALID_ARGUMENTS)),
         Some(usage_command),
-        json,
+        format,
         home,
     )
 }

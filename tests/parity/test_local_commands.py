@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from compare import legacy_help
 
 ROOT = Path(__file__).resolve().parents[2]
 SKILL = ROOT / "skills" / "sai"
@@ -1159,7 +1160,17 @@ def test_local_usage_matches_click(
 ) -> None:
     outputs = []
     for index, cli in enumerate(local_pair):
-        result = invoke(cli, tmp_path / str(index), *args)
+        flags = (
+            ("--text",)
+            if index == 1
+            and args[:2]
+            in {
+                ("logs", "intent"),
+                ("logs", "stats"),
+            }
+            else ()
+        )
+        result = invoke(cli, tmp_path / str(index), *flags, *args)
         stderr = result.stderr
         if index == 0 and args == ("logs", "intent"):
             stderr = stderr.replace(
@@ -1173,7 +1184,10 @@ def test_local_usage_matches_click(
             if index == 0:
                 lines[-1] = b"Error: Invalid value for '" + option + b"'.\n"
             stderr = b"".join(lines)
-        outputs.append((result.returncode, result.stdout, stderr))
+        stdout = result.stdout
+        if index == 1 and "--help" in args:
+            stdout = legacy_help(stdout.decode()).encode()
+        outputs.append((result.returncode, stdout, stderr))
     assert outputs[0] == outputs[1]
 
 
@@ -1390,7 +1404,8 @@ def test_malformed_endpoints(
     outputs = []
     for index, cli in enumerate(local_pair):
         root = tmp_path / str(index)
-        result = invoke(cli, root, *args)
+        text = ("--text",) if index == 1 and "--json" not in args else ()
+        result = invoke(cli, root, *text, *args)
         assert result.returncode == 2
         assert not (root / "sai-home").exists()
         outputs.append((result.stdout, result.stderr))

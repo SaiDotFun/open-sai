@@ -169,9 +169,14 @@ pub fn help(command: &str) -> Option<String> {
     } else {
         ""
     };
+    let paper = if command == "config list" {
+        "  --paper  List paper trading settings.\n"
+    } else {
+        ""
+    };
     Some(
         format!(
-            "{}\n\n  {description}\n\nOptions:\n  --help  Show this message and exit.\n{commands}",
+            "{}\n\n  {description}\n\nOptions:\n{paper}  --help  Show this message and exit.\n{commands}",
             usage(command)
         )
         .trim_end()

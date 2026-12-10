@@ -197,6 +197,10 @@ def update_loopback(mode: str) -> Generator[Endpoints]:
         },
         "borrowing": {"perp": {"borrowing": {**borrowing, "isOpen": True}}},
     }
+    if mode == "insufficient-deposit":
+        keeper_replies["borrowing"]["perp"]["borrowing"].update(
+            {"minLeverage": "1", "maxLeverage": "100"}
+        )
     keeper_variables = {
         "trade": {"trader": ADDRESS, "id": 7},
         "oneClickTrading": {},
@@ -245,6 +249,8 @@ def update_loopback(mode: str) -> Generator[Endpoints]:
     # Python main still reads the combined Perp price query.
     lcd_replies["get_collateral_price"] = "1.01"
     lcd_replies["get_perp_prices"] = {"market": lcd_replies["get_exchange_rate"]}
+    if mode == "insufficient-deposit":
+        lcd_replies["get_exchange_balance"]["available_to_trade"] = "0"
     lcd_variables = {
         "get_trade_raw": {"trader": ADDRESS, "index": 7},
         "get_exchange_balance": {
@@ -271,7 +277,9 @@ def update_loopback(mode: str) -> Generator[Endpoints]:
             "action": {
                 "update_leverage": {
                     "trade_index": "UserTradeIndex(7)",
-                    "new_leverage": "10.00",
+                    "new_leverage": "2.5"
+                    if mode == "insufficient-deposit"
+                    else "10.00",
                 }
             },
         },
@@ -409,8 +417,15 @@ def update_loopback(mode: str) -> Generator[Endpoints]:
                 return
             pinned = self.headers.get("x-cosmos-block-height")
             fresh = "_sai_query" in parse_qs(url.query)
-            if name not in {"get_trade_raw", "get_exchange_balance"} and (
-                pinned != HEIGHT or not fresh
+            margin_quote_guard = (
+                mode == "insufficient-deposit"
+                and name == "is_after_hours_market"
+                and sum(request.label == name for request in wire) == 1
+            )
+            if (
+                not margin_quote_guard
+                and name not in {"get_trade_raw", "get_exchange_balance"}
+                and (pinned != HEIGHT or not fresh)
             ):
                 self.reject("Perp estimate read was unpinned")
                 return
@@ -469,6 +484,57 @@ def dry_run_bytes(cli: CLI, home: Path, endpoints: Endpoints, command: CLI) -> b
         assert timestamp(observed_at)
         return serialized.replace(json.dumps(observed_at).encode(), b'"<timestamp>"', 1)
     return serialized
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ("trade", "leverage", "7", "--leverage", "2.5"),
+        ("trade", "margin", "7", "--direction", "add", "--amount", "20"),
+    ],
+    ids=["leverage", "margin"],
+)
+@pytest.mark.parametrize("flags", [(), ("--json",), ("--text",)])
+def test_native_underfunded_previews_report_and_log_rejection(
+    cli_pair: tuple[CLI, CLI], tmp_path: Path, command: CLI, flags: tuple[str, ...]
+) -> None:
+    with update_loopback("insufficient-deposit") as endpoints:
+        home = tmp_path / "preview"
+        seed_home(home, endpoints, "session")
+        result = subprocess.run(
+            [*cli_pair[1], *flags, *command, "--dry-run"],
+            cwd=home,
+            env=child_env(home, endpoints),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+        assert result.returncode == 4, (result.stdout, result.stderr)
+        if flags == ("--text",):
+            assert result.stdout == b""
+            assert b"The observed available balance is 0.000000 USDC." in result.stderr
+        else:
+            assert result.stderr == b""
+            preview = json.loads(result.stdout)
+            assert preview["dryRun"] is True
+            execution = preview["estimates"]["execution"]
+            assert execution["code"] == "InsufficientDepositBalance"
+            assert preview["error"]["code"] == "PREVIEW_MISMATCH"
+            assert preview["error"]["message"] == execution["reason"]
+        stats = subprocess.run(
+            [*cli_pair[1], "logs", "stats"],
+            cwd=home,
+            env=child_env(home, endpoints),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+        assert (stats.returncode, stats.stderr) == (0, b"")
+        assert json.loads(stats.stdout)["errors"]["PREVIEW_MISMATCH"] == 1
+        assert not endpoints.errors
+        assert all(request.label != "recordUserIntent" for request in endpoints.wire)
 
 
 @pytest.mark.parametrize(

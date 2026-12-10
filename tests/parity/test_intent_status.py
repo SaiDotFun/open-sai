@@ -28,7 +28,13 @@ from stat import S_IMODE
 from typing import Any
 
 import pytest
-from compare import Normalize, is_version, read_log, validate_log_endpoint_key
+from compare import (
+    Normalize,
+    is_version,
+    legacy_help,
+    read_log,
+    validate_log_endpoint_key,
+)
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -303,13 +309,21 @@ def test_c11_rejects_endpoints_before_network_io(
                     command = ["account", "balances", ADDR, "--ws-endpoint", invalid_ws]
                     origin = ""
             message = f"{origin}: {detail}" if origin else detail
+            native_watch = index == 1 and command[0] == "watch"
+            if index == 1 and not json_output and not native_watch:
+                flags.insert(0, "--text")
             result = invoke(cli, home, *flags, *command, overrides=env)
             assert requests == []
             assert upgrades == []
             assert result.returncode == 2, (result.stdout, result.stderr)
-            if json_output:
-                assert result.stderr == b""
-                assert json.loads(result.stdout) == {
+            if json_output or native_watch:
+                if native_watch:
+                    assert result.stdout == b""
+                    diagnostic = result.stderr
+                else:
+                    assert result.stderr == b""
+                    diagnostic = result.stdout
+                assert json.loads(diagnostic) == {
                     "error": {
                         "code": "INVALID_REQUEST",
                         "message": message,
@@ -694,6 +708,8 @@ def compare(
                 args = ["--endpoint", endpoint]
                 if step.json_output:
                     args.append("--json")
+                elif index == 1:
+                    args.append("--text")
                 args.extend(("intent", "status", step.addr))
                 if step.key is not None:
                     args.extend(("--key", step.key))
@@ -1305,7 +1321,11 @@ def test_intent_help(
         assert result.returncode == 0
         assert not result.stderr
         assert not home.exists()
-        outputs.append(result.stdout)
+        outputs.append(
+            legacy_help(result.stdout.decode()).encode()
+            if index == 1
+            else result.stdout
+        )
     assert outputs[0] == outputs[1]
 
 
@@ -1629,6 +1649,7 @@ def test_watch_reports_tls_certificate_failure(
                 tmp_path / str(index),
                 ws,
                 "SSLCertVerificationError",
+                native=index == 1,
                 overrides={"SSL_CERT_FILE": str(certs / "other-ca.pem")},
             )
         assert not requests
@@ -1640,6 +1661,7 @@ def assert_watch_disconnect(
     ws: str,
     error_type: str,
     *,
+    native: bool,
     overrides: dict[str, str] | None = None,
 ) -> None:
     with subprocess.Popen(
@@ -1661,13 +1683,18 @@ def assert_watch_disconnect(
             assert select.select([proc.stderr], [], [], 8)[0]
             warning = proc.stderr.readline()
             os.killpg(proc.pid, signal.SIGINT)
-            stdout, _ = proc.communicate(timeout=5)
+            stdout, stderr = proc.communicate(timeout=5)
         finally:
             if proc.poll() is None:
                 os.killpg(proc.pid, signal.SIGKILL)
                 proc.communicate(timeout=5)
     assert proc.returncode == 1
-    assert json.loads(stdout)["error"]["message"] == "Aborted"
+    if native:
+        assert not stdout
+        diagnostic = stderr
+    else:
+        diagnostic = stdout
+    assert json.loads(diagnostic)["error"]["message"] == "Aborted"
     assert warning == (
         f"Disconnected ({error_type}); data may be stale; reconnecting in 2s\n".encode()
     )
@@ -1723,7 +1750,9 @@ def test_watch_reports_rejected_upgrade(
 
     with graphql_ws(wait_for_client_disconnect, process_response=replace_header) as ws:
         for index, cli in enumerate(cli_pair):
-            assert_watch_disconnect(cli, tmp_path / str(index), ws, error_type)
+            assert_watch_disconnect(
+                cli, tmp_path / str(index), ws, error_type, native=index == 1
+            )
 
 
 @pytest.mark.parametrize(

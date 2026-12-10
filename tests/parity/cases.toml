@@ -25,6 +25,13 @@ name = "config-list"
 args = ["--json","config","list"]
 
 [[case]]
+name = "config-list-extra-default"
+args = ["config", "list", "extra"]
+mode = "text"
+expect = 2
+seed = "config-logs-disabled"
+
+[[case]]
 name = "config-get-default"
 args = ["--json","config","get","logs.keep_days"]
 
@@ -798,6 +805,13 @@ state = { "trader/intents.sqlite3#tables.intents.rows" = [] }
 [[case]]
 name = "intent-local-reserved"
 args = ["--json","intent","local","{addr}"]
+seed = "ledger"
+state = { "trader/intents.sqlite3" = "file", "trader/intents.sqlite3#tables.intents.rows.0.status" = "unknown" }
+
+[[case]]
+name = "intent-local-reserved-default"
+args = ["intent", "local", "{addr}"]
+mode = "text"
 seed = "ledger"
 state = { "trader/intents.sqlite3" = "file", "trader/intents.sqlite3#tables.intents.rows.0.status" = "unknown" }
 

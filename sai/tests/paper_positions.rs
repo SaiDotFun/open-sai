@@ -150,7 +150,7 @@ fn history_reports_close_pnl_fees_and_hold_time_without_keeper() {
     assert_eq!(close["closeType"], "tp");
 
     let output = sai(&home)
-        .args(["paper", "account", "history", ACCOUNT])
+        .args(["--text", "paper", "account", "history", ACCOUNT])
         .output()
         .unwrap();
     assert!(output.status.success());

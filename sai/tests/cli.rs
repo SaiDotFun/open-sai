@@ -1,11 +1,15 @@
 use std::{
     fs,
+    io::{BufRead, BufReader, Write},
     path::Path,
-    process::{Command, Output},
+    process::{Command, Output, Stdio},
+    time::Duration,
 };
 
+use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tempfile::tempdir;
+use tokio_tungstenite::{accept_async, tungstenite::Message};
 
 fn sai(home: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_sai"));
@@ -379,7 +383,7 @@ fn get_set_and_unset_use_click_envelopes_and_text() {
         json!({"key": "update.auto", "removed": true, "path": path})
     );
     let output = sai(root.path())
-        .args(["config", "unset", "update.auto"])
+        .args(["--text", "config", "unset", "update.auto"])
         .output()
         .unwrap();
     assert_eq!(
@@ -392,7 +396,7 @@ fn get_set_and_unset_use_click_envelopes_and_text() {
 fn invalid_value_and_unknown_key_are_usage_errors() {
     let root = tempdir().unwrap();
     for args in [
-        &["config", "set", "logs.keep_days", "0"][..],
+        &["--text", "config", "set", "logs.keep_days", "0"][..],
         &["config", "get", "fixture.unknown"],
     ] {
         let output = sai(root.path()).args(args).output().unwrap();
@@ -433,7 +437,11 @@ fn command_logs_scrub_argv_and_record_exit_errors() {
     ];
     let output = sai(root.path()).args(args).output().unwrap();
     assert_eq!(output.status.code(), Some(2));
-    assert!(output.stdout.is_empty());
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()["error"]["code"],
+        "INVALID_REQUEST"
+    );
     let events = logs(root.path());
     assert_eq!(events.len(), 2);
     assert_eq!(events[0]["event"], "command.start");
@@ -556,7 +564,7 @@ fn config_accepts_the_last_root_flag_value() {
 fn nested_cli_usage_stays_on_stderr() {
     let home = tempdir().unwrap();
     let output = sai(home.path())
-        .args(["config", "list", "extra", "second"])
+        .args(["--text", "config", "list", "extra", "second"])
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(2));
@@ -703,7 +711,7 @@ fn rejects_malformed_bracketed_authorities_before_writing() {
         let endpoint = format!("https://{authority}/path");
         let output = sai(root.path())
             .env("SAI_LOG", "0")
-            .args(["config", "set", "keeper.endpoint", &endpoint])
+            .args(["--text", "config", "set", "keeper.endpoint", &endpoint])
             .output()
             .unwrap();
         assert_eq!(output.status.code(), Some(2), "{output:?}");
@@ -767,10 +775,271 @@ fn usage_errors_keep_json_at_every_supported_option_position() {
         assert_eq!(body["error"]["message"], "Missing argument 'ADDR'.");
     }
     let output = sai(home.path())
-        .args(["intent", "status", "--", "--json", "extra"])
+        .args(["--text", "intent", "status", "--", "--json", "extra"])
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(2));
     assert!(output.stdout.is_empty());
     assert!(!output.stderr.is_empty());
+}
+
+#[test]
+fn command_formats_apply_to_success_and_failures() {
+    let home = tempdir().unwrap();
+    let run = |args: &[&str]| sai(home.path()).args(args).output().unwrap();
+    let default = run(&["config", "list", "--paper"]);
+    assert_eq!(
+        read_json(&default)["settings"]["paper.capital_usd"]["value"],
+        10000
+    );
+    assert_eq!(
+        default.stdout,
+        run(&["--json", "config", "list", "--paper"]).stdout
+    );
+    assert!(
+        run(&["config", "list", "--text", "--paper"])
+            .stdout
+            .starts_with(b"# ")
+    );
+    assert!(
+        String::from_utf8(run(&["config", "list", "--help"]).stdout)
+            .unwrap()
+            .contains("--paper")
+    );
+
+    for args in [
+        &["account", "overview", "--invalid"][..],
+        &["account", "overview", "--json", "--invalid"],
+        &["account", "history"],
+        &["--json", "config", "list", "--text"],
+        &["--json", "logs", "tail", "-n", "0"],
+    ] {
+        let output = run(args);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stderr.is_empty());
+        assert_eq!(
+            serde_json::from_slice::<Value>(&output.stdout).unwrap()["error"]["code"],
+            "INVALID_REQUEST"
+        );
+    }
+
+    for flags in [&[][..], &["--json"], &["--text"]] {
+        let output = sai(home.path())
+            .args(flags)
+            .args(["paper", "fund", "1"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        if flags == ["--text"] {
+            assert!(output.stdout.is_empty());
+            assert!(output.stderr.starts_with(b"Error: "));
+        } else {
+            assert!(output.stderr.is_empty());
+            assert_eq!(
+                serde_json::from_slice::<Value>(&output.stdout).unwrap()["error"]["code"],
+                "INVALID_REQUEST"
+            );
+        }
+    }
+
+    let forwarded = sai(home.path())
+        .env("HOME", home.path())
+        .args(["mcp", "install", "--", "--text"])
+        .output()
+        .unwrap();
+    assert_eq!(forwarded.status.code(), Some(2));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&forwarded.stdout).unwrap()["error"]["code"],
+        "INVALID_REQUEST"
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn update_help_keeps_check_in_the_text_example() {
+    let home = tempdir().unwrap();
+    let run = |args: &[&str]| sai(home.path()).args(args).output().unwrap();
+    let check = run(&["update", "--check", "--help"]);
+    assert!(check.status.success());
+    let help = String::from_utf8(check.stdout).unwrap();
+    assert!(help.contains("`sai --text update --check`"));
+
+    let update = run(&["update", "--help"]);
+    assert!(update.status.success());
+    let help = String::from_utf8(update.stdout).unwrap();
+    assert!(help.contains("Install the latest sai-cli release"));
+    assert!(!help.contains("Output defaults to JSON."));
+}
+
+#[test]
+fn raw_get_and_log_path_stay_shell_values() {
+    let home = tempdir().unwrap();
+    let run = |args: &[&str]| sai(home.path()).args(args).output().unwrap();
+    let url = "https://example.invalid/custom/query";
+    assert_eq!(
+        run(&["--endpoint", url, "config", "get", "keeper.endpoint"]).stdout,
+        format!("{url}\n").as_bytes()
+    );
+    assert_eq!(
+        read_json(&run(&[
+            "--json",
+            "--endpoint",
+            url,
+            "config",
+            "get",
+            "keeper.endpoint"
+        ]))["value"],
+        url
+    );
+    assert_eq!(
+        run(&["logs", "path"]).stdout,
+        format!("{}\n", home.path().join("logs").display()).as_bytes()
+    );
+    let tail = run(&["logs", "tail"]);
+    let json_tail = run(&["--json", "logs", "tail"]);
+    assert!(tail.status.success());
+    assert!(
+        serde_json::from_str::<Value>(
+            String::from_utf8_lossy(&tail.stdout)
+                .lines()
+                .next()
+                .unwrap()
+        )
+        .is_err()
+    );
+    for line in String::from_utf8_lossy(&json_tail.stdout).lines() {
+        assert!(serde_json::from_str::<Value>(line).is_ok());
+    }
+}
+
+#[test]
+fn repl_keeps_legacy_output_and_honors_explicit_json() {
+    let home = tempdir().unwrap();
+    let mut child = sai(home.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"config list\n--json config list\nexit\n")
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("sai ❯ # "));
+    let report = stdout
+        .lines()
+        .find_map(|line| {
+            let (_, value) = line.split_once("sai ❯ {")?;
+            serde_json::from_str::<Value>(&format!("{{{value}")).ok()
+        })
+        .unwrap();
+    assert!(report["settings"].is_object());
+}
+
+#[test]
+fn mcp_launcher_preserves_json_rpc_stdout() {
+    let home = tempdir().unwrap();
+    for flags in [&[][..], &["--json"]] {
+        let invalid = sai(home.path())
+            .args(flags)
+            .args(["mcp", "serve", "--invalid"])
+            .output()
+            .unwrap();
+        assert_eq!(invalid.status.code(), Some(2));
+        assert!(invalid.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&invalid.stderr).contains("Error: "));
+
+        let mut child = sai(home.path())
+            .args(flags)
+            .args(["mcp", "serve"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        writeln!(
+            child.stdin.as_mut().unwrap(),
+            "{}",
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                "protocolVersion": "2025-11-25",
+                "capabilities": {},
+                "clientInfo": {"name": "sai-cli-test", "version": "1"}
+            }})
+        )
+        .unwrap();
+        let mut stdout = BufReader::new(child.stdout.take().unwrap());
+        let mut frame = String::new();
+        stdout.read_line(&mut frame).unwrap();
+        let frame: Value = serde_json::from_str(&frame).unwrap();
+        assert_eq!(frame["jsonrpc"], "2.0");
+        assert_eq!(frame["id"], 1);
+        assert!(frame["result"].is_object());
+        drop(child.stdin.take());
+        assert!(child.wait().unwrap().success());
+        assert_eq!(stdout.read_line(&mut String::new()).unwrap(), 0);
+    }
+    let output = sai(home.path())
+        .args(["--text", "mcp", "serve"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+}
+
+#[tokio::test]
+async fn watch_keeps_a_terminal_failure_out_of_stdout() {
+    for flags in [&[][..], &["--json"]] {
+        let home = tempdir().unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("ws://{}", listener.local_addr().unwrap());
+        let fixture = json!({"data": {"tokenPricesUsd": [{"price": "47660.65"}]}});
+        let mut command = tokio::process::Command::from(sai(home.path()));
+        command
+            .args(flags)
+            .args(["watch", "price", "3", "--ws-endpoint", &endpoint]);
+        command.kill_on_drop(true);
+        let server = async {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut ws = accept_async(socket).await.unwrap();
+            assert!(ws.next().await.unwrap().unwrap().is_text());
+            ws.send(Message::Text(r#"{"type":"connection_ack"}"#.into()))
+                .await
+                .unwrap();
+            assert!(ws.next().await.unwrap().unwrap().is_text());
+            ws.send(Message::Text(
+                json!({"type": "next", "id": "1", "payload": fixture})
+                    .to_string()
+                    .into(),
+            ))
+            .await
+            .unwrap();
+            ws.send(Message::Text(r#"{"type":"complete","id":"1"}"#.into()))
+                .await
+                .unwrap();
+            while let Some(Ok(message)) = ws.next().await {
+                if message.is_close() {
+                    break;
+                }
+            }
+        };
+        let (output, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(command.output(), server)
+        })
+        .await
+        .unwrap();
+        let output = output.unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert_eq!(
+            serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+            fixture
+        );
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        let error: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
+        assert_eq!(error["error"]["code"], "STREAM_ERROR");
+    }
 }
