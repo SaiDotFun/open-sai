@@ -13,8 +13,10 @@ use sai_core::paper::{
     },
     journal::{PaperPaths, append},
 };
+use sai_core::storage::{Session, Storage};
 use serde_json::{Value, json};
 use tempfile::{TempDir, tempdir};
+use zeroize::Zeroizing;
 
 const ACCOUNT: &str = "0x1111111111111111111111111111111111111111";
 const RUN: &str = "paper-positions-run";
@@ -520,7 +522,7 @@ fn review_9_reports_cash_and_orders_when_keeper_has_no_price_snapshot() {
 }
 
 fn review_position(market: &str, side: Side, leverage: f64) -> TempDir {
-    let home = tempdir().unwrap();
+    let home = connected_home();
     append_review(
         &home,
         [
@@ -613,7 +615,8 @@ fn read(home: &TempDir, args: &[&str], endpoint: Option<&str>) -> Value {
         .unwrap();
     assert!(
         output.status.success(),
-        "{}",
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
     let value: Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -621,6 +624,19 @@ fn read(home: &TempDir, args: &[&str], endpoint: Option<&str>) -> Value {
     assert_eq!(value["account"], ACCOUNT);
     assert_eq!(value["runId"], RUN);
     value
+}
+
+fn connected_home() -> TempDir {
+    let home = tempdir().unwrap();
+    Storage::new(home.path())
+        .save_session(Session::new(
+            Zeroizing::new("synthetic-session-token".into()),
+            ACCOUNT.into(),
+            "2099-01-01T00:00:00Z".into(),
+            "http://127.0.0.1/query".into(),
+        ))
+        .unwrap();
+    home
 }
 
 fn keeper_fixture(requests: usize) -> (String, thread::JoinHandle<()>) {
@@ -696,7 +712,7 @@ fn serve_keeper(
 }
 
 fn journal() -> TempDir {
-    let home = tempdir().unwrap();
+    let home = connected_home();
     let start = || EventKind::RunStarted {
         capital_usd: 10_000.0,
         relay_delay_blocks: 2,
