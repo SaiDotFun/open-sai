@@ -7,20 +7,29 @@ use crate::{
 };
 
 pub fn resolve(home: &Path, requested: Option<&str>) -> Result<String, SaiError> {
-    match requested {
-        None => Storage::new(home)
-            .active_address()
-            .map(|address| address.unwrap_or_else(|| "local".into()))
-            .map_err(|error| {
-                SaiError::new(
-                    Code::InvalidRequest,
-                    format!("Cannot read active account: {error}"),
-                )
-            }),
-        Some("local") => Ok("local".into()),
-        Some(addr) if is_evm_address(addr) => Ok(addr.to_ascii_lowercase()),
-        Some(_) => Err(SaiError::usage(
+    if requested == Some("local") {
+        return Ok("local".into());
+    }
+    if requested.is_some_and(|addr| !is_evm_address(addr)) {
+        return Err(SaiError::usage(
             "Expected an EVM address or local for --as.",
+        ));
+    }
+
+    let accounts = Storage::new(home).load_accounts()?;
+    match (requested, accounts.selected(requested)) {
+        (_, Some((key, session))) => {
+            session.checked_address(key)?;
+            Ok(key.into())
+        }
+        (Some(_), None) => Err(SaiError::new(
+            Code::InvalidRequest,
+            "The address passed to --as is not a connected Sai account.",
+        )),
+        (None, None) if accounts.entries().next().is_none() => Ok("local".into()),
+        (None, None) => Err(SaiError::new(
+            Code::SessionUnavailable,
+            "No active Sai account. Pass --as ADDR or --as local.",
         )),
     }
 }
