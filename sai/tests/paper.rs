@@ -79,6 +79,7 @@ fn order(write: &PriceWrite, order_id: &str, collateral_usd: f64, side: Side) ->
         trigger_price: Some(write.price),
         slippage_pct: 0.1,
         tp: None,
+        requested_tp: None,
         sl: None,
         reference_price: write.price,
         placed_block: write.block,

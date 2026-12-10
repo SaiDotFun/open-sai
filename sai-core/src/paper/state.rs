@@ -3,7 +3,10 @@ use std::collections::BTreeMap;
 use bigdecimal::{BigDecimal, ToPrimitive};
 use chrono::{DateTime, FixedOffset};
 
-use super::events::{Close, Event, EventKind, MutationIntent, Order, RunSource, TakeProfitUpdate};
+use super::{
+    events::{Close, Event, EventKind, MutationIntent, Order, RunSource, TakeProfitUpdate},
+    rules::take_profit_at_fill,
+};
 
 #[derive(Clone, Debug, Default)]
 pub struct PaperBook {
@@ -214,7 +217,9 @@ impl Run {
                 fill_slippage_usd,
             } => {
                 self.order_placed_at.remove(order_id);
-                if let Some(order) = self.orders.remove(order_id) {
+                if let Some(mut order) = self.orders.remove(order_id) {
+                    order.tp = take_profit_at_fill(&order, *price);
+                    order.requested_tp = None;
                     self.adjust_cash(-fee_usd);
                     self.positions.insert(
                         position_id.clone(),

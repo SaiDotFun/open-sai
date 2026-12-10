@@ -67,6 +67,7 @@ fn order(key: &str) -> EventKind {
         trigger_price: None,
         slippage_pct: 1.0,
         tp: None,
+        requested_tp: None,
         sl: None,
         reference_price: 47959.3,
         placed_block: 51882248,

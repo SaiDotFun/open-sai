@@ -163,6 +163,7 @@ async fn engine_records_oracle_writes_and_journals_reconnects() {
                     trigger_price: None,
                     slippage_pct: 1.0,
                     tp: None,
+                    requested_tp: None,
                     sl: None,
                     reference_price: first[1].price,
                     placed_block: first_block,

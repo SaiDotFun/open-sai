@@ -195,6 +195,7 @@ pub(crate) fn run(ctx: &PaperCtx, args: TradeCommand) -> Result<Value, SaiError>
                     order.reference_price = snapshot.price;
                     order.reason = options.reason;
                     validate_open(run, &order, &snapshot, required_params(params.as_ref())?)?;
+                    rules::cap_attached_take_profit(&mut order);
                     // Sample the chain after acquiring the journal lock and validating.
                     order.placed_block =
                         placement_block(&ctx.paths, snapshot.block, Some(chain_height()?))?;
@@ -359,6 +360,7 @@ fn prepare(ctx: &PaperCtx, args: TradeCommand) -> Result<(Action, String, Submit
                     .as_deref()
                     .map(|price| decimal(price, "Take-profit"))
                     .transpose()?,
+                requested_tp: None,
                 sl: args
                     .stop_loss
                     .as_deref()
@@ -633,11 +635,12 @@ struct Snapshot {
 }
 
 fn capped_take_profit(position: &Position, price: f64) -> f64 {
-    let limit = position.entry_price * rules::MAX_PROFIT_MULTIPLE / position.order.leverage;
-    match position.order.side {
-        events::Side::Long => price.min(position.entry_price + limit),
-        events::Side::Short => price.max(position.entry_price - limit),
-    }
+    rules::capped_take_profit(
+        position.order.side,
+        position.entry_price,
+        position.order.leverage,
+        price,
+    )
 }
 
 fn recapped_take_profit(position: &Position, block: u64) -> Option<TakeProfitUpdate> {

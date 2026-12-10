@@ -34,6 +34,7 @@ fn order(id: &str, collateral_usd: f64) -> EventKind {
         trigger_price: Some(100.0),
         slippage_pct: 0.5,
         tp: Some(125.0),
+        requested_tp: None,
         sl: None,
         reference_price: 110.0,
         placed_block: 10,

@@ -163,6 +163,13 @@ pub struct Order {
     pub slippage_pct: f64,
     #[serde(default, deserialize_with = "optional_decimal")]
     pub tp: Option<f64>,
+    /// The requested market-order TP before clamping to the reference price.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional_decimal"
+    )]
+    pub requested_tp: Option<f64>,
     #[serde(default, deserialize_with = "optional_decimal")]
     pub sl: Option<f64>,
     #[serde(deserialize_with = "decimal")]

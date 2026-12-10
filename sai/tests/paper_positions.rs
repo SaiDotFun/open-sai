@@ -314,6 +314,7 @@ fn journal() -> TempDir {
         trigger_price: None,
         slippage_pct: 1.0,
         tp: None,
+        requested_tp: None,
         sl: None,
         reference_price: 48_000.0,
         placed_block: 51_882_120,

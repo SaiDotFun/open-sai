@@ -44,6 +44,7 @@ fn order(id: &str, side: Side, order_type: OrderType) -> Order {
         trigger_price: None,
         slippage_pct: 0.1,
         tp: None,
+        requested_tp: None,
         sl: None,
         reference_price: write(44).price,
         placed_block: write(44).block,
@@ -480,6 +481,60 @@ fn a_fully_funded_order_keeps_zero_free_cash_after_the_opening_fee() {
         ),
         (99.5, 99.5, 0.0)
     );
+}
+
+#[test]
+fn attached_take_profit_caps_at_109_on_a_100_entry_at_100x() {
+    let params = params();
+    for (reference_price, placed_tp) in [(100.0, 109.0), (99.0, 107.91), (101.0, 110.09)] {
+        let mut order = Order {
+            reference_price,
+            leverage: 100.0,
+            slippage_pct: 2.0,
+            tp: Some(120.0),
+            placed_block: 100,
+            ..order("market", Side::Long, OrderType::Market)
+        };
+        let (_dir, paths) = journal(100.0, 2, vec![], vec![]);
+        let book = fold(&read(&paths).unwrap());
+        validate_order(book.current_run("local").unwrap(), &order, &params).unwrap();
+        cap_attached_take_profit(&mut order);
+        append(&paths, &[event(EventKind::OrderPlaced(order))]).unwrap();
+
+        let mut book = fold(&read(&paths).unwrap());
+        let resting = &book.current_run("local").unwrap().orders["market"];
+        near(resting.tp.unwrap(), placed_tp);
+
+        let mut triggers = TriggerState::default();
+        for (block, price, fixture, count) in [
+            (103, 100.0, 48, 1),
+            (104, 110.0, 63, 0),
+            (106, 110.0, 65, 1),
+            (107, 100.0, 67, 0),
+        ] {
+            let mark = PriceWrite {
+                price,
+                block,
+                ..write(fixture)
+            };
+            let events = on_price(&book, &mark, &params, &mut triggers);
+            assert_eq!(events.len(), count, "{events:?}");
+            append(&paths, &events).unwrap();
+            book = fold(&read(&paths).unwrap());
+            if block == 103 {
+                let position = &book.current_run("local").unwrap().positions["market"];
+                assert_eq!(position.order.tp, Some(109.0));
+            }
+        }
+        let run = book.current_run("local").unwrap();
+        assert!(run.positions.is_empty());
+        let close = &run.closed_positions[0].close;
+        assert_eq!(
+            (close.close_type, close.price, close.block),
+            (CloseType::Tp, 109.0, 106)
+        );
+        near(close.pnl_usd, 855.0);
+    }
 }
 
 #[test]

@@ -77,6 +77,37 @@ pub fn validate_tpsl(
     Ok(())
 }
 
+pub fn capped_take_profit(side: Side, entry: f64, leverage: f64, price: f64) -> f64 {
+    let distance = entry * MAX_PROFIT_MULTIPLE / leverage;
+    match side {
+        Side::Long => price.min(entry + distance),
+        Side::Short => price.max(entry - distance),
+    }
+}
+
+/// Cap an attached TP after validating the order's entry price and leverage.
+pub fn cap_attached_take_profit(order: &mut Order) {
+    if let Some(price) = order.tp {
+        let entry = match order.order_type {
+            OrderType::Market => {
+                order.requested_tp = Some(price);
+                order.reference_price
+            }
+            OrderType::Limit | OrderType::Stop => {
+                order.trigger_price.unwrap_or(order.reference_price)
+            }
+        };
+        order.tp = Some(capped_take_profit(order.side, entry, order.leverage, price));
+    }
+}
+
+pub(super) fn take_profit_at_fill(order: &Order, price: f64) -> Option<f64> {
+    order
+        .requested_tp
+        .map(|tp| capped_take_profit(order.side, price, order.leverage, tp))
+        .or(order.tp)
+}
+
 pub fn validate_position_change(
     position: &Position,
     price: f64,
@@ -331,7 +362,15 @@ pub fn on_market_price(
                 continue;
             }
             let long = order.side == Side::Long;
-            let valid_tpsl = || validate_tpsl(order.side, write.price, order.tp, order.sl).is_ok();
+            let valid_tpsl = |entry| {
+                validate_tpsl(
+                    order.side,
+                    write.price,
+                    take_profit_at_fill(order, entry),
+                    order.sl,
+                )
+                .is_ok()
+            };
             match order.order_type {
                 OrderType::Market => {
                     if write.block <= order.placed_block.saturating_add(run.relay_delay_blocks) {
@@ -339,7 +378,7 @@ pub fn on_market_price(
                     }
                     let reason = if exceeds_slippage(order, write.price) {
                         Some(NonFillReason::Slippage)
-                    } else if !valid_tpsl() {
+                    } else if !valid_tpsl(write.price) {
                         Some(NonFillReason::InvalidTpSl)
                     } else {
                         None
@@ -359,7 +398,7 @@ pub fn on_market_price(
                         continue;
                     };
                     // Omit the crossing from the next step while the order stays resting.
-                    if !valid_tpsl() {
+                    if !valid_tpsl(price) {
                         continue;
                     }
                     let trigger = Trigger {

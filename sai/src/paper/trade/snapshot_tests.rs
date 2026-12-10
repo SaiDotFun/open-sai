@@ -118,6 +118,7 @@ fn seed_position(
                 trigger_price: None,
                 slippage_pct: 1.0,
                 tp,
+                requested_tp: None,
                 sl: Some(entry_price * 0.9),
                 reference_price: entry_price,
                 placed_block: 10,
