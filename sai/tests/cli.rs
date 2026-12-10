@@ -33,6 +33,75 @@ fn read_json(output: &Output) -> Value {
 }
 
 #[test]
+fn skill_source_links_to_pinned_and_latest_pages() {
+    let root = tempdir().unwrap();
+    let output = sai(root.path())
+        .env("XDG_CACHE_HOME", root.path())
+        .args(["skill", "source", "--json"])
+        .output()
+        .unwrap();
+    let report = read_json(&output);
+    let commit = report["source"]["commit"].as_str().unwrap();
+    let repo = "https://github.com/Unique-Divine/jiyuu";
+    let child_pages = report["pages"].as_array().unwrap();
+    for (version, reference) in [("pinned", commit), ("latest", "main")] {
+        let links = &report["urls"][version];
+        let folder = format!("{repo}/tree/{reference}/ai-skills/sai");
+        assert_eq!(links["folder"], folder);
+        assert_eq!(
+            links["pages"].as_object().unwrap().len(),
+            child_pages.len() + 1
+        );
+        let pages = std::iter::once("SKILL.md".into()).chain(
+            child_pages
+                .iter()
+                .map(|name| format!("{}.md", name.as_str().unwrap())),
+        );
+        for page in pages {
+            assert_eq!(
+                links["pages"][&page],
+                format!("{repo}/blob/{reference}/ai-skills/sai/{page}")
+            );
+        }
+        let text = sai(root.path())
+            .env("XDG_CACHE_HOME", root.path())
+            .args(["skill", "source"])
+            .output()
+            .unwrap();
+        assert!(text.status.success());
+        let text = String::from_utf8(text.stdout).unwrap();
+        assert!(text.contains(&folder));
+        assert!(text.contains(links["pages"]["references/contracts.md"].as_str().unwrap()));
+    }
+}
+
+#[test]
+fn skill_help_and_offline_show() {
+    let root = tempdir().unwrap();
+    for command in ["show", "install"] {
+        let output = sai(root.path())
+            .args(["skill", command, "--help"])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert!(
+            String::from_utf8(output.stdout)
+                .unwrap()
+                .contains("--ref REF")
+        );
+    }
+    let output = sai(root.path())
+        .args(["skill", "show", "--page", "contracts"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        output.stdout,
+        include_bytes!("../../skills/sai/references/contracts.md")
+    );
+}
+
+#[test]
 fn invalid_paper_settings_are_isolated_from_other_commands_and_logging() {
     let home = tempdir().unwrap();
     let path = home.path();
