@@ -47,6 +47,14 @@ NATIVE_MCP_SPELLINGS = (
         "market_id: Market id from market_list.",
     ),
 )
+# SaiDotFun/open-sai#300 adds paper trading to the native MCP instructions.
+PAPER_MCP_INSTRUCTIONS = (
+    "- Paper trading uses paper_* tools and a simulated balance on Keeper prices. "
+    "See mcp_info.paper for availability, engine status, and the current run. "
+    "Call paper_init to start a run. Paper trades need no sign-in or preview. "
+    "Use paper_intent_wait with the returned intentKey to check for a fill. "
+    'Pass addr="local" to select the local paper account explicitly.\n'
+)
 PYDANTIC_LINK = re.compile(
     r"\n    For further information visit https://errors\.pydantic\.dev/[\d.]+/v/\w+"
 )
@@ -427,26 +435,35 @@ def mask_doctor_stream(raw: str, *, checkout: bool = False) -> str:
     return DURATION.sub("<durationMs>", raw)
 
 
-def rewrite_mcp_fields(text: str, updates: dict[str, Any]) -> str:
+def rewrite_mcp_fields(
+    text: str, updates: dict[str, Any], *, omit_last: str | None = None
+) -> str:
     """Replace selected top-level JSON values while retaining all other bytes."""
-    if not updates:
+    if not updates and omit_last is None:
         return text
     decoder = json.JSONDecoder()
     whitespace = re.compile(r"\s*")
     pos = whitespace.match(text).end() + 1
     previous = 0
+    comma = 0
     chunks = []
     while (pos := whitespace.match(text, pos).end()) < len(text) and text[pos] != "}":
         name, end = decoder.raw_decode(text, pos)
         colon = whitespace.match(text, end).end()
         start = whitespace.match(text, colon + 1).end()
         _, pos = decoder.raw_decode(text, start)
+        if name == omit_last:
+            assert text[whitespace.match(text, pos).end()] == "}"
+            chunks.append(text[previous:comma])
+            previous = pos
+            break
         if name in updates:
             chunks.extend((text[previous:start], json.dumps(updates[name])))
             previous = pos
         pos = whitespace.match(text, pos).end()
         if text[pos] == "}":
             break
+        comma = pos
         pos += 1
     chunks.append(text[previous:])
     return "".join(chunks)
@@ -469,6 +486,29 @@ def structured_text(result: Mapping[str, Any]) -> str:
 
 
 OUTPUT_SCHEMA = re.compile(r'(?<!\\)"outputSchema"\s*:\s*')
+PAPER_TOOL_START = re.compile(r',\s*\{\s*"name"\s*:\s*"paper_')
+
+
+def project_paper_inventory(result: dict[str, Any], frame: str) -> str:
+    """Remove the native-only paper tool suffix for Python wire comparison."""
+    tools = result["tools"]
+    first = next(
+        (i for i, tool in enumerate(tools) if tool["name"].startswith("paper_")),
+        len(tools),
+    )
+    if first == len(tools):
+        return frame
+    paper = tools[first:]
+    assert all(tool["name"].startswith("paper_") for tool in paper)
+    start = PAPER_TOOL_START.search(frame).start()
+    pos = start
+    decoder = json.JSONDecoder()
+    for tool in paper:
+        match = PAPER_TOOL_START.match(frame, pos)
+        entry, pos = decoder.raw_decode(frame, frame.index("{", match.start()))
+        assert entry == tool
+    del tools[first:]
+    return frame[:start] + frame[pos:]
 
 
 def mask_output_schemas(result: dict[str, Any], frame: str) -> str:
@@ -496,10 +536,23 @@ def mask_output_schemas(result: dict[str, Any], frame: str) -> str:
     return "".join(chunks)
 
 
+def project_paper_instructions(instructions: str) -> str:
+    legacy = instructions.removesuffix(PAPER_MCP_INSTRUCTIONS)
+    if legacy == instructions:
+        return instructions
+    return legacy.replace(
+        "- Before any live trade, call the matching preview_* tool.",
+        "- Before any trade, call the matching preview_* tool.",
+        1,
+    )
+
+
 def normalize_mcp_result(result: dict[str, Any]) -> None:
     info = result.get("serverInfo")
     if isinstance(info, dict):
         replace_if(info, "version", is_version)
+        if isinstance(instructions := result.get("instructions"), str):
+            result["instructions"] = project_paper_instructions(instructions)
     for block in result.get("content", []):
         if block.get("type") != "text":
             continue
@@ -512,6 +565,7 @@ def normalize_mcp_result(result: dict[str, Any]) -> None:
         structured_text(result)
         value = json.loads(text)
         updates = {}
+        omit_last = None
         if isinstance(value, dict) and value.get("name") == "sai":
             for version in ("version", "installedVersion", "mcpVersion"):
                 if is_version(value.get(version)):
@@ -540,8 +594,14 @@ def normalize_mcp_result(result: dict[str, Any]) -> None:
             if set(provenance) != keys:
                 raise ValueError("Unexpected MCP server provenance fields")
             updates["provenance"] = "<provenance>"
+            if "paper" in value:
+                del value["paper"]
+                omit_last = "paper"
+                updates["tools"] = [
+                    name for name in value["tools"] if not name.startswith("paper_")
+                ]
             value.update(updates)
-        result["_toolText"] = rewrite_mcp_fields(text, updates)
+        result["_toolText"] = rewrite_mcp_fields(text, updates, omit_last=omit_last)
         block["text"] = value
         # Compare both servers' structured content in Python's wrapped form.
         result["structuredContent"] = {"result": value}
@@ -742,7 +802,8 @@ def stdout(raw: str, mode: str, command: str, normalize: Normalize) -> Any:
             for frame, record in zip(raw.splitlines(), records, strict=True):
                 result = record.get("result", {})
                 if "tools" in result:
-                    result["_schemaWire"] = mask_output_schemas(result, frame)
+                    legacy_wire = project_paper_inventory(result, frame)
+                    result["_schemaWire"] = mask_output_schemas(result, legacy_wire)
                 normalize_mcp_result(result)
         return normalize.paths(records)
     value = normalize.paths(json.loads(raw))

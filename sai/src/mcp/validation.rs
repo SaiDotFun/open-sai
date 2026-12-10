@@ -25,18 +25,30 @@ pub(super) fn arguments<'a>(
         };
         // FastMCP interprets JSON containers and null for fields other than
         // plain strings. Keep the original value available for log metadata.
+        let literal_reason = name == "reason" && tool.name.starts_with("paper_trade_");
         let parsed = value
             .as_str()
-            .filter(|_| schema["type"] != "string")
+            .filter(|_| schema["type"] != "string" && !literal_reason)
             .and_then(|text| serde_json::from_str::<Value>(text).ok())
             .filter(|value| matches!(value, Value::Null | Value::Array(_) | Value::Object(_)));
         let value = parsed.as_ref().unwrap_or(value);
-        if name == "market_id" && super::trade::Action::named(&tool.name).is_some() {
+        let live_trade = super::trade::Action::named(&tool.name).is_some();
+        if name == "market_id" && (live_trade || tool.name == "paper_trade_open") {
             match market(value) {
                 Ok(replacement) => {
                     converted.extend(replacement.or(parsed).map(|value| (name.clone(), value)))
                 }
                 Err((message, code)) => issues.push(Issue::new(Some(name), message, code)),
+            }
+            continue;
+        }
+        if name == "trade_id" && tool.name.starts_with("paper_trade_") {
+            if !value.is_string() && !is_integer(value) {
+                issues.push(Issue::new(
+                    Some(name),
+                    "Expected a paper position or order ID",
+                    "value_error",
+                ));
             }
             continue;
         }
@@ -67,7 +79,7 @@ pub(super) fn arguments<'a>(
             }
             Some("integer")
                 if matches!(name.as_str(), "trade_id" | "percent")
-                    && super::trade::Action::named(&tool.name).is_some() =>
+                    && (live_trade || tool.name == "paper_trade_partial_close") =>
             {
                 trade_integer(value, TRADE_INTEGER)
             }

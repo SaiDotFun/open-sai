@@ -127,7 +127,7 @@ fn stop(paths: &PaperPaths) -> Result<Value, SaiError> {
     status(paths)
 }
 
-fn status(paths: &PaperPaths) -> Result<Value, SaiError> {
+pub(crate) fn status(paths: &PaperPaths) -> Result<Value, SaiError> {
     let running = core::is_running(paths).map_err(core::engine_error)?;
     let status = core::read_status(paths).map_err(core::engine_error)?;
     Ok(json!({"running": running, "status": status}))
