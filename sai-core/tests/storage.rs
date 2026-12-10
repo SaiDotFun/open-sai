@@ -21,16 +21,27 @@ const ADDR: &str = "0xABCD";
 const KIND: &str = "CLOSE_POSITION";
 
 #[cfg(windows)]
-fn expect_owner_only(path: &std::path::Path) {
+fn assert_file_acl(path: &std::path::Path, condition: &str) {
+    let script = format!(
+        "$ErrorActionPreference = 'Stop';          $acl = [IO.File]::GetAccessControl($env:SAI_TEST_FILE);          $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User;          $rules = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]));          if (!({condition})) {{ exit 1 }}"
+    );
     let output = Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command",
-            "$acl = Get-Acl -LiteralPath $env:SAI_TEST_FILE;              $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User;              $rules = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]));              if (!$acl.AreAccessRulesProtected -or $rules.Count -ne 1 -or                  $rules[0].IdentityReference -ne $sid -or $rules[0].IsInherited -or                  $acl.GetOwner([Security.Principal.SecurityIdentifier]) -ne $sid) { exit 1 }"])
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
         .env("SAI_TEST_FILE", path)
-        .output().unwrap();
+        .output()
+        .unwrap();
     assert!(
         output.status.success(),
         "unexpected file permissions for {}: {output:?}",
         path.display()
+    );
+}
+
+#[cfg(windows)]
+fn expect_owner_only(path: &std::path::Path) {
+    assert_file_acl(
+        path,
+        "$acl.AreAccessRulesProtected -and $rules.Count -eq 1 -and          $rules[0].IdentityReference -eq $sid -and !$rules[0].IsInherited -and          $acl.GetOwner([Security.Principal.SecurityIdentifier]) -eq $sid",
     );
 }
 
@@ -99,9 +110,10 @@ fn sessions_are_private_and_reads_do_not_create_files() {
         // Prove the parent grants broader access to an ordinary new file.
         let inherited = trader.join("inherited.txt");
         fs::write(&inherited, "ordinary file").unwrap();
-        let acl = Command::new("icacls.exe").arg(&inherited).output().unwrap();
-        assert!(acl.status.success());
-        assert!(String::from_utf8_lossy(&acl.stdout).contains("Everyone:(I)(RX)"));
+        assert_file_acl(
+            &inherited,
+            "($rules | Where-Object { $_.IsInherited -and $_.IdentityReference.Value -eq 'S-1-1-0' })",
+        );
         grant_read(&path, "*S-1-1-0:(RX)");
         let storage = Storage::new(home.path());
         let accounts = storage.load_accounts().unwrap();

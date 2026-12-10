@@ -220,7 +220,7 @@ jobs:
           icacls.exe $config /grant:r "*${sid}:(F)"
           icacls.exe $config /inheritance:r /grant '*S-1-5-18:(RX)'
           function Get-ConfigAcl {
-            $acl = Get-Acl -LiteralPath $config
+            $acl = [IO.FileSystemAclExtensions]::GetAccessControl([IO.FileInfo]::new($config))
             $rules = $acl.GetSecurityDescriptorSddlForm('Access') -replace '^D:[A-Z]*', 'D:'
             return "$($acl.AreAccessRulesProtected):$rules"
           }
