@@ -180,8 +180,7 @@ impl Cli {
             }
             Some(Command::Paper { command, .. }) => {
                 let account = command.account_override().or(self.account.as_deref());
-                let mut ctx =
-                    paper::PaperCtx::load(env, &flags, account, command.key_only_intent())?;
+                let mut ctx = paper::PaperCtx::load(env, &flags, account, &command)?;
                 return command.run(&mut ctx, json);
             }
             None if self.skill => skill::show(None),

@@ -297,9 +297,48 @@ fn margin_and_leverage_keep_position_size_until_partial_close() {
 
 #[test]
 fn review_6_key_only_status_and_wait_find_a_foreign_accounts_cancellation() {
+    let account = "0x1111111111111111111111111111111111111111";
+    let home = foreign_cancellation(account);
+    let status = paper(home.path(), &["status", "--key", "foreign"]);
+    assert_eq!(status["account"], account);
+    assert_eq!(status["runId"], "foreign-run");
+    assert_eq!(status["outcome"], "terminal-failed");
+    let wait = paper_exit(home.path(), &["wait", "foreign", "--timeout", "0.1"], 1);
+    assert_eq!(wait["addr"], account);
+    assert_eq!(wait["keeperErrorCode"], "cancelled");
+    let explicit = paper_exit(
+        home.path(),
+        &["wait", "foreign", "--addr", "local", "--timeout", "0.001"],
+        5,
+    );
+    assert_eq!(explicit["outcome"], "unknown");
+    assert_eq!(explicit["account"], "local");
+}
+
+#[test]
+fn review_round_2_explicit_intent_addresses_resolve_a_disconnected_wallet() {
+    let account = "0x1111111111111111111111111111111111111111";
+    let home = foreign_cancellation(account);
+    let status = paper(home.path(), &["status", account, "--key", "foreign"]);
+    assert_eq!(status["account"], account);
+    assert_eq!(status["runId"], "foreign-run");
+    assert_eq!(status["outcome"], "terminal-failed");
+
+    let nibi = "nibi1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3kcnmmu";
+    for args in [
+        &["wait", "foreign", "--addr", nibi, "--timeout", "0.1"][..],
+        &["wait", account, "--key", "foreign", "--timeout", "0.1"][..],
+    ] {
+        let wait = paper_exit(home.path(), args, 1);
+        assert_eq!(wait["addr"], account);
+        assert_eq!(wait["runId"], "foreign-run");
+        assert_eq!(wait["keeperErrorCode"], "cancelled");
+    }
+}
+
+fn foreign_cancellation(account: &str) -> tempfile::TempDir {
     let home = tempfile::tempdir().unwrap();
     let paths = PaperPaths::new(home.path());
-    let account = "0x1111111111111111111111111111111111111111";
     let event = |kind| Event::new(account, "foreign-run", Origin::Cli, kind);
     append(
         &paths,
@@ -316,21 +355,7 @@ fn review_6_key_only_status_and_wait_find_a_foreign_accounts_cancellation() {
         ],
     )
     .unwrap();
-
-    let status = paper(home.path(), &["status", "--key", "foreign"]);
-    assert_eq!(status["account"], account);
-    assert_eq!(status["runId"], "foreign-run");
-    assert_eq!(status["outcome"], "terminal-failed");
-    let wait = paper_exit(home.path(), &["wait", "foreign", "--timeout", "0.1"], 1);
-    assert_eq!(wait["addr"], account);
-    assert_eq!(wait["keeperErrorCode"], "cancelled");
-    let explicit = paper_exit(
-        home.path(),
-        &["wait", "foreign", "--addr", "local", "--timeout", "0.001"],
-        5,
-    );
-    assert_eq!(explicit["outcome"], "unknown");
-    assert_eq!(explicit["account"], "local");
+    home
 }
 
 #[test]

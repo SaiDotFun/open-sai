@@ -90,12 +90,15 @@ impl PaperCtx {
         env: &Environment,
         flags: &Flags,
         requested: Option<&str>,
-        key_only_intent: bool,
+        command: &PaperCommand,
     ) -> Result<Self, SaiError> {
         let settings = crate::load_settings(flags, env)?;
         settings.validate_paper()?;
         let paths = PaperPaths::new(&env.home);
-        let account = resolve(&env.home, requested.or(key_only_intent.then_some("local")))?;
+        let account = match requested {
+            Some(addr) if matches!(command, PaperCommand::Intent(_)) => intent::journal_address(addr)?,
+            _ => resolve(&env.home, requested.or(command.key_only_intent().then_some("local")))?,
+        };
         let events = read(&paths).map_err(journal_error)?;
         let run_id = fold(&events)
             .current_run(&account)
@@ -152,7 +155,7 @@ pub(crate) fn journal_error(error: std::io::Error) -> SaiError {
 }
 
 impl PaperCommand {
-    pub(crate) fn key_only_intent(&self) -> bool {
+    fn key_only_intent(&self) -> bool {
         matches!(
             self,
             Self::Intent(

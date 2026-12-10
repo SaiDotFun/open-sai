@@ -7,8 +7,8 @@ use std::{
 use clap::Subcommand;
 use sai_core::{
     errors::{Code, ExitCode, SaiError},
+    keeper::canonical_account,
     paper::{
-        account::resolve,
         events::{Close, Event, EventKind, NonFillReason, Side},
         state::{Position, fold},
     },
@@ -42,6 +42,15 @@ pub(crate) enum IntentCommand {
     },
 }
 
+pub(super) fn journal_address(addr: &str) -> Result<String, SaiError> {
+    if addr == "local" {
+        return Ok(addr.into());
+    }
+    canonical_account(addr).ok_or_else(|| {
+        SaiError::usage("Expected an EVM or Nibiru address or local for paper intent lookup.")
+    })
+}
+
 pub(crate) fn run(ctx: &PaperCtx, args: IntentCommand) -> Result<Value, SaiError> {
     let (addr, key, timeout) = match &args {
         IntentCommand::Local { addr } => (addr.as_deref(), None, None),
@@ -64,10 +73,7 @@ pub(crate) fn run(ctx: &PaperCtx, args: IntentCommand) -> Result<Value, SaiError
     };
     let events = ctx.read_events()?;
     let account = match addr {
-        Some(addr) => resolve(
-            ctx.paths.root.parent().ok_or_else(SaiError::internal)?,
-            Some(addr),
-        )?,
+        Some(addr) => journal_address(addr)?,
         None => ctx.account.clone(),
     };
     let book = fold(&events);
