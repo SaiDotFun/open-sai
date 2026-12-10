@@ -71,6 +71,26 @@ pub fn latest_prices<'a>(
     if markets.is_empty() {
         return Ok(latest);
     }
+    let markets = markets
+        .iter()
+        .map(|&market| {
+            let token = match market.parse::<u64>() {
+                Ok(id) => Some(
+                    market_tokens
+                        .and_then(|tokens| tokens.get(&id))
+                        .copied()
+                        .ok_or_else(|| {
+                            io::Error::new(
+                                io::ErrorKind::InvalidInput,
+                                format!("Cannot reset because Keeper returned no oracle token mapping for market {market}."),
+                            )
+                        })?,
+                ),
+                Err(_) => None,
+            };
+            Ok((market, token))
+        })
+        .collect::<io::Result<Vec<_>>>()?;
     for day in price_days(paths)? {
         let path = path(paths, day);
         let Some(file) = journal::open_if_present(&path)? else {
@@ -80,12 +100,10 @@ pub fn latest_prices<'a>(
             if !write.price.is_finite() || write.price <= 0.0 {
                 return;
             }
-            for &market in markets {
-                let matches = match market.parse::<u64>() {
-                    Ok(id) => {
-                        market_tokens.and_then(|tokens| tokens.get(&id)) == Some(&write.token)
-                    }
-                    Err(_) => write.symbol.eq_ignore_ascii_case(market),
+            for &(market, token) in &markets {
+                let matches = match token {
+                    Some(token) => token == write.token,
+                    None => write.symbol.eq_ignore_ascii_case(market),
                 };
                 if matches
                     && latest
