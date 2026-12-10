@@ -275,12 +275,12 @@ fn trade_events(run: &Run, event: Event, block: u64) -> Result<Vec<Event>, SaiEr
         _ => return Ok(vec![event]),
     };
     let position = position(run, id)?;
+    let side = position.order.side;
+    let entry = position.entry_price;
+    rules::validate_tpsl(side, entry, position.order.tp, position.order.sl)?;
     let Some(stop) = position.order.sl else {
         return Ok(vec![event]);
     };
-    let side = position.order.side;
-    let entry = position.entry_price;
-    rules::validate_tpsl(side, entry, None, Some(stop))?;
     const MAX_STOP_LOSS_MULTIPLE: f64 = 0.9;
     let loss_distance = entry * MAX_STOP_LOSS_MULTIPLE / leverage;
     let exceeds_loss_limit = match side {

@@ -86,12 +86,13 @@ fn review_2_placement_uses_51885754_when_the_quote_is_at_51885748() {
 fn position_book() -> PaperBook {
     let home = tempfile::tempdir().unwrap();
     let paths = sai_core::paper::journal::PaperPaths::new(home.path());
-    seed_position(&paths, 100.0, 50.0, None, Some(99.0));
+    seed_position(&paths, events::Side::Long, 100.0, 50.0, None, Some(99.0));
     fold(&sai_core::paper::journal::read(&paths).unwrap())
 }
 
 fn seed_position(
     paths: &sai_core::paper::journal::PaperPaths,
+    side: events::Side,
     entry_price: f64,
     leverage: f64,
     tp: Option<f64>,
@@ -111,7 +112,7 @@ fn seed_position(
             event(EventKind::OrderPlaced(Order {
                 order_id: "order".into(),
                 market: "BTC".into(),
-                side: events::Side::Long,
+                side,
                 market_id: None,
                 order_type: events::OrderType::Market,
                 collateral_usd: 100.0,
@@ -145,7 +146,14 @@ fn review_round_2_20x_to_50x_caps_btc_tp_at_56452_557_and_keeps_sl_armed() {
     for margin_remove in [false, true] {
         let home = tempfile::tempdir().unwrap();
         let paths = PaperPaths::new(home.path());
-        seed_position(&paths, 47_841.15, 20.0, Some(60_000.0), Some(47_500.0));
+        seed_position(
+            &paths,
+            events::Side::Long,
+            47_841.15,
+            20.0,
+            Some(60_000.0),
+            Some(47_500.0),
+        );
         let book = fold(&read(&paths).unwrap());
         let previous = &book.current_run("local").unwrap().positions["position"];
         assert!(recapped_take_profit(previous, 16).is_none());
@@ -197,7 +205,7 @@ fn review_round_3_resizes_clear_the_43084_stop_and_keep_it_cleared() {
         let paths = PaperPaths::new(home.path());
         let entry = 47_871.25;
         let tp = Some(50_000.0);
-        seed_position(&paths, entry, 5.0, tp, Some(43_084.0));
+        seed_position(&paths, events::Side::Long, entry, 5.0, tp, Some(43_084.0));
 
         for (block, leverage, collateral) in [(16, 20.0, 25.0), (19, 5.0, 100.0)] {
             update(&paths, |events| {
@@ -262,7 +270,14 @@ fn review_round_3_rejects_a_resize_with_a_profitable_stop() {
 
     let home = tempfile::tempdir().unwrap();
     let paths = PaperPaths::new(home.path());
-    seed_position(&paths, 47_871.25, 5.0, None, Some(48_000.0));
+    seed_position(
+        &paths,
+        events::Side::Long,
+        47_871.25,
+        5.0,
+        None,
+        Some(48_000.0),
+    );
     let book = fold(&read(&paths).unwrap());
     let resize = Event::new(
         "local",
@@ -276,6 +291,57 @@ fn review_round_3_rejects_a_resize_with_a_profitable_stop() {
     );
     let error = trade_events(book.current_run("local").unwrap(), resize, 16).unwrap_err();
     assert_eq!(error.code, Code::InvalidRequest);
+}
+
+#[test]
+fn review_round_4_rejects_a_resize_with_47882_10_tp_on_a_47874_95_short() {
+    use sai_core::paper::journal::{PaperPaths, append, read};
+
+    let home = tempfile::tempdir().unwrap();
+    let paths = PaperPaths::new(home.path());
+    seed_position(&paths, events::Side::Short, 47_874.95, 5.0, None, None);
+    let book = fold(&read(&paths).unwrap());
+    let snapshot = Snapshot {
+        price: 47_889.25,
+        ..synthetic_snapshot(true)
+    };
+    let edit = Change::Tpsl {
+        tp: PricePatch::Set(47_882.10),
+        sl: PricePatch::Keep,
+    }
+    .apply(
+        book.current_run("local").unwrap(),
+        "position",
+        &snapshot,
+        None,
+    )
+    .unwrap();
+    let event = |kind| Event::new("local", "run", events::Origin::Cli, kind);
+    append(&paths, &[event(edit)]).unwrap();
+
+    let book = fold(&read(&paths).unwrap());
+    let run = book.current_run("local").unwrap();
+    assert_eq!(run.positions["position"].order.tp, Some(47_882.10));
+    for resize in [
+        EventKind::LeverageChanged {
+            position_id: "position".into(),
+            leverage: 10.0,
+            tp_update: None,
+        },
+        EventKind::MarginChanged {
+            position_id: "position".into(),
+            collateral_usd: 50.0,
+            leverage: Some(10.0),
+            tp_update: None,
+        },
+    ] {
+        let error = trade_events(run, event(resize), 16).unwrap_err();
+        assert_eq!(error.code, Code::InvalidRequest);
+        assert_eq!(
+            error.message,
+            "Take-profit is on the wrong side of the price"
+        );
+    }
 }
 
 fn synthetic_snapshot(is_open: bool) -> Snapshot {
