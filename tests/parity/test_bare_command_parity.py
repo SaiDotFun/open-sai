@@ -8,6 +8,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from compare import legacy_help
 from sai_cli.sai_cli import main
 from sai_cli.tests.test_bare_help import required_commands
 from test_intent_wait import WAIT_HELP_PYTHON, WAIT_HELP_RUST
@@ -68,8 +69,16 @@ def test_bare_leaf_prints_full_help_and_json_usage(
     comparisons = (("python", python), ("rust", rust))
     for label, binary in comparisons:
         home = tmp_path / label
-        bare = invoke(binary, home, *args)
         machine = invoke(binary, home, "--json", *args)
+        if label == "rust" and args[0] == "watch":
+            bare = invoke(binary, home, *args)
+            assert bare.returncode == machine.returncode == 2
+            assert bare.stdout == machine.stdout == b""
+            assert bare.stderr == machine.stderr
+            errors.append(json.loads(machine.stderr)["error"])
+            continue
+        text_flags = ("--text",) if label == "rust" else ()
+        bare = invoke(binary, home, *text_flags, *args)
 
         assert bare.returncode == machine.returncode == 2
         assert bare.stdout == machine.stderr == b""
@@ -91,6 +100,7 @@ def test_bare_leaf_prints_full_help_and_json_usage(
 
 def documented_rust_help(args: tuple[str, ...], help_text: bytes) -> bytes:
     """Map the Rust help that intentionally differs back to Python's."""
+    help_text = legacy_help(help_text.decode()).encode()
     if args == ("intent", "wait"):
         # Rust documents the account-first form and the 60 s default (#271).
         assert WAIT_HELP_RUST in help_text
@@ -191,7 +201,8 @@ def test_partial_input_reports_the_missing_parameter(
     binaries: tuple[str, str], tmp_path: Path, args: tuple[str, ...], message: str
 ) -> None:
     for label, binary in zip(("python", "rust"), binaries, strict=True):
-        partial = invoke(binary, tmp_path / label, *args)
+        flags = ("--text",) if label == "rust" else ()
+        partial = invoke(binary, tmp_path / label, *flags, *args)
         assert partial.returncode == 2
         assert partial.stdout == b""
         assert message.encode() in partial.stderr
@@ -209,7 +220,8 @@ def test_trade_open_missing_choices_match_python(
     python, rust = binaries
     args = (*prefix, "trade", "open", "--market", "1", *options)
     expected = invoke(python, tmp_path / "python", *args)
-    actual = invoke(rust, tmp_path / "rust", *args)
+    flags = () if prefix else ("--text",)
+    actual = invoke(rust, tmp_path / "rust", *flags, *args)
     assert actual.returncode == expected.returncode == 2
     assert actual.stdout == expected.stdout
     assert actual.stderr == expected.stderr

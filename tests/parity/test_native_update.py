@@ -367,14 +367,14 @@ def test_standalone_update_keeps_the_public_launcher(
     ledger = standalone.home / "ledger-fixture"
     ledger.write_bytes(b"existing Sai state")
     with releases(asset) as server:
-        checked = standalone.update(server, "--check")
+        checked = standalone.invoke("update", "--check", *server.args)
         assert checked.returncode == 0, checked.stderr
         assert json.loads(checked.stdout)["install"]["kind"] == "standalone"
         assert server.reads == [f"/repos{REPO}/releases", asset_key(NEW, "SHA256SUMS")]
         assert standalone.launcher.readlink() == initial
-        result = standalone.update(server)
+        result = standalone.invoke("update", *server.args)
         assert result.returncode == 0, result.stderr
-        assert json.loads(result.stdout)["status"] == "updated"
+        assert "Updated sai" in result.stdout
         assert server.reads[2:] == [
             f"/repos{REPO}/releases",
             asset_key(NEW, "SHA256SUMS"),
@@ -934,11 +934,11 @@ def test_interactive_update_notice_and_schedule_are_reserved_once(
     }
     del env["CI"]
 
-    def interactive() -> str:
+    def interactive(*flags: str) -> str:
         master, slave = pty.openpty()
         try:
             result = subprocess.run(
-                [standalone.launcher, "auth", "list"],
+                [standalone.launcher, *flags, "auth", "list"],
                 env=env,
                 stdin=slave,
                 stderr=slave,
@@ -947,6 +947,7 @@ def test_interactive_update_notice_and_schedule_are_reserved_once(
                 check=False,
             )
             assert result.returncode == 0
+            assert json.loads(result.stdout) == {"accounts": []}
             os.set_blocking(master, False)
             try:
                 return os.read(master, 4096).decode("utf-8")
@@ -961,6 +962,9 @@ def test_interactive_update_notice_and_schedule_are_reserved_once(
     lock = standalone.launcher.parent / ".sai-update.lock"
     with lock.open("wb") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
+        before = standalone.state()
+        assert interactive("--json") == ""
+        assert standalone.state() == before
         assert f"sai {NEW} is available" in interactive()
         deadline = time.monotonic() + 8
         while time.monotonic() < deadline:
