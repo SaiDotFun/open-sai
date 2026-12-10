@@ -82,10 +82,13 @@ pub fn latest_prices<'a>(
             }
             for &market in markets {
                 let matches = match market.parse::<u64>() {
-                    Ok(id) => market_tokens.and_then(|tokens| tokens.get(&id)) == Some(&write.token),
+                    Ok(id) => {
+                        market_tokens.and_then(|tokens| tokens.get(&id)) == Some(&write.token)
+                    }
                     Err(_) => write.symbol.eq_ignore_ascii_case(market),
                 };
-                if matches && latest
+                if matches
+                    && latest
                         .get(market)
                         .is_none_or(|last| write.at_least_as_recent_as(last))
                 {

@@ -563,9 +563,7 @@ fn resting_entry_rechecks_tpsl_on_confirmation() {
             block: recovery.block + 1,
             ..recovery.clone()
         };
-        assert!(
-            on_price(&book, &before_delay, &params, &mut triggers).is_empty()
-        );
+        assert!(on_price(&book, &before_delay, &params, &mut triggers).is_empty());
         let after_delay = PriceWrite {
             block: recovery.block + 2,
             ..recovery
