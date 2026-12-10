@@ -240,6 +240,41 @@ fn review_3_caps_unsettled_mark_losses_at_remaining_collateral() {
 }
 
 #[test]
+fn review_4_uses_keeper_return_ratios_and_display_percent_points() {
+    let home = review_position("BTC", Side::Short, 2.0);
+    append_review(
+        &home,
+        [EventKind::TpslChanged {
+            position_id: "position".into(),
+            tp: Some(80.0),
+            sl: Some(110.0),
+            armed_block: 51_882_141,
+        }],
+    );
+    let (endpoint, keeper) = keeper_with_price(6, 90.0);
+    let positions = read(&home, &["account", "positions", ACCOUNT], Some(&endpoint));
+    let row = &positions["perp"]["trades"][0];
+    near(&row["state"]["pnlPct"], 0.20);
+    near(&row["unrealizedPnlPercent"], 20.0);
+
+    let overview = read(
+        &home,
+        &["account", "overview", "--as", ACCOUNT],
+        Some(&endpoint),
+    );
+    let row = &overview["positions"]["data"]["items"][0];
+    near(&row["unrealizedPnlPercent"], 20.0);
+    near(&row["liquidationDistancePercent"], 100.0 * 50.0 / 90.0);
+    near(&row["takeProfitDistancePercent"], 100.0 * 10.0 / 90.0);
+    near(&row["stopLossDistancePercent"], 100.0 * 20.0 / 90.0);
+
+    let orders = read(&home, &["orders"], Some(&endpoint));
+    near(&orders["orders"][0]["distancePercent"], 100.0 * 10.0 / 90.0);
+    near(&orders["orders"][1]["distancePercent"], 100.0 * 20.0 / 90.0);
+    keeper.join().unwrap();
+}
+
+#[test]
 fn review_5_ignores_a_stale_partial_close_in_both_history_and_cash() {
     let home = review_position("BTC", Side::Long, 2.0);
     append_review(
@@ -257,6 +292,73 @@ fn review_5_ignores_a_stale_partial_close_in_both_history_and_cash() {
     assert_eq!(rows[0]["openingFeeUsd"], 2.0);
     let balances = read(&home, &["account", "balances", ACCOUNT], None);
     assert_eq!(balances["balanceUsd"], 105.75);
+}
+
+#[test]
+fn review_7_matches_live_base_unit_encoding_and_discriminators() {
+    let home = review_position("BTC", Side::Long, 2.0);
+    append_review(
+        &home,
+        [
+            EventKind::Funded { amount_usd: 100.0 },
+            EventKind::OrderPlaced(Order {
+                order_id: "limit".into(),
+                market: "BTC".into(),
+                side: Side::Long,
+                order_type: OrderType::Limit,
+                collateral_usd: 100.0,
+                leverage: 2.0,
+                trigger_price: Some(90.0),
+                slippage_pct: 1.0,
+                tp: None,
+                sl: None,
+                reference_price: 100.0,
+                placed_block: 51_882_141,
+                reason: None,
+            }),
+        ],
+    );
+    let (endpoint, keeper) = keeper_with_price(6, 100.0);
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../cli/sai_cli/tests/fixtures/synthetic_protocol.json"
+    ))
+    .unwrap();
+    let live_trade = &fixture["account_positions_response"]["data"]["perp"]["trades"][0];
+    assert!(live_trade["collateralAmount"].is_u64());
+    let positions = read(&home, &["account", "positions", ACCOUNT], Some(&endpoint));
+    let trades = positions["perp"]["trades"].as_array().unwrap();
+    for (row, units, usd) in [
+        (&trades[0], 98_000_000, "98"),
+        (&trades[1], 100_000_000, "100"),
+    ] {
+        assert_eq!(row["collateralAmount"].as_u64(), Some(units));
+        assert_eq!(row["collateralBaseUnits"], row["collateralAmount"]);
+        assert_eq!(
+            sai_core::usdc::base_units_usd(&row["collateralAmount"]).as_deref(),
+            Some(usd)
+        );
+    }
+
+    let overview = read(
+        &home,
+        &["account", "overview", "--as", ACCOUNT],
+        Some(&endpoint),
+    );
+    let data = &overview["positions"]["data"];
+    assert_eq!(data["unrealizedPnlBasis"], "grossBeforeFees");
+    assert_eq!(data["items"][0]["unrealizedPnlBasis"], "grossBeforeFees");
+    assert_eq!(
+        data["items"][0]["collateralBaseUnits"].as_u64(),
+        Some(98_000_000)
+    );
+
+    let balances = read(&home, &["account", "balances", ACCOUNT], Some(&endpoint));
+    let live_balance = &fixture["account_balance_ws_payload"]["data"]["userBalances"][0];
+    let balance = &balances["data"]["userBalances"][0];
+    assert_eq!(balance["token_info"], live_balance["token_info"]);
+    assert!(balance["amount"].is_string());
+    assert!(sai_core::overview::is_usdc_balance(balance));
+    keeper.join().unwrap();
 }
 
 fn review_position(market: &str, side: Side, leverage: f64) -> TempDir {

@@ -18,6 +18,7 @@ use serde_json::{Map, Value, json};
 use super::PaperCtx;
 
 const USDC_BASE_UNITS: f64 = 1_000_000.0;
+const PNL_BASIS: &str = "grossBeforeFees";
 
 #[derive(Subcommand)]
 pub(crate) enum AccountCommand {
@@ -127,7 +128,7 @@ fn account_snapshot(
                     "data": {
                         "items": positions,
                         "unrealizedPnlUsd": pnl,
-                        "unrealizedPnlBasis": "Gross price PnL",
+                        "unrealizedPnlBasis": PNL_BASIS,
                     },
                 },
                 "pendingOrders": {"fetchedAt": now, "data": resting},
@@ -161,7 +162,7 @@ fn account_snapshot(
                     "sourceAt": null,
                     "sourceAgeSeconds": null,
                     "stale": null,
-                    "token_info": {"name": "Paper USDC", "symbol": "USDC", "decimals": 6, "type": "sai"},
+                    "token_info": {"name": "USDC on Sai", "symbol": "USDC", "decimals": 6, "type": "sai"},
                 })
             }).collect();
             balance["data"] = json!({"userBalances": rows});
@@ -208,13 +209,16 @@ fn balances(events: &[Event], run: Option<&Run>, account: &str, pnl: Option<f64>
 }
 
 fn order_fields(order: &Order, mark: Option<&Mark>, collateral: f64) -> Value {
+    let collateral_units = format!("{:.0}", collateral * USDC_BASE_UNITS)
+        .parse::<u128>()
+        .ok();
     json!({
         "market": mark.map_or(order.market.as_str(), |mark| &mark.symbol),
         "marketId": mark.and_then(|m| m.market_id).or_else(|| order.market.parse::<u64>().ok()),
         "side": order.side,
         "orderType": order.order_type,
         "collateralToken": "USDC",
-        "collateralBaseUnits": (collateral * USDC_BASE_UNITS).round(),
+        "collateralBaseUnits": collateral_units,
         "collateralUsd": collateral,
         "leverage": order.leverage,
         "sizeUsd": collateral * order.leverage,
@@ -272,7 +276,7 @@ fn position_row(position: &Position, mark: Option<&Mark>, now: DateTime<Utc>) ->
         "stopLossDistancePercent": distance(price, order.sl, !long),
         "unrealizedPnlUsd": pnl_pct.map(|pct| collateral * (pct / 100.0).max(-1.0)),
         "unrealizedPnlPercent": pnl_pct,
-        "unrealizedPnlBasis": "Gross price PnL",
+        "unrealizedPnlBasis": PNL_BASIS,
         "openedAt": position.opened_at,
         "openedBlock": position.opened_block,
         "timeOpenSeconds": time_open,
@@ -309,7 +313,7 @@ fn trade_row(account: &str, mut row: Value, filled: bool) -> Value {
         json!({
             "liquidationPrice": row["liquidationPriceUsd"],
             "pnlCollateral": pnl.map(|usd| usd * USDC_BASE_UNITS),
-            "pnlPct": row["unrealizedPnlPercent"],
+            "pnlPct": row["unrealizedPnlPercent"].as_f64().map(|pct| pct / 100.0),
             "positionValue": pnl.zip(collateral).map(|(usd, collateral)| {
                 collateral + usd * USDC_BASE_UNITS
             }),
