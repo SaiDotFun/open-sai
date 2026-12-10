@@ -7,7 +7,7 @@ use sai_core::{
     log::EventContext,
     paper::{
         engine,
-        events::{self, Event, EventKind, MutationIntent, Order},
+        events::{self, Event, EventKind, MutationIntent, Order, TakeProfitUpdate},
         journal::update,
         rules::{self, RuleParams},
         state::{PaperBook, Position, Run, fold},
@@ -496,6 +496,7 @@ impl Change {
                 EventKind::LeverageChanged {
                     position_id,
                     leverage,
+                    tp_update: recapped_take_profit(&projected, snapshot.block),
                 }
             }
             Self::Margin { mut delta, cap } => {
@@ -530,6 +531,7 @@ impl Change {
                     position_id,
                     collateral_usd,
                     leverage: Some(leverage),
+                    tp_update: recapped_take_profit(&projected, snapshot.block),
                 }
             }
         };
@@ -608,6 +610,15 @@ fn capped_take_profit(position: &Position, price: f64) -> f64 {
         events::Side::Long => price.min(position.entry_price + limit),
         events::Side::Short => price.max(position.entry_price - limit),
     }
+}
+
+fn recapped_take_profit(position: &Position, block: u64) -> Option<TakeProfitUpdate> {
+    let previous = position.order.tp?;
+    let capped = capped_take_profit(position, previous);
+    (capped != previous).then_some(TakeProfitUpdate {
+        price: capped,
+        armed_block: block.max(position.opened_block).max(position.armed_block),
+    })
 }
 
 fn snapshot(

@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use bigdecimal::{BigDecimal, ToPrimitive};
 use chrono::{DateTime, FixedOffset};
 
-use super::events::{Close, Event, EventKind, MutationIntent, Order, RunSource};
+use super::events::{Close, Event, EventKind, MutationIntent, Order, RunSource, TakeProfitUpdate};
 
 #[derive(Clone, Debug, Default)]
 pub struct PaperBook {
@@ -57,6 +57,14 @@ pub struct Position {
 }
 
 impl Position {
+    fn apply_take_profit(&mut self, update: Option<&TakeProfitUpdate>) {
+        if let Some(update) = update {
+            self.order.tp = Some(update.price);
+            self.tp_armed_block = update.armed_block;
+            self.armed_block = self.armed_block.max(update.armed_block);
+        }
+    }
+
     pub fn collateral_at_leverage(&self, leverage: f64) -> f64 {
         self.open_fee_usd
             + (self.order.collateral_usd - self.open_fee_usd) * self.order.leverage / leverage
@@ -305,18 +313,21 @@ impl Run {
             EventKind::LeverageChanged {
                 position_id,
                 leverage,
+                tp_update,
             } => {
                 if let Some(position) = self.positions.get_mut(position_id) {
                     if event.intent.is_some() {
                         position.order.collateral_usd = position.collateral_at_leverage(*leverage);
                     }
                     position.order.leverage = *leverage;
+                    position.apply_take_profit(tp_update.as_ref());
                 }
             }
             EventKind::MarginChanged {
                 position_id,
                 collateral_usd,
                 leverage,
+                tp_update,
             } => {
                 if let Some(position) = self.positions.get_mut(position_id) {
                     if let Some(leverage) = leverage {
@@ -325,6 +336,7 @@ impl Run {
                         position.order.leverage = position.leverage_at_collateral(*collateral_usd);
                     }
                     position.order.collateral_usd = *collateral_usd;
+                    position.apply_take_profit(tp_update.as_ref());
                 }
             }
             _ => {}

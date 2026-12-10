@@ -242,6 +242,7 @@ fn margin_and_leverage_keep_position_size_until_partial_close() {
                 EventKind::LeverageChanged {
                     position_id: "position".into(),
                     leverage: 4.0,
+                    tp_update: None,
                 },
             ),
         ],
@@ -261,6 +262,7 @@ fn margin_and_leverage_keep_position_size_until_partial_close() {
                     position_id: "position".into(),
                     collateral_usd: 100.0,
                     leverage: Some(2.0),
+                    tp_update: None,
                 },
             ),
             change(
@@ -385,6 +387,7 @@ fn review_7_receipts_keep_margin_projection_close_fields_and_leveraged_size() {
                     position_id: "position".into(),
                     collateral_usd: 15.0,
                     leverage: Some(resulting_leverage),
+                    tp_update: None,
                 },
             ),
             change(
@@ -394,6 +397,7 @@ fn review_7_receipts_keep_margin_projection_close_fields_and_leveraged_size() {
                     position_id: "position".into(),
                     collateral_usd: 14.0,
                     leverage: Some(later_leverage),
+                    tp_update: None,
                 },
             ),
             change(

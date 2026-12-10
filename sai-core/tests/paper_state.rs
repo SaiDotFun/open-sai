@@ -84,11 +84,13 @@ fn paper_fold_projects_fills_margin_cash_and_history_by_account_and_run() {
         local(EventKind::LeverageChanged {
             position_id: "position-a".into(),
             leverage: 3.0,
+            tp_update: None,
         }),
         local(EventKind::MarginChanged {
             position_id: "position-a".into(),
             collateral_usd: 150.0,
             leverage: None,
+            tp_update: None,
         }),
         local(EventKind::PositionPartiallyClosed(close(
             "position-a",

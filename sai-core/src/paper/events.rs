@@ -188,6 +188,14 @@ pub struct Close {
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TakeProfitUpdate {
+    #[serde(deserialize_with = "decimal")]
+    pub price: f64,
+    pub armed_block: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(
     tag = "kind",
     rename_all = "snake_case",
@@ -262,6 +270,8 @@ pub enum EventKind {
         position_id: String,
         #[serde(deserialize_with = "decimal")]
         leverage: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tp_update: Option<TakeProfitUpdate>,
     },
     MarginChanged {
         position_id: String,
@@ -273,6 +283,8 @@ pub enum EventKind {
             skip_serializing_if = "Option::is_none"
         )]
         leverage: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tp_update: Option<TakeProfitUpdate>,
     },
     EngineStarted,
     EngineStopped,
