@@ -1,4 +1,7 @@
-use std::{fs, os::unix::fs::PermissionsExt, str::FromStr};
+use std::str::FromStr;
+
+#[cfg(unix)]
+use std::{fs, os::unix::fs::PermissionsExt};
 
 use chrono::{NaiveDateTime, Utc};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior::Immediate, params};
@@ -201,6 +204,7 @@ impl Storage<'_> {
             // Closing a separate descriptor would release this process's SQLite
             // POSIX locks. The enclosing directory is private even on first open.
             let connection = Connection::open(&path)?;
+            #[cfg(unix)]
             fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
             connection
         };

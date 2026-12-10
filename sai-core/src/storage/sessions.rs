@@ -2,12 +2,14 @@ use std::{
     collections::BTreeMap,
     fs::{self, OpenOptions},
     io,
-    os::unix::fs::OpenOptionsExt,
     path::Path,
     time::Duration,
 };
 
 use aes::Aes256;
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
+
 use aes_gcm::{
     AesGcm, KeyInit, Nonce,
     aead::{AeadInPlace, OsRng, consts::U12, rand_core::RngCore},
@@ -375,12 +377,11 @@ impl Storage<'_> {
     fn session_lock_file(&self) -> io::Result<fs::File> {
         // Let the umask narrow 0644 for a new lock. The open preserves an
         // existing lock's mode. Session data lives in a separate file.
-        OpenOptions::new()
-            .read(true)
-            .append(true)
-            .create(true)
-            .mode(0o644)
-            .open(self.directory()?.join("sessions.lock"))
+        let mut options = OpenOptions::new();
+        options.read(true).write(true).create(true).truncate(false);
+        #[cfg(unix)]
+        options.mode(0o644);
+        options.open(self.directory()?.join("sessions.lock"))
     }
 
     fn lock_sessions(&self) -> io::Result<fs::File> {

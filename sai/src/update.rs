@@ -7,11 +7,15 @@ use std::{
     env,
     fs::File,
     io::IsTerminal,
-    os::unix::process::CommandExt,
     path::Path,
     process::{Command, Stdio},
     time::Duration,
 };
+
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 
 use clap::Args;
 use install::{Change, Install};
@@ -46,6 +50,9 @@ pub(crate) struct UpdateCommand {
     source: bool,
     #[arg(long, hide = true)]
     background: bool,
+    #[cfg(windows)]
+    #[arg(long, hide = true, conflicts_with_all = ["check", "recover", "to", "source", "background"])]
+    install_windows_launcher: Option<std::path::PathBuf>,
     #[arg(long, hide = true, default_value = API)]
     api_base: String,
     #[arg(long, hide = true, default_value = WEB)]
@@ -79,6 +86,12 @@ impl UpdateCommand {
             .enable_all()
             .build()
             .map_err(|_| SaiError::internal())?;
+        #[cfg(windows)]
+        if let Some(launcher) = &self.install_windows_launcher {
+            return runtime
+                .block_on(install::install_windows_launcher(launcher))
+                .map_err(|error| SaiError::new(Code::InternalError, error));
+        }
         let install = if self.recover {
             runtime
                 .block_on(Install::discover_recovery(&self.web_base))
@@ -351,6 +364,7 @@ impl UpdateCommand {
                     out
                 }
                 Change::Available => available(),
+                #[cfg(unix)]
                 Change::Unsupported(reason) => {
                     return Outcome::new("unsupported", reason, &before, to);
                 }
@@ -659,17 +673,20 @@ pub(crate) fn tick(command: &str, json: bool, home: &Path, events: EventContext<
         return;
     }
     drop(lock);
-    if due
-        && Command::new(launcher)
+    if due {
+        let mut command = Command::new(launcher);
+        command
             .args(["update", "--background"])
             .env("SAI_HOME", home)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .process_group(0)
-            .spawn()
-            .is_ok()
-    {
-        events.event("update.scheduled", Level::Info, []);
+            .stderr(Stdio::null());
+        #[cfg(unix)]
+        command.process_group(0);
+        #[cfg(windows)]
+        command.creation_flags(0x00000008 | 0x00000200); // Detached process and new process group.
+        if command.spawn().is_ok() {
+            events.event("update.scheduled", Level::Info, []);
+        }
     }
 }

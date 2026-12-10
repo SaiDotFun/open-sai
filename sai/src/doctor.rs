@@ -1,3 +1,4 @@
+#[cfg_attr(windows, path = "doctor/files_windows.rs")]
 mod files;
 mod intents;
 
@@ -139,9 +140,17 @@ fn short(addr: &str) -> String {
         .map_or_else(|| addr.into(), |(index, _)| format!("{}…", &addr[..index]))
 }
 
+#[cfg(unix)]
 pub(crate) fn start_log_writer(env: Environment) -> Option<sai_core::log::LogWriter> {
     let approved = files::diagnostic_log_dir(&env.home).ok()?;
     sai_core::log::LogWriter::start_doctor_command(env, approved)
+}
+
+#[cfg(windows)]
+pub(crate) fn start_log_writer(env: Environment) -> Option<sai_core::log::LogWriter> {
+    files::verify_profile_directory(&env.home).ok()?;
+    files::verify_profile_directory(&env.home.join("logs")).ok()?;
+    sai_core::log::LogWriter::start_diagnostic_command(env)
 }
 
 impl DoctorArgs {

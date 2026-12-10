@@ -47,7 +47,9 @@ fn python_home() -> Option<PathBuf> {
 }
 
 pub(super) fn normalize(path: &Path) -> PathBuf {
-    let mut components = path.components();
+    let components = path.components();
+    #[cfg(unix)]
+    let mut components = components;
     let mut normalized = PathBuf::new();
     #[cfg(unix)]
     {

@@ -189,6 +189,10 @@ impl Engine<'_> {
                 biased;
                 () = &mut interrupt => return Ok(()),
                 _ = tick.tick() => {
+                    #[cfg(windows)]
+                    if process::stop_requested(self.paths).map_err(engine_error)? {
+                        return Ok(());
+                    }
                     self.refresh().map_err(engine_error)?;
                     if self.stop_if_idle().map_err(engine_error)? {
                         return Ok(());

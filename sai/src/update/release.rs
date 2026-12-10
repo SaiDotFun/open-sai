@@ -150,6 +150,7 @@ impl Releases {
         client
     }
 
+    #[cfg(unix)]
     pub(super) fn shim_fixture_base(&self) -> Option<&str> {
         (self.web.scheme() == "http"
             && self.web.host_str() == Some("127.0.0.1")
@@ -442,6 +443,9 @@ pub(super) fn archive_name(version: &Version) -> Option<String> {
         ("linux", "aarch64") => "aarch64-unknown-linux-gnu",
         ("macos", "x86_64") => "x86_64-apple-darwin",
         ("macos", "aarch64") => "aarch64-apple-darwin",
+        ("windows", "x86_64") => {
+            return Some(format!("sai-{version}-x86_64-pc-windows-msvc.zip"));
+        }
         _ => return None,
     };
     Some(format!("sai-{version}-{platform}.tar.gz"))

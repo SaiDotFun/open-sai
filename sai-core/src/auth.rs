@@ -232,6 +232,7 @@ fn keeper_error(message: &str) -> SaiError {
 fn installed(program: &str) -> bool {
     use std::env;
 
+    #[cfg(unix)]
     use rustix::fs::{Access, access};
 
     let path = env::var_os("PATH").unwrap_or_else(|| "/bin:/usr/bin".into());
@@ -241,6 +242,11 @@ fn installed(program: &str) -> bool {
         } else {
             dir.join(program)
         };
-        candidate.is_file() && access(&candidate, Access::EXEC_OK).is_ok()
+        #[cfg(unix)]
+        return candidate.is_file() && access(&candidate, Access::EXEC_OK).is_ok();
+        #[cfg(windows)]
+        ["exe", "cmd", "bat"]
+            .iter()
+            .any(|extension| candidate.with_extension(extension).is_file())
     })
 }

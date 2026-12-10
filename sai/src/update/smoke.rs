@@ -1,4 +1,7 @@
-use std::{ffi::OsStr, os::unix::process::CommandExt, path::Path, process::Stdio, time::Duration};
+use std::{ffi::OsStr, path::Path, process::Stdio, time::Duration};
+
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
 
 use semver::Version;
 use serde_json::{Value, json};
@@ -11,9 +14,11 @@ use tokio::{
 use super::install::Result;
 
 const VERIFY_TIMEOUT: Duration = Duration::from_secs(60);
+#[cfg(unix)]
 const UV_TIMEOUT: Duration = Duration::from_secs(600);
 const MAX_OUTPUT: u64 = 64 << 10;
 
+#[cfg(unix)]
 pub(super) async fn uv_output(command: Command, step: &str) -> Result<String> {
     output(command, step, UV_TIMEOUT).await
 }
@@ -61,6 +66,7 @@ fn sai(path: &Path, home: &Path, shim_base: Option<&str>) -> Command {
     command
 }
 
+#[cfg(unix)]
 pub(super) async fn version(path: &Path, home: &Path, shim_base: Option<&str>) -> Result<Version> {
     reported_version(sai(path, home, shim_base)).await
 }
@@ -89,6 +95,7 @@ pub(super) async fn verify(
     verify_commands(|| sai(path, home, shim_base), expected).await
 }
 
+#[cfg(unix)]
 pub(super) async fn verify_as(
     path: &Path,
     launcher: &Path,
@@ -170,6 +177,7 @@ async fn mcp(mut command: Command) -> Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
 pub(super) fn find_executable(name: &OsStr) -> Option<std::path::PathBuf> {
     use std::{env, fs, os::unix::fs::PermissionsExt};
 
@@ -180,4 +188,9 @@ pub(super) fn find_executable(name: &OsStr) -> Option<std::path::PathBuf> {
                 .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
         })
         .and_then(|path| std::path::absolute(path).ok())
+}
+
+#[cfg(windows)]
+pub(super) fn find_executable(name: &OsStr) -> Option<std::path::PathBuf> {
+    crate::mcp_registration::which(name.to_str()?)
 }

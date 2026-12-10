@@ -2,10 +2,12 @@ use std::{
     collections::HashSet,
     fs::{Metadata, OpenOptions},
     io,
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
+
+#[cfg(unix)]
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 
 use rusqlite::Connection;
 use sai_core::{
@@ -28,21 +30,27 @@ const SCHEMA_VERSION: i64 = 1;
 
 #[derive(PartialEq, Eq)]
 struct Mark {
+    #[cfg(unix)]
     device: u64,
+    #[cfg(unix)]
     inode: u64,
     size: u64,
-    seconds: i64,
-    nanos: i64,
+    modified: Option<std::time::SystemTime>,
+    #[cfg(windows)]
+    created: Option<std::time::SystemTime>,
 }
 
 impl From<Metadata> for Mark {
     fn from(info: Metadata) -> Self {
         Self {
+            #[cfg(unix)]
             device: info.dev(),
+            #[cfg(unix)]
             inode: info.ino(),
-            size: info.size(),
-            seconds: info.mtime(),
-            nanos: info.mtime_nsec(),
+            size: info.len(),
+            modified: info.modified().ok(),
+            #[cfg(windows)]
+            created: info.created().ok(),
         }
     }
 }
@@ -68,7 +76,9 @@ fn fingerprint(root: &Path) -> io::Result<Vec<Option<Mark>>> {
     [FILES[0], FILES[1], FILES[3]]
         .into_iter()
         .map(|name| match root.join(name).symlink_metadata() {
-            Ok(info) if info.is_file() && info.nlink() == 1 => Ok(Some(info.into())),
+            Ok(info) if info.is_file() && links(&root.join(name), &info) == Some(1) => {
+                Ok(Some(info.into()))
+            }
             Ok(_) => Err(io::ErrorKind::InvalidData.into()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error),
@@ -94,10 +104,11 @@ fn copy_snapshot(
                     }
                     _ => break,
                 };
-                let mut target = OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .mode(0o600)
+                let mut options = OpenOptions::new();
+                options.write(true).create_new(true);
+                #[cfg(unix)]
+                options.mode(0o600);
+                let mut target = options
                     .open(dir.path().join(name))
                     .map_err(|_| SnapshotError::Unreadable)?;
                 io::copy(&mut &source, &mut target).map_err(|_| SnapshotError::Unreadable)?;
@@ -157,6 +168,7 @@ fn matches_ledger_schema(db: &Connection, version: i64) -> rusqlite::Result<bool
     Ok(required.len() == if version == 0 { 6 } else { 7 })
 }
 
+#[cfg(unix)]
 pub(super) fn has_ledger_schema(root: &Path, expected: &Metadata) -> bool {
     let has_schema = || {
         let private = copy_snapshot(root, Some(expected)).ok()?;
@@ -207,13 +219,37 @@ fn hard_links(root: &Path) -> Vec<PathBuf> {
     FILES
         .into_iter()
         .map(|name| root.join(name))
-        .filter(|path| path.symlink_metadata().is_ok_and(|meta| meta.nlink() > 1))
+        .filter(|path| {
+            path.symlink_metadata()
+                .is_ok_and(|meta| links(path, &meta).is_some_and(|count| count > 1))
+        })
         .collect()
 }
 
 fn identity(path: &Path) -> Option<(u64, u64)> {
     let info = path.symlink_metadata().ok()?;
-    info.is_file().then(|| (info.dev(), info.ino()))
+    if !info.is_file() {
+        return None;
+    }
+    #[cfg(unix)]
+    return Some((info.dev(), info.ino()));
+    #[cfg(windows)]
+    {
+        let info = files::file_information(path).ok()?;
+        Some((
+            u64::from(info.dwVolumeSerialNumber),
+            u64::from(info.nFileIndexHigh) << 32 | u64::from(info.nFileIndexLow),
+        ))
+    }
+}
+
+fn links(_path: &Path, _info: &Metadata) -> Option<u64> {
+    #[cfg(unix)]
+    return Some(_info.nlink());
+    #[cfg(windows)]
+    files::file_information(_path)
+        .ok()
+        .map(|info| u64::from(info.nNumberOfLinks))
 }
 
 struct Ledger<'a> {
