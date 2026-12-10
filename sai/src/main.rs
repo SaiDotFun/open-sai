@@ -437,7 +437,6 @@ impl OutputFormat {
             "watch positions" | "watch balances" | "watch price" | "paper watch" => {
                 return Self::JsonLines;
             }
-            "logs tail" if json => return Self::JsonLines,
             "paper engine logs" if json && has_option(operands, "--follow") => {
                 return Self::JsonLines;
             }

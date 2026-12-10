@@ -779,6 +779,7 @@ fn command_formats_apply_to_success_and_failures() {
         &["account", "overview", "--json", "--invalid"],
         &["account", "history"],
         &["--json", "config", "list", "--text"],
+        &["--json", "logs", "tail", "-n", "0"],
     ] {
         let output = run(args);
         assert_eq!(output.status.code(), Some(2));
