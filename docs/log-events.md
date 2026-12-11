@@ -71,7 +71,7 @@ overflow can drop events before they reach disk.
 | `session.active` | [`sai/src/local.rs`](../sai/src/local.rs) | `info` | `addr` (string) | None |
 | `session.expired` | [`sai/src/local.rs`](../sai/src/local.rs) | `warn` | `addr` (string), `expiresAt` (string), `code` (string) | `endpointId` (string) |
 | `session.removed` | [`sai/src/local.rs`](../sai/src/local.rs) | `info`, `warn` | None | `addr` (string), `connectedAccounts` (integer), `code` (string), `reason` (string) |
-| `session.saved` | [`sai/src/local.rs`](../sai/src/local.rs) | `info` | `addr` (string), `expiresAt` (string), `connectedAccounts` (integer) | `endpoint` (string) |
+| `session.saved` | [`sai/src/local.rs`](../sai/src/local.rs) | `info` | `addr` (string), `expiresAt` (string), `connectedAccounts` (integer) | `endpoint` (string), `endpointId` (string) |
 | `update.check` | [`sai/src/update.rs`](../sai/src/update.rs) | `info`, `warn` | `ok` (boolean) | `installed` (string), `latest` (string), `updateAvailable` (boolean), `installKind` (string), `code` (string), `error` (string) |
 | `update.mcp_repair` | [`sai/src/mcp_registration/update_repair.rs`](../sai/src/mcp_registration/update_repair.rs) | `info`, `warn` | `background` (boolean), `clients` (object[]), `notes` (string[]) | None |
 | `update.result` | [`sai/src/update.rs`](../sai/src/update.rs) | `info`, `warn` | `status` (string), `rolledBack` (boolean), `background` (boolean) | `installed` (string), `target` (string), `message` (string), `code` (string) |

@@ -338,7 +338,8 @@
         "connectedAccounts": "integer"
       },
       "optional": {
-        "endpoint": "string"
+        "endpoint": "string",
+        "endpointId": "string"
       }
     },
     "update.check": {
