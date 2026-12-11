@@ -38,6 +38,11 @@ stderr. A regular error has an envelope like the one below.
 {"error":{"code":"INVALID_REQUEST","message":"…","retryable":false}}
 ```
 
+A live intent wait, including a live trade with `--wait`, can send its
+structured recovery JSON to stderr if the stdout pipe closes or an
+interrupt prevents the recovery write. Capture stderr as well to recover
+the outcome for the same intent key.
+
 A structured wait failure puts `error` alongside `outcome` and `receipt`.
 For example, a paper limit order can remain open after a wait times out.
 This excerpt shows the fields to check before retrying.

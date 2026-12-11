@@ -34,7 +34,7 @@ The client also treats the sweep code on a server `exec_req_fail` as
 provisional if it encounters that combination. Server withdrawal preflight
 can report `withdraw_evm_unconfigured`, `invalid_withdraw`,
 `intent_already_used`, `below_minimum`, and `insufficient_idle` on
-`exec_req_fail`. [Keeper PR #682](https://github.com/SaiDotFun/sai-keeper/pull/682)
+`exec_req_fail`. See internal Keeper PR #682.
 
 `pending_exec` applies to next-oracle market opens, closes, size changes,
 and leverage changes. `execBlock` identifies the request block while
@@ -45,7 +45,7 @@ for a limit order placement, it means the conditional order was placed.
 Perp kinds with trade history are `OPEN_TRADE`, `CLOSE_POSITION`,
 `CANCEL_PENDING_TRADE`, `UPDATE_TRADE`, `UPDATE_OPEN_ORDER`,
 `INCREASE_POSITION_SIZE`, and `DECREASE_POSITION_SIZE`.
-[Keeper issue #692](https://github.com/SaiDotFun/sai-keeper/issues/692)
+See internal Keeper issue #692.
 
 ## Local Ledger Transitions
 
@@ -59,7 +59,7 @@ retains the existing `accepted` rule for a matching trade ID.
 An expired `unknown` can become `absent` on an empty Keeper read. A later
 admission restores an account-wide block as `pending`. Keeper can still
 admit a delayed request after the client releases its block.
-[Keeper issue #673](https://github.com/SaiDotFun/sai-keeper/issues/673)
+See internal Keeper issue #673.
 
 Only a terminal outcome clears a `pending` row. The ledger records
 `keeper_status='terminal'` when it verifies a terminal outcome. A
