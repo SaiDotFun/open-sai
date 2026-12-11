@@ -72,8 +72,9 @@ if your launcher came from a Python installation.
 
 ## Connect a Live Account
 
-On Sai Web Mainnet, open the wallet menu and select **Connect Sai CLI / MCP**
-beside **Send to phone**. The selected wallet needs an active trading session.
+On Sai Web Mainnet, open **Settings** from the wallet gear. Under
+**Trading connection**, find **Use on another device** and select **Sai CLI / MCP**.
+The selected wallet needs an active trading session.
 Check the expiry, choose **Copy session token**, and run the dialog's
 `auth import` command in your own terminal. Paste into the hidden prompt or
 press Enter to read the clipboard. The command binds the session to the
@@ -169,9 +170,10 @@ intend to replace, `sai mcp uninstall claude --scope user` removes only
 the user registration, and `sai mcp install claude` registers it again.
 
 The tool `mcp_info` reports the selected account, endpoints, logging status,
-and `paper` context. The server advertises 24 `paper_*` tools. Start a run
-with `paper_init`, submit with `paper_trade_open`, and, if the outcome is
-pending, pass the returned `intentKey` as `key` to `paper_intent_wait`.
+and `paper` context. From Sai CLI 0.4.0, the server advertises 24 `paper_*`
+tools. Start a run with `paper_init` and submit with `paper_trade_open`.
+If the outcome is pending, pass the returned `intentKey` as `key` to
+`paper_intent_wait`.
 Both `intent_wait` and `paper_intent_wait` default to 10 seconds and cap
 each call at 55 seconds. The CLI and MCP use the same journal when they
 share a Sai home.
@@ -225,9 +227,10 @@ different networks. In a fresh signed-out profile the account is `local`.
 Use `--as local` to select it explicitly.
 
 Use `sai paper account overview`, `sai paper orders`, and `sai paper fills`
-to inspect the run. Use `sai paper engine stop` to stop its local engine.
-For fills, reporting, and foreground recording in a separate profile, see
-the [paper trading workflow](https://uniquedivine.com/ai-skills/sai/workflows/paper-trading).
+to inspect the run. Use `sai paper stats` for performance and
+`sai paper verify` to check the journal. Use `sai paper engine stop` to
+stop the local engine. To record prices in the foreground while the engine
+runs, use `sai paper tape record` in a separate Sai profile.
 
 The commands `paper watch`, `paper replay`, and `paper view` are stubs
 tracked in [#301](https://github.com/SaiDotFun/open-sai/issues/301) and

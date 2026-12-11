@@ -24,7 +24,10 @@ Download the archive for your system and the `SHA256SUMS` file from
 | Linux | ARM64 | `aarch64-unknown-linux-gnu.tar.gz` |
 | macOS | Intel | `x86_64-apple-darwin.tar.gz` |
 | macOS | Apple silicon | `aarch64-apple-darwin.tar.gz` |
-| Windows | x86-64 | `x86_64-pc-windows-msvc.zip` (0.4.0 and later) |
+| Windows | x86-64 | `x86_64-pc-windows-msvc.zip` |
+
+The Windows ZIP and paper MCP tools require Sai CLI 0.4.0 or later.
+Check your installed version with `sai --version`.
 
 In the download directory, compute the hash with the command for your system.
 
@@ -49,12 +52,16 @@ Put `~/.local/bin` on your `PATH`. Managed installations update with
 
 ### Upgrading From the Python CLI
 
-Install the native binary using either method above and check which `sai`
-your shell resolves. Keep using the same Sai home for your settings and
-accounts. If your package-managed installation already supports the native
-transition, `sai update` can migrate the launcher in place. Reopen your
-terminal and reconnect your MCP client after switching. If the client still
-points to the old executable, see [MCP registration](docs/cli.md#mcp-server).
+If uv owns the `~/.local/bin/sai` symlink, run `sai update` from a Python
+install that supports the update bridge to migrate the existing launcher.
+To switch to the standalone native installer, first remove the old tool with
+`uv tool uninstall sai-cli`, then run the installer above. It requires the
+launcher path to be free of other installations.
+
+Both paths keep your Sai profile and its settings and accounts. Reopen
+your terminal and check `sai --version`. Reconnect your MCP client and
+[repair its registration](docs/cli.md#mcp-server) if it still points to
+the old executable.
 
 ## Paper Trading
 
@@ -68,21 +75,18 @@ sai paper stats
 sai paper verify
 ```
 
-Run `sai skill show --page paper-trading` or read the
-[paper trading workflow](https://uniquedivine.com/ai-skills/sai/workflows/paper-trading)
-for orders, fills, and reports.
+See [Paper Trading in the CLI guide](docs/cli.md#paper-trading) for orders,
+fills, and reports.
 
 ## Use Sai With an Agent
 
-Register the stdio server with your MCP client. For Claude Code, run
-`sai mcp install claude`, then reconnect the client. Start with `mcp_info`
-to see the endpoint and `paper` status. The server lists 24 `paper_*`
-tools. Call `paper_init` in a fresh profile, then try `paper_stats`. The
-CLI and MCP share the paper journal when they use the same Sai home.
+Use Sai CLI 0.4.0 or later for the 24 paper MCP tools. Check with
+`sai --version` and run `sai update` if you have an older managed install.
 
-Run `sai skill show` for the bundled agent instructions. See the
-[native guide](docs/cli.md#mcp-server) for other clients and
-[skill commands](docs/cli.md#agent-skill) for source links and installation.
+For Claude Code, run `sai mcp install claude`, then reconnect the client.
+Start with `mcp_info` to see the endpoint and paper status. See the CLI
+guide for [MCP setup and tools](docs/cli.md#mcp-server) and
+[paper trading](docs/cli.md#paper-trading).
 
 ## How Trading Works
 
