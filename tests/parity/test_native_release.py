@@ -115,35 +115,26 @@ def test_stages_native_archives_shim_and_full_python_bundle(candidate) -> None:
     assert_staged_candidate(native, python, output, names)
 
 
-def test_renders_native_release_notes_for_the_staged_packages(candidate) -> None:
-    native, python, output, _ = candidate
-    result = native_dist("stage-release", native, python, output)
-    assert result.returncode == 0, result.stderr
+def test_renders_native_release_notes() -> None:
     result = native_dist("release-notes")
     assert result.returncode == 0, result.stderr
 
-    (bundle,) = output.glob("*-full-python.zip")
-    (shim,) = output.glob("*.whl")
     release = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"][
         "version"
     ]
     notes = result.stdout
-    assert f"The standard `sai-cli` wheel, `{shim.name}`, is the native shim." in notes
-    assert f"`{bundle.name}` and `SHA256SUMS`" in notes
-    assert f"sha256sum {bundle.name}" in notes
-    assert f"Get-FileHash -Algorithm SHA256 {bundle.name}" in notes
-    assert f"python -m zipfile -e {bundle.name} full-python" in notes
-    assert f"/scripts/install.py --full-python --version {release}" in notes
-    assert "uv tool install ./full-python/" not in notes
+    assert f"`sai-{release}-x86_64-pc-windows-msvc.zip`" in notes
+    assert "`SHA256SUMS`" in notes
+    assert "open-sai#install-or-update" in notes
+    assert "--full-python" not in notes
 
 
-def test_prerelease_notes_offer_the_managed_stable_python_install() -> None:
+def test_prerelease_notes_name_the_candidate_archive() -> None:
     dist = runpy.run_path(str(ROOT / "scripts/native-dist.py"))
-    notes = dist["release_notes"]("2.0.0-rc.1", "2.0.0rc1", "2.0.0-rc.1")
+    notes = dist["release_notes"]("2.0.0-rc.1")
 
-    assert "/scripts/install.py --full-python\n" in notes
-    assert "--version 2.0.0-rc.1" not in notes
-    assert "sai-cli-2.0.0-rc.1-full-python.zip" in notes
+    assert "sai-2.0.0-rc.1-x86_64-pc-windows-msvc.zip" in notes
+    assert "--full-python" not in notes
 
 
 def test_release_notes_lead_with_the_versioned_guide(tmp_path: Path) -> None:
@@ -152,7 +143,7 @@ def test_release_notes_lead_with_the_versioned_guide(tmp_path: Path) -> None:
         "# Sai CLI v2.0.0\n\n## Upgrade\n\n- Make a fresh preview.\n"
     )
     guide = dist["release_guide"](tmp_path, "2.0.0")
-    notes = dist["release_notes"]("2.0.0", "2.0.0", "2.0.0", guide)
+    notes = dist["release_notes"]("2.0.0", guide)
 
     assert notes.startswith("## Upgrade\n\n- Make a fresh preview.\n\n")
     assert "# Sai CLI v2.0.0" not in notes

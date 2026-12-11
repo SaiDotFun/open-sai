@@ -160,47 +160,17 @@ def release_guide(directory: Path, release: str) -> str:
     return "\n".join(lines).strip() + "\n\n"
 
 
-def release_notes(release: str, shim: str, python_version: str, guide: str = "") -> str:
-    bundle = full_python_bundle_name(release)
-    full_wheel = wheel_name(python_version.replace("-rc.", "rc"))
-    if "-rc." in release:
-        install_version = ""
-        install_target = "the latest stable release"
-    else:
-        install_version = f" --version {release}"
-        install_target = "this release"
+def release_notes(release: str, guide: str = "") -> str:
     return f"""{guide}## Choose the Sai Package
 
-The standard `sai-cli` wheel, `{wheel_name(shim)}`, is the native shim.
-It downloads and runs the matching native Sai binary on Linux and macOS.
+Download the native archive for your operating system and architecture.
+Linux and macOS have x86-64 and ARM64 tarballs. Windows x86-64 uses
+`sai-{release}-x86_64-pc-windows-msvc.zip`.
 
-On Windows x86-64, use the standalone installer for the native executable.
-
-```powershell
-uv run https://raw.githubusercontent.com/SaiDotFun/open-sai/main/scripts/install.py --native{install_version}
-```
-
-### Install the Full Python CLI
-
-Run the installer to verify and install the full Python wheel from
-{install_target}. The installer records the release for `sai update`.
-
-```console
-uv run https://raw.githubusercontent.com/SaiDotFun/open-sai/main/scripts/install.py --full-python{install_version}
-```
-
-To inspect the packages from this release, download `{bundle}` and `SHA256SUMS`.
-Compute the ZIP's SHA-256 and compare it with the ZIP's entry in `SHA256SUMS`.
-
-- Linux: `sha256sum {bundle}`
-- macOS: `shasum -a 256 {bundle}`
-- Windows PowerShell: `Get-FileHash -Algorithm SHA256 {bundle}`
-
-After the hashes match, extract the ZIP to inspect `{full_wheel}` and the sdist.
-
-```console
-uv run --no-project python -m zipfile -e {bundle} full-python
-```
+Verify the archive against its entry in `SHA256SUMS`, then extract the
+executable to a directory on your PATH. See
+[Install or Update](https://github.com/SaiDotFun/open-sai#install-or-update)
+for checksum commands, the managed native installer, and Python migration.
 """
 
 
@@ -319,7 +289,7 @@ def run(args: argparse.Namespace) -> None:
         check_tag(args.tag, release, pyproject_version())
     elif args.command == "release-notes":
         guide = release_guide(ROOT / "docs/releases", release)
-        print(release_notes(release, shim, pyproject_version(), guide), end="")
+        print(release_notes(release, guide), end="")
     elif args.command == "stage-release":
         python_version = pyproject_version()
         if args.tag:

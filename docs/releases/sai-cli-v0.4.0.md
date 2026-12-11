@@ -5,8 +5,12 @@ native MCP server, and ships a native build for Windows x86-64.
 
 ## Upgrade
 
-- Run `sai update` to install the release. Use `sai --text update --check`
-  to check versions in the terminal before installing.
+- Run `sai update` on a managed install after the release is published.
+  Use `sai --text update --check` to check versions in the terminal. For an
+  extracted binary, download and verify the matching release archive,
+  then replace the executable. See
+  [Upgrading From the Python CLI](https://github.com/SaiDotFun/open-sai#upgrading-from-the-python-cli)
+  if you still use the Python CLI.
 - Add `--text` to keep the previous command output, for example
   `sai --text market list` or `sai --text config list --paper`. Existing
   `--json` calls still work. These commands now default to JSON:
@@ -30,28 +34,28 @@ native MCP server, and ships a native build for Windows x86-64.
   [#318](https://github.com/SaiDotFun/open-sai/pull/318)
 - Underfunded trade previews now exit 4 and count as `PREVIEW_MISMATCH` in
   `sai logs stats` in every format. See the
-  [CLI output guide](https://github.com/SaiDotFun/open-sai/blob/sai-cli/v0.4.0/docs/cli-output.md) and the
+  [CLI output guide](https://github.com/SaiDotFun/open-sai/blob/main/docs/cli-output.md) and the
   [differences from the pinned Python CLI](https://github.com/SaiDotFun/open-sai/issues/323).
 
 ## Paper Trading with MCP
 
 - The native MCP server has 24 `paper_*` tools for runs, simulated trades,
   intent outcomes, account reads, and reports. Check `mcp_info.paper` for
-  availability, engine status, and the current run. Start with `paper_init`
-  and check fills with `paper_fills`. The tools share the CLI's paper engine
-  and journal and work without signing in.
+  context readiness, engine status, and the current run. Call `paper_init`
+  and then `paper_trade_open`. If the result is pending, pass its
+  `intentKey` as `key` to `paper_intent_wait`. Use `paper_fills` to inspect
+  fills. The tools share the CLI's engine and journal and work without
+  signing in. See the
+  [paper trading workflow](https://uniquedivine.com/ai-skills/sai/workflows/paper-trading).
   [#300](https://github.com/SaiDotFun/open-sai/issues/300),
   [#321](https://github.com/SaiDotFun/open-sai/pull/321)
 
 ## Native Windows Builds
 
-- The release includes a native Windows x86-64 ZIP. Use `sai update` from
-  an existing uv installation to migrate to `sai.exe` at the same launcher
-  path. Older Windows Python installs may need one update to the full
-  Python package before switching. Existing MCP registrations can keep the
-  launcher path. For a new install, see the
-  [Windows instructions](https://github.com/SaiDotFun/open-sai/blob/sai-cli/v0.4.0/README.md#trader-cli). Session files are
-  owner-only on Windows.
+- Download `sai-0.4.0-x86_64-pc-windows-msvc.zip` and `SHA256SUMS`.
+  Verify the ZIP, then extract `sai.exe` to a directory on your `PATH`.
+  See [Install or Update](https://github.com/SaiDotFun/open-sai#install-or-update)
+  for the checksum command. Session files are owner-only on Windows.
   [#260](https://github.com/SaiDotFun/open-sai/issues/260),
   [#322](https://github.com/SaiDotFun/open-sai/pull/322)
 
@@ -69,9 +73,7 @@ native MCP server, and ships a native build for Windows x86-64.
 
 ## Paper Engine and Reports
 
-- An offline CLI test replays recorded BTC oracle writes through order
-  placement, fills, position edits, closes, PnL, and export.
-- New paper opens prefer a newer recorded price when Keeper HTTP is behind.
+- Paper opens prefer a newer recorded price when Keeper HTTP is behind.
   Paper closes check that the LCD height comes from the right chain. Margin
   removal rejects `--max-collateral-usd`.
 - Journal readers wait for the first append to finish. Reports select the
