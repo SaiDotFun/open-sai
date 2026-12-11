@@ -1,28 +1,13 @@
-"""Check that the event registry covers production calls and generated docs."""
+"""Check that the Python event registry covers production calls."""
 
 from __future__ import annotations
 
 import ast
 from pathlib import Path
 
-from sai_cli.core.log_events import (
-    COMMON_OPTIONAL,
-    EVENTS,
-    render_json,
-    render_markdown,
-)
+from sai_cli.core.log_events import COMMON_OPTIONAL, EVENTS
 
 PACKAGE = Path(__file__).resolve().parents[1]
-DOCS = PACKAGE.parents[1] / "docs"
-
-
-def test_log_event_docs_are_current() -> None:
-    assert (DOCS / "log-events.json").read_text(encoding="utf-8") == render_json(), (
-        "Run just log-events"
-    )
-    assert (DOCS / "log-events.md").read_text(encoding="utf-8") == render_markdown(), (
-        "Run just log-events"
-    )
 
 
 def test_log_event_calls_match_registry() -> None:

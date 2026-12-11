@@ -1,15 +1,5 @@
 {
   "schema": 2,
-  "volatileFields": [
-    "ts",
-    "pid",
-    "runId",
-    "callId",
-    "durationMs",
-    "version",
-    "commandId",
-    "endpointId"
-  ],
   "common": {
     "required": {
       "schema": "integer",
@@ -32,7 +22,7 @@
   },
   "events": {
     "command.start": {
-      "emitter": "sai_cli.LoggedGroup.main",
+      "emitter": "sai/src/main.rs",
       "levels": [
         "info"
       ],
@@ -42,7 +32,7 @@
       "optional": {}
     },
     "command.end": {
-      "emitter": "sai_cli.LoggedGroup.main",
+      "emitter": "sai/src/main.rs",
       "levels": [
         "info",
         "warn"
@@ -58,7 +48,7 @@
       }
     },
     "doctor.result": {
-      "emitter": "sai_cli.doctor_command",
+      "emitter": "sai/src/doctor.rs",
       "levels": [
         "info",
         "warn"
@@ -74,7 +64,7 @@
       }
     },
     "intent.keeper": {
-      "emitter": "core.reconcile.reconcile",
+      "emitter": "sai-core/src/reconcile.rs",
       "levels": [
         "info"
       ],
@@ -96,7 +86,7 @@
       }
     },
     "intent.reserved": {
-      "emitter": "core.storage.pending",
+      "emitter": "sai/src/local.rs",
       "levels": [
         "info"
       ],
@@ -113,7 +103,7 @@
       }
     },
     "intent.open_blocked": {
-      "emitter": "core.storage._check_open_pending",
+      "emitter": "sai/src/local.rs",
       "levels": [
         "warn"
       ],
@@ -128,7 +118,7 @@
       }
     },
     "intent.status": {
-      "emitter": "core.storage._log_status",
+      "emitter": "sai/src/local.rs",
       "levels": [
         "info"
       ],
@@ -146,7 +136,7 @@
       }
     },
     "intent.submitted": {
-      "emitter": "core.intents.submit",
+      "emitter": "sai-core/src/trade.rs",
       "levels": [
         "info"
       ],
@@ -163,7 +153,7 @@
       }
     },
     "intent.status_write_failed": {
-      "emitter": "core.intents._record_submission_status",
+      "emitter": "sai-core/src/trade.rs",
       "levels": [
         "warn"
       ],
@@ -180,35 +170,33 @@
       }
     },
     "intent.wait.start": {
-      "emitter": "core.wait.for_intent_async",
+      "emitter": "sai-core/src/wait.rs",
       "levels": [
         "info"
       ],
       "required": {
-        "intentKey": "string"
-      },
-      "optional": {
+        "intentKey": "string",
         "addr": "string",
         "endpoint": "string",
-        "endpointId": "string",
         "timeoutMs": "integer"
+      },
+      "optional": {
+        "endpointId": "string"
       }
     },
     "intent.wait.end": {
-      "emitter": "core.wait.for_intent_async",
+      "emitter": "sai-core/src/wait.rs",
       "levels": [
-        "info",
-        "warn",
-        "error"
+        "info"
       ],
       "required": {
         "intentKey": "string",
         "status": "string",
-        "durationMs": "integer"
+        "durationMs": "integer",
+        "addr": "string",
+        "endpoint": "string"
       },
       "optional": {
-        "addr": "string",
-        "endpoint": "string",
         "endpointId": "string",
         "txHash": "string",
         "txHashInvalid": "boolean",
@@ -218,7 +206,7 @@
       }
     },
     "keeper.request": {
-      "emitter": "core.keeper._log_request",
+      "emitter": "sai-core/src/keeper.rs",
       "levels": [
         "info",
         "warn"
@@ -242,7 +230,7 @@
       }
     },
     "log.dropped": {
-      "emitter": "core.log._write",
+      "emitter": "sai-core/src/log.rs",
       "levels": [
         "warn"
       ],
@@ -252,7 +240,7 @@
       "optional": {}
     },
     "mcp.server_start": {
-      "emitter": "mcp_server.server.serve",
+      "emitter": "sai/src/mcp.rs",
       "levels": [
         "info"
       ],
@@ -264,7 +252,7 @@
       "optional": {}
     },
     "mcp.tool_call": {
-      "emitter": "mcp_server.server.SaiMCP.call_tool",
+      "emitter": "sai/src/mcp.rs",
       "levels": [
         "info"
       ],
@@ -274,11 +262,12 @@
         "arguments": "object"
       },
       "optional": {
-        "unknownArguments": "integer"
+        "unknownArguments": "integer",
+        "unknownArgumentMetadata": "object[]"
       }
     },
     "mcp.tool_result": {
-      "emitter": "mcp_server.server.SaiMCP.call_tool",
+      "emitter": "sai/src/mcp.rs",
       "levels": [
         "info",
         "warn",
@@ -301,7 +290,7 @@
       }
     },
     "session.active": {
-      "emitter": "core.storage.use_session",
+      "emitter": "sai/src/local.rs",
       "levels": [
         "info"
       ],
@@ -311,20 +300,21 @@
       "optional": {}
     },
     "session.expired": {
-      "emitter": "core.session.check_active",
+      "emitter": "sai/src/local.rs",
       "levels": [
         "warn"
       ],
       "required": {
+        "addr": "string",
         "expiresAt": "string",
         "code": "string"
       },
       "optional": {
-        "addr": "string"
+        "endpointId": "string"
       }
     },
     "session.removed": {
-      "emitter": "core.storage.delete_session",
+      "emitter": "sai/src/local.rs",
       "levels": [
         "info",
         "warn"
@@ -338,7 +328,7 @@
       }
     },
     "session.saved": {
-      "emitter": "core.storage.save_session",
+      "emitter": "sai/src/local.rs",
       "levels": [
         "info"
       ],
@@ -352,7 +342,7 @@
       }
     },
     "update.check": {
-      "emitter": "sai_cli.check_update",
+      "emitter": "sai/src/update.rs",
       "levels": [
         "info",
         "warn"
@@ -370,7 +360,7 @@
       }
     },
     "update.mcp_repair": {
-      "emitter": "core.updater.repair_after_update",
+      "emitter": "sai/src/mcp_registration/update_repair.rs",
       "levels": [
         "info",
         "warn"
@@ -383,7 +373,7 @@
       "optional": {}
     },
     "update.result": {
-      "emitter": "sai_cli.log_update",
+      "emitter": "sai/src/update.rs",
       "levels": [
         "info",
         "warn"
@@ -401,7 +391,7 @@
       }
     },
     "update.scheduled": {
-      "emitter": "core.updater.tick",
+      "emitter": "sai/src/update.rs",
       "levels": [
         "info"
       ],
@@ -409,7 +399,7 @@
       "optional": {}
     },
     "watch.disconnected": {
-      "emitter": "sai_cli.watch_stream",
+      "emitter": "sai/src/reads.rs",
       "levels": [
         "warn"
       ],
@@ -418,7 +408,9 @@
         "errorType": "string",
         "endpoint": "string"
       },
-      "optional": {}
+      "optional": {
+        "endpointId": "string"
+      }
     }
   }
 }

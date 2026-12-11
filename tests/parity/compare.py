@@ -58,7 +58,7 @@ PAPER_MCP_INSTRUCTIONS = (
 PYDANTIC_LINK = re.compile(
     r"\n    For further information visit https://errors\.pydantic\.dev/[\d.]+/v/\w+"
 )
-LOG_SCHEMA = Path(__file__).resolve().parents[2] / "docs" / "log-events.json"
+LOG_SCHEMA = Path(__file__).with_name("log-fields.json")
 LEDGER = "trader/intents.sqlite3"
 # Paper trading (#294) is a Rust-only command and has Rust-only settings.
 PAPER_CONFIG_KEYS = (

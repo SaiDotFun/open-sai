@@ -1,0 +1,12 @@
+{
+  "volatileFields": [
+    "ts",
+    "pid",
+    "runId",
+    "callId",
+    "durationMs",
+    "version",
+    "commandId",
+    "endpointId"
+  ]
+}

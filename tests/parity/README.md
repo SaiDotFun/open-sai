@@ -424,7 +424,7 @@ checked on both sides.
 | Encrypted session envelopes | The nonce and ciphertext, after verifying the decrypted payload |
 | Intent ledger and outputs | Generated `intentKey` values and their ledger creation timestamps. The latter must be stored as REAL Unix seconds within the invocation window. |
 | Log file grouping | Dated files for each surface are merged in UTC date order. Each event requires a UTC timestamp in `YYYY-MM-DDTHH:MM:SS.sssZ` format that belongs to the file's date and falls within the invocation window. |
-| Log events | Fields listed under `volatileFields` in `docs/log-events.json` and generated `intentKey` values. The `doctor.result` and `update.check` events use the same rules as their stdout reports. |
+| Log events | Fields listed under `volatileFields` in `tests/parity/log-fields.json` and generated `intentKey` values. The `doctor.result` and `update.check` events use the same rules as their stdout reports. |
 | `logs/.endpoint-key` | The randomly generated contents. The file must contain 32 bytes, and its mode is compared. |
 
 Generated IDs use the same placeholder wherever the original ID reappears
