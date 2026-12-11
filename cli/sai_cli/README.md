@@ -1,5 +1,7 @@
 # Sai CLI
 
+Historical Python CLI guide. See the [native Sai CLI guide](../../docs/cli.md) for current commands.
+
 This guide covers the Python CLI in the
 [sai-cli v0.1.2 release](https://github.com/SaiDotFun/open-sai/releases/tag/sai-cli/v0.1.2).
 Notes about `main` describe changes after that release. See the

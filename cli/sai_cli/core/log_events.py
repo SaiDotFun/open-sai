@@ -1,11 +1,9 @@
-"""Registry for the JSONL events shared by the CLI, MCP server, and Rust port."""
+"""Registry for diagnostic events emitted by the historical Python CLI."""
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, field
-from pathlib import Path
+from dataclasses import dataclass, field
 
 SCHEMA_VERSION = 2
 VOLATILE_FIELDS = (
@@ -311,99 +309,3 @@ def valid_event(line: Mapping[str, object]) -> bool:
         key in fields and _matches_type(value, fields[key])
         for key, value in line.items()
     )
-
-
-def render_json() -> str:
-    return (
-        json.dumps(
-            {
-                "schema": SCHEMA_VERSION,
-                "volatileFields": VOLATILE_FIELDS,
-                "common": {"required": COMMON_REQUIRED, "optional": COMMON_OPTIONAL},
-                "events": {name: asdict(spec) for name, spec in EVENTS.items()},
-            },
-            indent=2,
-        )
-        + "\n"
-    )
-
-
-def _fields(fields: dict[str, str]) -> str:
-    return ", ".join(f"`{name}` ({kind})" for name, kind in fields.items()) or "None"
-
-
-def render_markdown() -> str:
-    lines = [
-        "# Sai JSONL Log Events",
-        "",
-        "Generated from `cli/sai_cli/core/log_events.py` by `just log-events`.",
-        f"Writers emit `schema: {SCHEMA_VERSION}`. Readers also accept older lines without `schema`.",
-        "The machine-readable registry is [log-events.json](log-events.json).",
-        "",
-        "## Common Fields",
-        "",
-        "| Presence | Fields |",
-        "| --- | --- |",
-        f"| Required | {_fields(COMMON_REQUIRED)} |",
-        f"| Optional | {_fields(COMMON_OPTIONAL)} |",
-        "",
-        "`ts` is a UTC timestamp with millisecond precision. The integer `seq` orders events",
-        "within a process. The field `surface` is `cli`, `mcp`, or `update`.",
-        "CLI invocations carry a distinct `commandId` within the process `runId`.",
-        "Events inside an MCP call carry",
-        "`tool` and `callId`, except that a drop notice covers the process as a whole.",
-        "When a line exceeds the byte limit, its common required fields survive and",
-        "`truncated` lists the remaining field names.",
-        "",
-        "## Parity",
-        "",
-        "The following fields contain volatile values. Preserve field presence and type.",
-        "Map IDs consistently across events so a broken correlation still fails parity.",
-        "",
-        ", ".join(f"`{name}`" for name in VOLATILE_FIELDS) + ".",
-        "",
-        "## Events",
-        "",
-        "The logger omits fields whose value is null. A failure carries a Sai error",
-        "code in `code`. A Keeper lifecycle code, when present, goes in `errorCode`.",
-        "MCP tool results carry the symbolic `code`. Numeric `exitCode` belongs to the CLI process.",
-        "The field `endpointId` is a per-home keyed digest of the request URL, including path and",
-        "query. The field `endpoint` shows the origin. Earlier unkeyed identities cannot establish",
-        "an intent's endpoint scope.",
-        "A request hash accepts 64 hexadecimal digits with an optional `0x` prefix.",
-        "The writer converts the hash to lowercase and preserves the prefix if present.",
-        "A malformed request hash is omitted and sets `txHashInvalid`.",
-        "The field `txHash` on `intent.submitted` is the request transaction hash when",
-        "Keeper includes it in the admission response. It may appear first on `intent.keeper`.",
-        "The `intent.wait.start` event records the intent key and timeout.",
-        "A wait can return a locally recorded `not_sent` or `rejected` outcome",
-        "without querying Keeper.",
-        "The `intent.wait.end` event records the outcome in `status`, the elapsed",
-        "milliseconds in `durationMs`, and a Sai `code` when assigned.",
-        "In v0.1.2 the wait writer does not populate `txHash`, `txHashInvalid`,",
-        "`fillBlock`, or `error` on that event. Read the wait receipt for",
-        "transaction and fill details.",
-        "",
-        "| Event | Emitter | Levels | Required | Optional |",
-        "| --- | --- | --- | --- | --- |",
-    ]
-    for name, spec in EVENTS.items():
-        levels = ", ".join(f"`{level}`" for level in spec.levels)
-        lines.append(
-            f"| `{name}` | `{spec.emitter}` | {levels} | {_fields(spec.required)} | "
-            f"{_fields(spec.optional)} |"
-        )
-    return "\n".join(lines) + "\n"
-
-
-def main() -> None:
-    docs = Path("docs")
-    docs.mkdir(exist_ok=True)
-    (docs / "log-events.json").write_text(render_json(), encoding="utf-8", newline="\n")
-    (docs / "log-events.md").write_text(
-        render_markdown(), encoding="utf-8", newline="\n"
-    )
-
-
-if __name__ == "__main__":
-    main()

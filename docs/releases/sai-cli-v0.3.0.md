@@ -6,7 +6,8 @@ locally without signing or submitting transactions.
 
 ## Upgrade
 
-- Run `sai update` to install the release. Live trading keeps the same
+- Run `sai update` on a managed installation, or download and verify the
+  release archive to replace an extracted binary. Live trading keeps the same
   profile, commands, and workflow.
 
 ## Paper Trades and Accounts
@@ -27,7 +28,8 @@ locally without signing or submitting transactions.
 
 ## Local Engine and Price Tape
 
-- The local engine reads oracle prices from Sai Keeper on mainnet. It applies
+- The local engine reads oracle prices from the configured Sai Keeper.
+  Mainnet is the default. The engine applies
   a configurable relay delay, which defaults to two blocks, and simulates
   market, limit, and stop orders, take-profit and stop-loss exits, fees, and
   liquidations.
@@ -35,7 +37,10 @@ locally without signing or submitting transactions.
   [#314](https://github.com/SaiDotFun/open-sai/pull/314)
 - The engine saves oracle writes to dated JSONL files under
   `$SAI_HOME/paper/prices/`. Use `sai paper tape list` to see what was recorded
-  or `sai paper tape record` to record in the foreground.
+  or `sai paper tape record` to record in the foreground. See the
+  [current paper trading workflow](https://uniquedivine.com/ai-skills/sai/workflows/paper-trading)
+  for endpoint selection and recording in a separate profile while the
+  trading engine runs.
   [#314](https://github.com/SaiDotFun/open-sai/pull/314)
 
 ## Results and Verification

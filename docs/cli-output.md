@@ -1,43 +1,76 @@
 # Native CLI Output
 
-Commands that return a record, list, or receipt default to one JSON document
-on stdout. This includes market and account reads, trade and intent results,
-paper reports, `config list`, `update --check`, and MCP registration and skill
-installation receipts. Add `--text` to select the previous terminal rendering.
-Existing `--json` invocations still select JSON. Using both flags exits 2.
+Finite data commands default to one JSON document on stdout, including
+market and account reads, trade and intent results, paper reports,
+`config list`, `update --check`, and MCP registration results. The flag
+`--text` selects the command's terminal renderer. Some renderers still use
+JSON. For example, `sai --text paper stats` prints indented JSON.
+Using both `--json` and `--text` exits 2.
 
-`config get` prints the exact resolved value, and `logs path` prints the
-directory path. Use `--json` to get their metadata. `logs tail` prints one
-readable line per event and accepts `--json` for JSONL. The interactive `sai`
-prompt uses the previous rendering unless you specify a format on an entered
-command. Help, wallet prompts, updates and recovery, `doctor`, and paper
-engine logs are terminal-readable by default.
+The command `config get` prints the exact resolved value, and `logs path`
+prints the directory path. Use `--json` for their metadata. The command
+`logs tail` prints readable event lines and accepts `--json` for JSONL.
+The commands `sai --skill` and `sai skill show` print Markdown even with
+`--json`. Help, wallet prompts, update and recovery progress, `doctor`,
+and paper engine logs use terminal-readable output by default. The
+interactive prompt uses its terminal renderers unless an entered command
+specifies a format.
 
-Live watch commands emit one JSON record per stdout line. They write a fatal
-error as the final stderr line and exit nonzero. This also applies to calls
-that pass explicit `--json`. Connection messages may appear on stderr before
-that final error. `mcp serve` reserves stdout for JSON-RPC and sends launcher
-errors to stderr. Watches and `mcp serve` reject `--text`.
+## Streams
 
-For finite JSON commands, both argument and runtime failures use the
-`{"error": {...}}` envelope on stdout. Warnings and progress use stderr. A
-failed wait may include the error inside its receipt. An insufficient-deposit
-trade preview keeps its preview fields in JSON, adds `PREVIEW_MISMATCH`, and
-exits 4 in every format. Earlier versions could return exit 0 for the same
-preview with explicit `--json`.
+Live watch commands write one JSON record per stdout line. On interrupt,
+`sai watch price 3` keeps its price lines on stdout, writes a terminal JSON
+error to stderr, and exits nonzero. Explicit `--json` keeps the same stream
+behavior. Connection notices can also appear on stderr. The command
+`mcp serve` reserves stdout for JSON-RPC and writes launcher errors to
+stderr. Watches and `mcp serve` reject `--text`.
+
+The command `paper tape record` writes oracle records to disk and prints
+its JSON result on graceful stop. See the [paper commands](cli.md#paper-trading)
+for availability.
+
+## Errors and Outcomes
+
+Finite JSON commands send errors to stdout. Warnings and progress go to
+stderr. A regular error has an envelope like the one below.
+
+```json
+{"error":{"code":"INVALID_REQUEST","message":"…","retryable":false}}
+```
+
+A live intent wait, including a live trade with `--wait`, can send its
+structured recovery JSON to stderr if the stdout pipe closes or an
+interrupt prevents the recovery write. Capture stderr as well to recover
+the outcome for the same intent key.
+
+A structured wait failure puts `error` alongside `outcome` and `receipt`.
+For example, a paper limit order can remain open after a wait times out.
+This excerpt shows the fields to check before retrying.
+
+```json
+{"outcome":"unknown","receipt":{"execution":null,"fill":null},"error":{"code":"OUTCOME_UNKNOWN"}}
+```
+
+Successful paper records and structured paper wait results include
+`mode`, `account`, and `runId`. The run ID can be null. Ordinary argument
+and runtime errors can return only `error`, including when a run already
+exists. The command `paper journal` puts records in an `events` array.
+With `--text` it prints one event per line or a message for an empty journal.
+
+An insufficient-deposit live preview retains its preview fields in JSON,
+adds `PREVIEW_MISMATCH`, and exits 4 in every format.
 
 | Exit | Meaning |
 | --- | --- |
 | 0 | Success |
 | 1 | Command failed |
-| 2 | Invalid arguments |
-| 3 | Unsupported operation |
-| 4 | Rejected request or preview |
-| 5 | Unknown outcome. Use the intent key to reconcile before retrying. |
-| 6 | Sign-in required |
+| 2 | Invalid arguments or settings |
+| 3 | Unsupported install, operation, or runtime environment |
+| 4 | Request rejected, request unsent, or preview refused |
+| 5 | Outcome unknown |
+| 6 | Sign-in required or session expired |
 
-Paper JSON results include `mode`, `account`, and `runId`. Argument errors can
-occur before Sai knows the account or run. `paper journal` puts records in
-`events`, even when the list is empty. Use `--text` for the previous
-event-per-line rendering. `paper tape record` writes oracle records to disk
-and emits its JSON result after a graceful stop.
+Use the symbolic code alongside the exit status. `ADMISSION_REJECTED`
+means Keeper refused the request. `NOT_SENT` means it failed before
+submission. `OUTCOME_UNKNOWN` leaves the intent unresolved. Check the same
+intent key before retrying.

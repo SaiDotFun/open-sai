@@ -3,6 +3,10 @@
 Sai 0.2.0 is the first native CLI release for Linux and macOS. It uses the
 same profile and command names as the Python CLI, including `sai mcp serve`.
 
+These instructions describe 0.2.0. See the
+[native install guide](https://github.com/SaiDotFun/open-sai#install-or-update)
+for the current release.
+
 ## Upgrade
 
 - If you made a trade preview before upgrading, make a fresh preview before
@@ -20,17 +24,17 @@ same profile and command names as the Python CLI, including `sai mcp serve`.
   Run the managed installer to install the full Python CLI instead:
 
   ```console
-  uv run https://raw.githubusercontent.com/SaiDotFun/open-sai/main/scripts/install.py --full-python --version 0.2.0
+  uv run https://raw.githubusercontent.com/SaiDotFun/open-sai/sai-cli/v0.2.0/scripts/install.py --full-python --version 0.2.0
   ```
 
 - If uv installed Sai from Git, uninstall the `sai-cli` tool, use the
-  [managed installer](https://github.com/SaiDotFun/open-sai/blob/main/README.md#trader-cli)
+  [managed installer](https://github.com/SaiDotFun/open-sai/blob/sai-cli/v0.2.0/README.md#trader-cli)
   with `--version 0.1.3` or `--version 0.1.4`, then run `sai update`. Your Sai profile stays in place.
 - The standard `sai-cli` wheel is a small launcher that downloads and runs
   the matching native binary. The full Python wheel and source package are
   inside `sai-cli-0.2.0-full-python.zip`. Windows runs full Python.
   To keep using Python on Linux or macOS, use the
-  [managed installer](https://github.com/SaiDotFun/open-sai/blob/main/README.md#trader-cli)
+  [managed installer](https://github.com/SaiDotFun/open-sai/blob/sai-cli/v0.2.0/README.md#trader-cli)
   with `--full-python --version 0.2.0`.
   [#227](https://github.com/SaiDotFun/open-sai/pull/227),
   [#246](https://github.com/SaiDotFun/open-sai/pull/246)
