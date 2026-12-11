@@ -1,0 +1,64 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "mcp",
+        "uninstall",
+        "--all"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>",
+        "CODEX_HOME": "<HOME>/.codex"
+      },
+      "output": {
+        "stdout": "{\"results\": [{\"client\": \"claude\", \"action\": \"absent\"}, {\"client\": \"codex\", \"action\": \"absent\"}, {\"client\": \"cursor\", \"action\": \"absent\"}], \"reconnectNeeded\": false}\n",
+        "stderr": "",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": ".codex",
+      "mode": 509
+    },
+    {
+      "path": ".cursor",
+      "mode": 509
+    },
+    {
+      "path": "bin",
+      "mode": 509
+    },
+    {
+      "path": "bin/claude",
+      "mode": 493,
+      "client": true
+    },
+    {
+      "path": "bin/codex",
+      "mode": 493,
+      "client": true
+    },
+    {
+      "path": "bin/sai",
+      "mode": 493,
+      "client": true
+    },
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "mcp-uninstall-absent",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

@@ -1,0 +1,35 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--text",
+        "trade",
+        "margin"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "",
+        "stderr": "Usage: sai trade margin [OPTIONS] TRADE_ID\n\n  Add or remove margin through a target-leverage intent.\n\n  The amount is a quote, not a cap: collateral can change before execution.\n\nOptions:\n  --direction [add|remove]      [required]\n  --amount DECIMAL              USDC amount for a leverage quote, not an\n                                execution cap.  [required]\n  --max-collateral-usd DECIMAL  Cap the margin quote only. Actual collateral\n                                in USD can exceed this cap.\n  --lcd-endpoint TEXT           Nibiru REST endpoint for exact contract state.\n                                Defaults to the lcd.endpoint setting.\n  --dry-run\n  --preview-digest TEXT         Submit only if the trade matches this dry-run\n                                digest.\n  --wait                        Wait up to 60 seconds for the intent outcome.\n  --help                        Show this message and exit.\n",
+        "exit": 2
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "bare-help-trade-margin",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

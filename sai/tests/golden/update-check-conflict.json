@@ -1,0 +1,37 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "update",
+        "--check",
+        "--to",
+        "0.1.0"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"error\":{\"code\":\"INVALID_REQUEST\",\"message\":\"--check takes no other update option.\",\"retryable\":false}}\n",
+        "stderr": "",
+        "exit": 2
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "update-check-conflict",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

@@ -16,7 +16,7 @@ from itertools import product
 from pathlib import Path
 from typing import Any
 
-from check_release import check_tag, native_versions, pyproject_version, tag_error
+from check_release import check_tag, native_versions
 
 WINDOWS_TARGET = "x86_64-pc-windows-msvc"
 
@@ -66,10 +66,6 @@ def wheel_name(version: str) -> str:
     return f"sai_cli-{version}-py3-none-any.whl"
 
 
-def full_python_bundle_name(release: str) -> str:
-    return f"sai-cli-{release}-full-python.zip"
-
-
 def digests(directory: Path, names: set[str]) -> dict[str, str]:
     hashes = {}
     for name in names:
@@ -91,42 +87,11 @@ def check_files(directory: Path, expected: set[str], label: str) -> None:
         )
 
 
-def python_package_names(directory: Path, version: str) -> set[str]:
-    # Wheel and sdist builders normalize the PEP 440 spelling of release candidates.
-    names = package_names(version.replace("-rc.", "rc"))
-    check_files(directory, names, "full Python distribution")
-    return names
-
-
-def bundle_full_python(directory: Path, names: set[str], bundle: Path) -> None:
-    # The inputs are already compressed. Writing each entry by name gives
-    # it a fixed timestamp instead of copying the build's file timestamps.
-    with zipfile.ZipFile(bundle, "x") as archive:
-        for name in sorted(names):
-            with (
-                (directory / name).open("rb") as source,
-                archive.open(name, "w") as entry,
-            ):
-                shutil.copyfileobj(source, entry)
-
-
-def stage_files(output: Path, *sources: tuple[Path, dict[str, str]]) -> None:
-    output.mkdir(parents=True)
-    manifest = {}
-    for source, hashes in sources:
-        for name in hashes:
-            shutil.copyfile(source / name, output / name)
-        manifest.update(hashes)
-    (output / "SHA256SUMS").write_text(manifest_text(manifest), encoding="ascii")
-
-
 def stage_release(
     native: Path,
-    python: Path,
     output: Path,
     release: str,
     shim: str,
-    python_version: str,
 ) -> None:
     archives = archive_names(release)
     native_names = archives | package_names(shim)
@@ -137,14 +102,9 @@ def stage_release(
     ):
         raise ValueError("native bundle does not match its SHA256SUMS")
 
-    python_names = python_package_names(python, python_version)
-    bundle = full_python_bundle_name(release)
-    with tempfile.TemporaryDirectory(prefix="sai-full-python-") as scratch:
-        directory = Path(scratch)
-        bundle_full_python(python, python_names, directory / bundle)
-        stage_files(
-            output, (native, native_hashes), (directory, digests(directory, {bundle}))
-        )
+    output.mkdir(parents=True)
+    for name in native_names | {"SHA256SUMS"}:
+        shutil.copyfile(native / name, output / name)
 
 
 def release_guide(directory: Path, release: str) -> str:
@@ -198,7 +158,7 @@ def build_rehearsal_wheel(output: Path) -> None:
             ignore=shutil.ignore_patterns("build", "dist", "*.egg-info", "__pycache__"),
         )
         shutil.copyfile(
-            ROOT / "tests/parity/native_release_source.py",
+            ROOT / "scripts/rehearsal_release_source.py",
             source / "src/sai_cli/_release_source.py",
         )
         subprocess.run(
@@ -225,13 +185,8 @@ def main() -> None:
     )
     stage = commands.add_parser("stage-release")
     stage.add_argument("native", type=Path)
-    stage.add_argument("python", type=Path)
     stage.add_argument("output", type=Path)
     stage.add_argument("--tag", help="require matching versions for publication")
-    python_stage = commands.add_parser("stage-python-release")
-    python_stage.add_argument("python", type=Path)
-    python_stage.add_argument("output", type=Path)
-    python_stage.add_argument("--tag", help="require the matching Python version")
     attestation = commands.add_parser("check-attestation")
     attestation.add_argument("directory", type=Path)
     attestation.add_argument("tag_object")
@@ -246,13 +201,6 @@ def main() -> None:
 def run(args: argparse.Namespace) -> None:
     if args.command == "check-attestation":
         check_attestation(args.directory, args.tag_object, json.load(sys.stdin))
-        return
-    if args.command == "stage-python-release":
-        version = pyproject_version()
-        if args.tag and (error := tag_error(args.tag, version)):
-            raise ValueError(error)
-        names = python_package_names(args.python, version)
-        stage_files(args.output, (args.python, digests(args.python, names)))
         return
     release, shim = native_versions()
     if args.command == "archive":
@@ -286,17 +234,14 @@ def run(args: argparse.Namespace) -> None:
     elif args.command == "rehearsal-wheel":
         build_rehearsal_wheel(args.directory)
     elif args.command == "check-tag":
-        check_tag(args.tag, release, pyproject_version())
+        check_tag(args.tag, release)
     elif args.command == "release-notes":
         guide = release_guide(ROOT / "docs/releases", release)
         print(release_notes(release, guide), end="")
     elif args.command == "stage-release":
-        python_version = pyproject_version()
         if args.tag:
-            check_tag(args.tag, release, python_version)
-        stage_release(
-            args.native, args.python, args.output, release, shim, python_version
-        )
+            check_tag(args.tag, release)
+        stage_release(args.native, args.output, release, shim)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,75 @@
+{
+  "http": [
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {},
+      "request": {
+        "query": "\nquery($trader:String!, $limit:Int!, $offset:Int!) {\n  perp {\n    trades(where:{trader:$trader,isOpen:true}, order_by:sequence, order_desc:false, limit:$limit, offset:$offset) {\n      id trader isLong tradeType collateralAmount leverage openPrice tp sl\n      state { liquidationPrice }\n      perpBorrowing {\n        marketId baseToken { id symbol } quoteToken { id symbol name } collateralToken { id symbol }\n      }\n      lastUpdatedBlock { block block_ts }\n    }\n  }\n}\n",
+        "variables": {
+          "trader": "0x1111111111111111111111111111111111111111",
+          "limit": 100,
+          "offset": 0
+        }
+      }
+    }
+  ],
+  "ws": [
+    {
+      "path": "<SCOPE>/query",
+      "steps": [
+        {
+          "receive": "{\"type\":\"connection_init\"}"
+        },
+        {
+          "send": "{\"type\": \"connection_ack\"}"
+        },
+        {
+          "receive": "{\"id\":\"1\",\"type\":\"subscribe\",\"payload\":{\"query\":\"subscription($user:String!) { userBalances(where:{user:$user}) { amount usd_value lastUpdatedBlock token_info { name symbol decimals type } } }\",\"variables\":{\"user\":\"0x1111111111111111111111111111111111111111\"}}}"
+        },
+        {
+          "send": "{\"id\": \"1\", \"type\": \"next\", \"payload\": {\"data\": {\"userBalances\": [{\"amount\": \"512832363183\", \"usd_value\": 189.5428414324368, \"lastUpdatedBlock\": 50011631, \"token_info\": {\"name\": \"Nibiru\", \"symbol\": \"NIBI\", \"decimals\": 6, \"type\": \"bank\"}}, {\"amount\": \"0\", \"usd_value\": 0, \"lastUpdatedBlock\": 50405256, \"token_info\": {\"name\": \"USDC (Sai Teller)\", \"symbol\": \"USDC\", \"decimals\": 6, \"type\": \"erc20\"}}, {\"amount\": \"22091064\", \"usd_value\": 22.091064, \"lastUpdatedBlock\": 49819589, \"token_info\": {\"name\": \"USDC Credits on Sai\", \"symbol\": \"USDC\", \"decimals\": 6, \"type\": \"sai\"}}, {\"amount\": \"150813685\", \"usd_value\": 150.813685, \"lastUpdatedBlock\": 49819589, \"token_info\": {\"name\": \"USDC on Sai\", \"symbol\": \"USDC\", \"decimals\": 6, \"type\": \"sai\"}}, {\"amount\": \"12125000\", \"usd_value\": 12.125, \"lastUpdatedBlock\": 50407230, \"token_info\": {\"type\": \"sai\", \"name\": \"USDC Unsettled on Sai\"}}]}}}"
+        }
+      ],
+      "protocol": "graphql-transport-ws"
+    }
+  ],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "account",
+        "overview",
+        "--as",
+        "0x1111111111111111111111111111111111111111"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "interrupt": "request",
+      "output": {
+        "stdout": "{\"error\":{\"code\":\"INVALID_REQUEST\",\"message\":\"Aborted\",\"retryable\":false}}\n",
+        "stderr": "\n",
+        "exit": 1
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [
+    "ws:init",
+    "ws:userBalancesWithBlock",
+    "overviewTrades"
+  ],
+  "case": "account-overview-interrupt-http",
+  "scenario": "overview-interrupt-http",
+  "keeperPath": "/query"
+}

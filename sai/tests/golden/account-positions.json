@@ -1,0 +1,58 @@
+{
+  "http": [
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {},
+      "request": {
+        "query": "query($trader:String!) { perp { trades(where:{trader:$trader,isOpen:true}, limit:100) { id trader isOpen isLong tradeType collateralAmount leverage openPrice tp sl state { liquidationPrice pnlCollateral pnlPct positionValue } perpBorrowing { marketId baseToken { symbol } collateralToken { symbol } } } } }",
+        "variables": {
+          "trader": "0x1111111111111111111111111111111111111111"
+        }
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"data\": {\"perp\": {\"trades\": [{\"id\": 7, \"trader\": \"nibi1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3kcnmmu\", \"isOpen\": true, \"isLong\": true, \"tradeType\": \"trade\", \"collateralAmount\": 10000000, \"leverage\": 2.0, \"openPrice\": 100.0, \"tp\": null, \"sl\": null, \"state\": {\"liquidationPrice\": 50.0, \"pnlCollateral\": 0.0, \"pnlPct\": 0.0, \"positionValue\": 10000000.0}, \"perpBorrowing\": {\"marketId\": 3, \"baseToken\": {\"symbol\": \"BTC\"}, \"collateralToken\": {\"symbol\": \"USDC\"}}}]}}}"
+    }
+  ],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "account",
+        "positions",
+        "0x1111111111111111111111111111111111111111"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"perp\": {\"trades\": [{\"id\": 7, \"trader\": \"nibi1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3kcnmmu\", \"isOpen\": true, \"isLong\": true, \"tradeType\": \"trade\", \"collateralAmount\": 10000000, \"leverage\": 2.0, \"openPrice\": 100.0, \"tp\": null, \"sl\": null, \"state\": {\"liquidationPrice\": 50.0, \"pnlCollateral\": 0.0, \"pnlPct\": 0.0, \"positionValue\": 10000000.0}, \"perpBorrowing\": {\"marketId\": 3, \"baseToken\": {\"symbol\": \"BTC\"}, \"collateralToken\": {\"symbol\": \"USDC\"}}}]}}\n",
+        "stderr": "",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [
+    "trades"
+  ],
+  "case": "account-positions",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

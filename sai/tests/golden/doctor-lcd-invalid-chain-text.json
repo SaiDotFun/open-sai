@@ -1,0 +1,120 @@
+{
+  "http": [
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {},
+      "request": {
+        "query": "query { oneClickTrading { enabled chainId contractAddress } }",
+        "variables": {}
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"data\": {\"oneClickTrading\": {\"enabled\": true, \"chainId\": \"cataclysm-1\", \"contractAddress\": \"nibi1syntheticfixture\"}}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmos/base/tendermint/v1beta1/node_info",
+      "headers": {},
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"default_node_info\": {\"network\": \"invalid chain ID\"}}"
+    }
+  ],
+  "ws": [
+    {
+      "path": "<SCOPE>/query",
+      "steps": [
+        {
+          "receive": "{\"type\":\"connection_init\"}"
+        },
+        {
+          "send": "{\"type\": \"connection_ack\"}"
+        }
+      ],
+      "protocol": "graphql-transport-ws"
+    }
+  ],
+  "actions": [
+    {
+      "args": [
+        "doctor",
+        "--no-fix"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "",
+        "stderr": "Error: pass    config     Config file settings are valid\npass    install    sai <VERSION> installed\npass    version    sai <VERSION>; no release check is recorded yet\npass    home       <HOME>/sai and <HOME>/sai/trader are private\npass    logs       <HOME>/sai/logs is private\npass    session    Signed in as 0x1111… until 2099-01-01T01:00:00Z\npass    intents    No intent ledger yet\npass    keeper     http://<HTTP> answered in <DURATION>\npass    websocket  ws://<WS> acknowledged in <DURATION>\nfail    lcd        http://<HTTP> returned a missing or invalid chain ID in node_info network\n                   fix: Check --lcd-endpoint points at a Nibiru REST (LCD) service\n\noverall: fail (9 pass, 1 fail)\n",
+        "exit": 1
+      }
+    }
+  ],
+  "seeds": [
+    {
+      "sessions": [
+        {
+          "token": "SYNTHETIC_NOT_A_REAL_TOKEN",
+          "evmAddress": "0x1111111111111111111111111111111111111111",
+          "expiresAt": "2099-01-01T01:00:00Z",
+          "endpoint": "http://<HTTP><SCOPE>/query"
+        }
+      ],
+      "ledger": false,
+      "accepted_blockers": false,
+      "disable_logs": false,
+      "malformed_expiry": null
+    }
+  ],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    },
+    {
+      "path": "sai/logs",
+      "mode": 448
+    },
+    {
+      "path": "sai/logs/.pruned",
+      "mode": 384,
+      "text": ""
+    },
+    {
+      "path": "sai/logs/cli-2026-12-11.jsonl",
+      "mode": 384,
+      "text": "{\"schema\":2,\"ts\":\"<CLOCK>\",\"level\":\"info\",\"event\":\"session.saved\",\"surface\":\"cli\",\"pid\":710,\"version\":\"0.4.0\",\"runId\":\"417bb500a519435886b5da0b8a170aba\",\"seq\":1,\"addr\":\"0x1111111111111111111111111111111111111111\",\"expiresAt\":\"2099-01-01T01:00:00Z\",\"endpoint\":\"http://<HTTP>\",\"connectedAccounts\":1}\n"
+    },
+    {
+      "path": "sai/trader",
+      "mode": 448
+    },
+    {
+      "path": "sai/trader/sessions.lock",
+      "mode": 436,
+      "text": ""
+    }
+  ],
+  "initialSeeds": 1,
+  "wire": [
+    "oneClickTrading",
+    "node_info",
+    "ws:init"
+  ],
+  "case": "doctor-lcd-invalid-chain-text",
+  "scenario": "doctor-lcd-invalid-chain",
+  "keeperPath": "/query"
+}

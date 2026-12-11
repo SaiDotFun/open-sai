@@ -1,0 +1,103 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "doctor",
+        "--offline"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>",
+        "CODEX_HOME": "<HOME>/.codex"
+      },
+      "output": {
+        "stdout": "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"mcp.claude: user sai: Sai registration points inside the uv cache Fix: Run `sai mcp install --client claude --scope user --repair-existing sai`.\\nmcp.codex: Sai registration points inside the uv cache Fix: Install a stable Sai launcher on PATH\\nmcp.cursor: Sai registration points inside the uv cache Fix: Install a stable Sai launcher on PATH\",\"retryable\":false,\"details\":{\"schemaVersion\":1,\"generatedAt\":\"<CLOCK>\",\"sai\":{\"version\":\"<VERSION>\",\"install\":{\"kind\":\"installed\",\"path\":\"<BIN-DIR>\"}},\"overall\":\"fail\",\"checks\":[{\"id\":\"config\",\"status\":\"pass\",\"summary\":\"Config file settings are valid\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"install\",\"status\":\"pass\",\"summary\":\"sai <VERSION> installed\",\"fix\":null,\"changes\":[],\"details\":{\"version\":\"<VERSION>\",\"provenance\":{\"kind\":\"installed\",\"path\":\"<BIN-DIR>\"},\"onPath\":[\"<BIN-DIR>/deps/golden-ef4af46f20bde0aa\"],\"kind\":\"native\"},\"durationMs\":<DURATION>},{\"id\":\"version\",\"status\":\"pass\",\"summary\":\"sai <VERSION>; no release check is recorded yet\",\"fix\":null,\"changes\":[],\"details\":{\"installed\":\"<VERSION>\",\"latest\":null,\"checkedAt\":null,\"lastUpdate\":null},\"durationMs\":<DURATION>},{\"id\":\"home\",\"status\":\"fixed\",\"summary\":\"Made 1 path in <HOME>/sai private\",\"fix\":null,\"changes\":[\"created <HOME>/sai/trader with mode 700\"],\"details\":{\"path\":\"<HOME>/sai/trader\",\"saiHome\":\"<HOME>/sai\",\"looseModes\":[]},\"durationMs\":<DURATION>},{\"id\":\"logs\",\"status\":\"pass\",\"summary\":\"<HOME>/sai/logs is private\",\"fix\":null,\"changes\":[],\"details\":{\"path\":\"<HOME>/sai/logs\",\"enabled\":true,\"keepDays\":14,\"files\":1,\"looseModes\":[]},\"durationMs\":<DURATION>},{\"id\":\"mcp.claude\",\"status\":\"fail\",\"summary\":\"user sai: Sai registration points inside the uv cache\",\"fix\":\"Run `sai mcp install --client claude --scope user --repair-existing sai`.\",\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"mcp.codex\",\"status\":\"fail\",\"summary\":\"Sai registration points inside the uv cache\",\"fix\":\"Install a stable Sai launcher on PATH\",\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"mcp.cursor\",\"status\":\"fail\",\"summary\":\"Sai registration points inside the uv cache\",\"fix\":\"Install a stable Sai launcher on PATH\",\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"session\",\"status\":\"warn\",\"summary\":\"Signed out; MCP trading tools are unavailable\",\"fix\":\"sai auth login NAME, or sai auth import\",\"changes\":[],\"details\":{\"signedIn\":false},\"durationMs\":<DURATION>},{\"id\":\"intents\",\"status\":\"pass\",\"summary\":\"No intent ledger yet\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"keeper\",\"status\":\"skipped\",\"summary\":\"Skipped with --offline\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"websocket\",\"status\":\"skipped\",\"summary\":\"Skipped with --offline\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"lcd\",\"status\":\"skipped\",\"summary\":\"Skipped with --offline\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>}]}}}\n",
+        "stderr": "",
+        "exit": 1
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": ".cache",
+      "mode": 509
+    },
+    {
+      "path": ".cache/uv",
+      "mode": 509
+    },
+    {
+      "path": ".cache/uv/archive-v0",
+      "mode": 509
+    },
+    {
+      "path": ".cache/uv/archive-v0/id",
+      "mode": 509
+    },
+    {
+      "path": ".cache/uv/archive-v0/id/bin",
+      "mode": 509
+    },
+    {
+      "path": ".cache/uv/archive-v0/id/bin/sai",
+      "mode": 493,
+      "client": true
+    },
+    {
+      "path": ".claude.json",
+      "mode": 416,
+      "text": "{\"mcpServers\": {\"sai\": {\"command\": \"<HOME>/.cache/uv/archive-v0/id/bin/sai\", \"args\": [\"mcp\", \"serve\"], \"env\": {\"SAI_HOME\": \"<HOME>/sai\", \"FIXTURE_CREDENTIAL\": \"private-fixture-value-must-stay-in-client-config\"}}, \"other-server\": {\"url\": \"https://fixture.invalid/mcp\", \"headers\": {\"Authorization\": \"private-fixture-value-must-stay-in-client-config\"}}}}"
+    },
+    {
+      "path": ".codex",
+      "mode": 509
+    },
+    {
+      "path": ".codex/config.toml",
+      "mode": 416,
+      "text": "# Preserve the Codex comment\nunrelated.dotted = \"root value\"\n\n[mcp_servers.sai]\ncommand = \"<HOME>/.cache/uv/archive-v0/id/bin/sai\" # Preserve the launcher comment\nargs = [\"mcp\", \"serve\"]\ndisabled_tools = [\"trade_open\"]\n\n[mcp_servers.sai.env]\nSAI_HOME = \"<HOME>/sai\"\nFIXTURE_CREDENTIAL = \"private-fixture-value-must-stay-in-client-config\"\n\n# Other server\n[mcp_servers.other-server]\nurl = \"https://fixture.invalid/mcp\"\nheaders = { Authorization = \"private-fixture-value-must-stay-in-client-config\" }\n"
+    },
+    {
+      "path": ".cursor",
+      "mode": 509
+    },
+    {
+      "path": ".cursor/mcp.json",
+      "mode": 416,
+      "text": "{\"mcpServers\": {\"sai\": {\"command\": \"<HOME>/.cache/uv/archive-v0/id/bin/sai\", \"args\": [\"mcp\", \"serve\"], \"env\": {\"SAI_HOME\": \"<HOME>/sai\", \"FIXTURE_CREDENTIAL\": \"private-fixture-value-must-stay-in-client-config\"}}, \"other-server\": {\"url\": \"https://fixture.invalid/mcp\", \"headers\": {\"Authorization\": \"private-fixture-value-must-stay-in-client-config\"}}}}"
+    },
+    {
+      "path": "bin",
+      "mode": 509
+    },
+    {
+      "path": "bin/claude",
+      "mode": 493,
+      "client": true
+    },
+    {
+      "path": "bin/codex",
+      "mode": 493,
+      "client": true
+    },
+    {
+      "path": "bin/sai",
+      "mode": 493,
+      "client": true
+    },
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "doctor-mcp-uv-cache",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

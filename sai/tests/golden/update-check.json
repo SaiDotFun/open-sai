@@ -1,0 +1,55 @@
+{
+  "http": [
+    {
+      "method": "GET",
+      "path": "<SCOPE>/repos/SaiDotFun/open-sai/releases?per_page=100&page=1",
+      "headers": {},
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "[{\"tag_name\": \"sai-cli/v0.99.0\"}]"
+    }
+  ],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "update",
+        "--check",
+        "--api-base",
+        "http://<HTTP><SCOPE>",
+        "--web-base",
+        "http://<HTTP><SCOPE>"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"installed\":\"<VERSION>\",\"latest\":\"0.99.0\",\"latestTag\":\"sai-cli/v0.99.0\",\"wheelUrl\":\"http://<HTTP><SCOPE>/SaiDotFun/open-sai/releases/download/sai-cli/v0.99.0/sai_cli-0.99.0-py3-none-any.whl\",\"sha256sumsUrl\":\"http://<HTTP><SCOPE>/SaiDotFun/open-sai/releases/download/sai-cli/v0.99.0/SHA256SUMS\",\"updateAvailable\":true,\"install\":{\"kind\":\"other\",\"prefix\":\"<BIN-DIR>\",\"url\":null,\"commit\":null,\"requested\":null},\"update\":{\"note\":\"This launcher is managed outside sai. Use its installer to update.\",\"command\":null}}\n",
+        "stderr": "",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [
+    "releases"
+  ],
+  "case": "update-check",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

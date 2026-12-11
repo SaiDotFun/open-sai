@@ -5,12 +5,10 @@ Dry run by default: it checks everything and prints the commands. Pass
 `--run` to create the annotated tag and push it.
 
 Checks: the working tree is clean, HEAD is origin/main after a fetch, the
-Python, Cargo, and shim versions agree, a stable native release has its
+Cargo and shim versions agree, a stable native release has its
 upgrade guide in docs/releases, and the tag is unused.
 
-Use `--python-only` to release the full Python wheel and sdist.
-
-Usage: python scripts/release.py X.Y.Z [--python-only] [--run]
+Usage: python scripts/release.py X.Y.Z [--run]
 """
 
 from __future__ import annotations
@@ -24,12 +22,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from check_release import (
-    PYTHON_ONLY_TRAILER,
     ROOT,
     check_tag,
     native_versions,
-    pyproject_version,
-    tag_error,
     tag_for,
 )
 
@@ -104,12 +99,9 @@ def problems(tag: str, state: State) -> list[str]:
     return found
 
 
-def commands(tag: str, *, python_only: bool = False) -> list[list[str]]:
-    annotate = ["tag", "--annotate", tag, "--message", tag]
-    if python_only:
-        annotate.extend(["--message", PYTHON_ONLY_TRAILER])
+def commands(tag: str) -> list[list[str]]:
     return [
-        annotate,
+        ["tag", "--annotate", tag, "--message", tag],
         ["push", REMOTE, f"refs/tags/{tag}"],
     ]
 
@@ -119,20 +111,13 @@ def release(
     run: bool,
     git: Runner,
     root: Path = ROOT,
-    *,
-    python_only: bool = False,
 ) -> int:
     tag = tag_for(version)
     try:
-        python_version = pyproject_version(root)
-        if python_only:
-            if error := tag_error(tag, python_version):
-                raise ValueError(error)
-        else:
-            native_version, _ = native_versions(root)
-            check_tag(tag, native_version, python_version)
-            if error := guide_error(version, root):
-                raise ValueError(error)
+        version_in_source, _ = native_versions(root)
+        check_tag(tag, version_in_source)
+        if error := guide_error(version, root):
+            raise ValueError(error)
     except (KeyError, OSError, TypeError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -142,7 +127,7 @@ def release(
         print(f"error: {problem}", file=sys.stderr)
     if found:
         return 1
-    for args in commands(tag, python_only=python_only):
+    for args in commands(tag):
         print(shlex.join(["git", *args]))
         if run:
             git(args)
@@ -156,15 +141,10 @@ def release(
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("version", help="X.Y.Z or X.Y.Z-rc.N")
-    parser.add_argument(
-        "--python-only", action="store_true", help="release without native archives"
-    )
     parser.add_argument("--run", action="store_true", help="tag and push")
     args = parser.parse_args(argv)
     try:
-        return release(
-            args.version, args.run, git_runner(ROOT), python_only=args.python_only
-        )
+        return release(args.version, args.run, git_runner(ROOT))
     except RuntimeError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

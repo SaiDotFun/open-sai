@@ -1,0 +1,34 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "auth",
+        "login"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "",
+        "stderr": "Usage: sai auth login [OPTIONS] NAME\n\n  Connect the account whose key is NAME by signing Keeper's challenge.\n\n  NAME is a Foundry keystore in ~/.foundry/keystores (see `cast wallet list`).\n  sai fetches Keeper's sign-in challenge, checks that it is a Sai\n  `UserTradingSession` for that account, has the key sign it, and stores the\n  session Keeper returns. The session lasts as long as Keeper issues it, 30\n  days in production, and lets sai trade for that account.\n\n  If the `ud` tool is on PATH and has a wallet named NAME, sai signs through\n  `ud evm wallet run`, which supplies the keystore password. Otherwise `cast\n  wallet sign` asks for it.\n\n  To connect without a local key, copy a token from Sai Web and run `sai auth\n  import`.\n\n  Examples:\n    sai auth login trading-bot\n        Sign with ~/.foundry/keystores/trading-bot; cast asks for its\n        password.\n    sai auth login trading-bot --addr 0xYOUR_ADDR\n        Same, but stop if the keystore records another addr.\n    sai auth import\n        Use a session token copied from Sai Web instead of a key.\n\nOptions:\n  --addr ADDR  EVM addr you expect NAME to hold. Sign-in stops before signing\n               if ud or the keystore file reports another addr.\n  --help       Show this message and exit.\n",
+        "exit": 2
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "bare-help-auth-login",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

@@ -1,0 +1,96 @@
+{
+  "http": [
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {},
+      "request": {
+        "query": "query($trader:String!) { perp { tradeHistory(where:{trader:$trader}, limit:50, order_desc:true) { id intentKey tradeChangeType txHash evmTxHash block { block block_ts } trade { id trader } } } }",
+        "variables": {
+          "trader": "0x1111111111111111111111111111111111111111"
+        }
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"data\": {\"unexpected\": \"e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7\", \"perp\": {\"unexpected\": \"e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7\", \"tradeHistory\": [{\"id\": \"001-23:4\", \"intentKey\": \"20261120T102030123Z_0123456789ABCDEF\", \"tradeChangeType\": \"position_liquidated\", \"txHash\": \"0XABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB\", \"evmTxHash\": \"unvalidated\", \"trade\": {\"id\": 7, \"trader\": \"0x1111111111111111111111111111111111111111\", \"unexpected\": \"omit\"}, \"block\": {\"block\": 42, \"block_ts\": \"2026-11-20T15:43:31.123456789+23:59\", \"unexpected\": \"omit\"}}, {\"id\": 9223372036854775808, \"txHash\": \"e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7\", \"tradeChangeType\": \"unknown\", \"trade\": {\"id\": true, \"trader\": \"invalid\"}, \"block\": {\"block\": -1, \"block_ts\": \"2026-11-20 15:43:31Z\"}}, {\"block\": {\"block_ts\": \"2026-11-20T15:43:60Z\"}}, {\"block\": {\"block_ts\": \"0000-01-01T00:00:00Z\"}}, {\"block\": {\"block_ts\": null}}, null, \"skip non-objects\", {\"unexpected\": \"preserve the empty projected row\"}]}}}"
+    }
+  ],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "account",
+        "history",
+        "0x1111111111111111111111111111111111111111"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"perp\": {\"tradeHistory\": [{\"intentKey\": \"<INTENT>\", \"id\": \"001-23:4\", \"tradeChangeType\": \"position_liquidated\", \"txHash\": \"0xabababababababababababababababababababababababababababababababab\", \"evmTxHashInvalid\": true, \"trade\": {\"id\": 7, \"trader\": \"0x1111111111111111111111111111111111111111\"}, \"block\": {\"block\": 42, \"block_ts\": \"2026-11-20T15:43:31.123456789+23:59\"}}, {\"txHash\": \"[redacted session token]\", \"trade\": {}, \"block\": {\"block_tsInvalid\": true}}, {\"block\": {\"block_tsInvalid\": true}}, {\"block\": {\"block_tsInvalid\": true}}, {\"block\": {}}, {}]}}\n",
+        "stderr": "",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [
+    {
+      "sessions": [
+        {
+          "token": "e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7",
+          "evmAddress": "0x1111111111111111111111111111111111111111",
+          "expiresAt": "2099-01-01T01:00:00Z",
+          "endpoint": "http://<HTTP><SCOPE>/query"
+        }
+      ],
+      "ledger": false,
+      "accepted_blockers": false,
+      "disable_logs": false,
+      "malformed_expiry": null
+    }
+  ],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    },
+    {
+      "path": "sai/logs",
+      "mode": 448
+    },
+    {
+      "path": "sai/logs/.pruned",
+      "mode": 384,
+      "text": ""
+    },
+    {
+      "path": "sai/logs/cli-2026-12-11.jsonl",
+      "mode": 384,
+      "text": "{\"schema\":2,\"ts\":\"<CLOCK>\",\"level\":\"info\",\"event\":\"session.saved\",\"surface\":\"cli\",\"pid\":173,\"version\":\"0.4.0\",\"runId\":\"e8ceaf04dd9448d29ddcbe067b560fe1\",\"seq\":1,\"addr\":\"0x1111111111111111111111111111111111111111\",\"expiresAt\":\"2099-01-01T01:00:00Z\",\"endpoint\":\"http://<HTTP>\",\"connectedAccounts\":1}\n"
+    },
+    {
+      "path": "sai/trader",
+      "mode": 448
+    },
+    {
+      "path": "sai/trader/sessions.lock",
+      "mode": 436,
+      "text": ""
+    }
+  ],
+  "initialSeeds": 1,
+  "wire": [
+    "tradeHistory"
+  ],
+  "case": "account-history-projection",
+  "scenario": "history-projection",
+  "keeperPath": "/query"
+}

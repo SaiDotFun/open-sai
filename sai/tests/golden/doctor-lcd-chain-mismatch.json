@@ -1,0 +1,123 @@
+{
+  "http": [
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {},
+      "request": {
+        "query": "query { oneClickTrading { enabled chainId contractAddress } }",
+        "variables": {}
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"data\": {\"oneClickTrading\": {\"enabled\": true, \"chainId\": \"cataclysm-1\", \"contractAddress\": \"nibi1syntheticfixture\"}}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/fixture-chain-private/cosmos/base/tendermint/v1beta1/node_info",
+      "headers": {},
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"default_node_info\": {\"network\": \"fixture-chain-private\"}}"
+    }
+  ],
+  "ws": [
+    {
+      "path": "<SCOPE>/query",
+      "steps": [
+        {
+          "receive": "{\"type\":\"connection_init\"}"
+        },
+        {
+          "send": "{\"type\": \"connection_ack\"}"
+        }
+      ],
+      "protocol": "graphql-transport-ws"
+    }
+  ],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "doctor",
+        "--no-fix",
+        "--lcd-endpoint",
+        "http://<HTTP><SCOPE>/fixture-chain-private"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"schemaVersion\":1,\"generatedAt\":\"<CLOCK>\",\"sai\":{\"version\":\"<VERSION>\",\"install\":{\"kind\":\"installed\",\"path\":\"<BIN-DIR>\"}},\"overall\":\"warn\",\"checks\":[{\"id\":\"config\",\"status\":\"pass\",\"summary\":\"Config file settings are valid\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"install\",\"status\":\"pass\",\"summary\":\"sai <VERSION> installed\",\"fix\":null,\"changes\":[],\"details\":{\"version\":\"<VERSION>\",\"provenance\":{\"kind\":\"installed\",\"path\":\"<BIN-DIR>\"},\"onPath\":[],\"kind\":\"native\"},\"durationMs\":<DURATION>},{\"id\":\"version\",\"status\":\"pass\",\"summary\":\"sai <VERSION>; no release check is recorded yet\",\"fix\":null,\"changes\":[],\"details\":{\"installed\":\"<VERSION>\",\"latest\":null,\"checkedAt\":null,\"lastUpdate\":null},\"durationMs\":<DURATION>},{\"id\":\"home\",\"status\":\"pass\",\"summary\":\"<HOME>/sai and <HOME>/sai/trader are private\",\"fix\":null,\"changes\":[],\"details\":{\"path\":\"<HOME>/sai/trader\",\"saiHome\":\"<HOME>/sai\",\"looseModes\":[]},\"durationMs\":<DURATION>},{\"id\":\"logs\",\"status\":\"pass\",\"summary\":\"<HOME>/sai/logs is private\",\"fix\":null,\"changes\":[],\"details\":{\"path\":\"<HOME>/sai/logs\",\"enabled\":true,\"keepDays\":14,\"files\":1,\"looseModes\":[]},\"durationMs\":<DURATION>},{\"id\":\"session\",\"status\":\"pass\",\"summary\":\"Signed in as 0x1111\\u2026 until 2099-01-01T01:00:00Z\",\"fix\":null,\"changes\":[],\"details\":{\"addr\":\"0x1111111111111111111111111111111111111111\",\"expiresAt\":\"2099-01-01T01:00:00Z\",\"endpoint\":\"http://<HTTP>\",\"endpointMatches\":true},\"durationMs\":<DURATION>},{\"id\":\"intents\",\"status\":\"pass\",\"summary\":\"No intent ledger yet\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"keeper\",\"status\":\"pass\",\"summary\":\"http://<HTTP> answered in <DURATION>\",\"fix\":null,\"changes\":[],\"details\":{\"endpoint\":\"http://<HTTP>\",\"tradingEnabled\":true,\"chainId\":\"cataclysm-1\"},\"durationMs\":<DURATION>},{\"id\":\"websocket\",\"status\":\"pass\",\"summary\":\"ws://<WS> acknowledged in <DURATION>\",\"fix\":null,\"changes\":[],\"details\":{\"endpoint\":\"ws://<WS>\"},\"durationMs\":<DURATION>},{\"id\":\"lcd\",\"status\":\"warn\",\"summary\":\"http://<HTTP> answered in <DURATION>; LCD network differs from Keeper chain cataclysm-1\",\"fix\":\"Pass the --lcd-endpoint for Keeper's chain\",\"changes\":[],\"details\":{\"endpoint\":\"http://<HTTP>\",\"matchesKeeperChain\":false},\"durationMs\":<DURATION>}]}\n",
+        "stderr": "",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [
+    {
+      "sessions": [
+        {
+          "token": "SYNTHETIC_NOT_A_REAL_TOKEN",
+          "evmAddress": "0x1111111111111111111111111111111111111111",
+          "expiresAt": "2099-01-01T01:00:00Z",
+          "endpoint": "http://<HTTP><SCOPE>/query"
+        }
+      ],
+      "ledger": false,
+      "accepted_blockers": false,
+      "disable_logs": false,
+      "malformed_expiry": null
+    }
+  ],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    },
+    {
+      "path": "sai/logs",
+      "mode": 448
+    },
+    {
+      "path": "sai/logs/.pruned",
+      "mode": 384,
+      "text": ""
+    },
+    {
+      "path": "sai/logs/cli-2026-12-11.jsonl",
+      "mode": 384,
+      "text": "{\"schema\":2,\"ts\":\"<CLOCK>\",\"level\":\"info\",\"event\":\"session.saved\",\"surface\":\"cli\",\"pid\":667,\"version\":\"0.4.0\",\"runId\":\"2437c83102b5425fbec3cebd3fcd72a1\",\"seq\":1,\"addr\":\"0x1111111111111111111111111111111111111111\",\"expiresAt\":\"2099-01-01T01:00:00Z\",\"endpoint\":\"http://<HTTP>\",\"connectedAccounts\":1}\n"
+    },
+    {
+      "path": "sai/trader",
+      "mode": 448
+    },
+    {
+      "path": "sai/trader/sessions.lock",
+      "mode": 436,
+      "text": ""
+    }
+  ],
+  "initialSeeds": 1,
+  "wire": [
+    "oneClickTrading",
+    "node_info",
+    "ws:init"
+  ],
+  "case": "doctor-lcd-chain-mismatch",
+  "scenario": "doctor-lcd-chain-mismatch",
+  "keeperPath": "/query"
+}

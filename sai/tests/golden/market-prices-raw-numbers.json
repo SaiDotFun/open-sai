@@ -1,0 +1,55 @@
+{
+  "http": [
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {},
+      "request": {
+        "query": "query { oracle { tokenPricesUsd(limit: 100) { priceUsd token { id symbol name } lastUpdatedBlock { block block_ts } } } }",
+        "variables": {}
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"data\":{\"oracle\":{\"tokenPricesUsd\":[{\"priceUsd\":0.000001},{\"priceUsd\":1.2300},{\"priceUsd\":0.00001230},{\"priceUsd\":1e16},{\"priceUsd\":-0.00},{\"priceUsd\":1e400},{\"priceUsd\":18446744073709551616123456},{\"priceUsd\":\"1.2300\"}]}}}"
+    }
+  ],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "market",
+        "prices"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"oracle\": {\"tokenPricesUsd\": [{\"priceUsd\": 1e-06}, {\"priceUsd\": 1.23}, {\"priceUsd\": 1.23e-05}, {\"priceUsd\": 1e+16}, {\"priceUsd\": -0.0}, {\"priceUsd\": Infinity}, {\"priceUsd\": 18446744073709551616123456}, {\"priceUsd\": \"1.2300\"}]}}\n",
+        "stderr": "",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [
+    "tokenPricesUsd"
+  ],
+  "case": "market-prices-raw-numbers",
+  "scenario": "read-number-spelling",
+  "keeperPath": "/query"
+}

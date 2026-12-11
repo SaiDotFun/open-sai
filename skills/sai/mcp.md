@@ -214,7 +214,7 @@ Call `auth_use` only when the person asks to switch accounts.
 
 After a trade returns its key, call `intent_wait` with that `key` and the
 trade's `addr`. The `timeout` argument defaults to 10 seconds. The native
-server caps it at 55 seconds. The full Python server caps it at 10 seconds.
+server caps it at 55 seconds.
 On `OUTCOME_UNKNOWN`, call it again with the same key and address. A receipt
 gives the request transaction hash and the execution block when Keeper has
 that evidence.

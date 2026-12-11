@@ -1,0 +1,74 @@
+{
+  "http": [
+    {
+      "method": "GET",
+      "path": "<SCOPE>/repos/SaiDotFun/open-sai/releases?per_page=100&page=1",
+      "headers": {},
+      "status": 429,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{}"
+    },
+    {
+      "method": "HEAD",
+      "path": "<SCOPE>/SaiDotFun/open-sai/releases/latest",
+      "headers": {},
+      "status": 302,
+      "responseHeaders": [
+        [
+          "Location",
+          "<SCOPE>/SaiDotFun/open-sai/releases/tag/sai-cli/v0.99.0"
+        ]
+      ],
+      "response": ""
+    }
+  ],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "update",
+        "--check",
+        "--api-base",
+        "http://<HTTP><SCOPE>",
+        "--web-base",
+        "http://<HTTP><SCOPE>"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"update check failed: GitHub's API is rate limited or failing, so the latest sai-cli release cannot be determined; try again later\",\"retryable\":false}}\n",
+        "stderr": "",
+        "exit": 1
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    },
+    {
+      "path": "sai/update.json",
+      "mode": 384,
+      "text": "{\"schema\": 1, \"latest\": \"sai-cli/v0.88.0\", \"result\": {\"status\": \"failed\", \"to\": \"0.88.0\", \"rolledBack\": true}, \"notified\": \"failed:0.88.0\"}"
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [
+    "releases",
+    "release-redirect"
+  ],
+  "case": "update-check-rate-limit-tag",
+  "scenario": "update-rate-limit-tag",
+  "keeperPath": "/query"
+}

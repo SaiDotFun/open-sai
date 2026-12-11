@@ -1,0 +1,37 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--text",
+        "trade",
+        "open",
+        "--market",
+        "1"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "",
+        "stderr": "Usage: sai trade open [OPTIONS]\nTry 'sai trade open --help' for help.\n\nError: Missing option '--side'. Choose from:\n\tlong,\n\tshort\n",
+        "exit": 2
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "trade-open-missing-side-text",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

@@ -1,0 +1,63 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "mcp",
+        "list"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>",
+        "CODEX_HOME": "<HOME>/.codex"
+      },
+      "output": {
+        "stdout": "{\"command\": [\"<PATH-SAI>\", \"mcp\", \"serve\"], \"clients\": [{\"client\": \"claude\", \"detected\": true, \"via\": \"cli\", \"registered\": false, \"current\": false, \"registeredCommand\": null, \"scope\": null, \"registrations\": []}, {\"client\": \"codex\", \"detected\": true, \"via\": \"cli\", \"registered\": false, \"current\": false, \"registeredCommand\": null, \"scope\": null, \"registrations\": []}, {\"client\": \"cursor\", \"detected\": true, \"via\": \"home\", \"registered\": false, \"current\": false, \"registeredCommand\": null, \"scope\": null, \"registrations\": []}]}\n",
+        "stderr": "The `sai` on PATH (<PATH-SAI>) is a different install than the one running (<BIN>); clients get the one on PATH.\n",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": ".codex",
+      "mode": 509
+    },
+    {
+      "path": ".cursor",
+      "mode": 509
+    },
+    {
+      "path": "bin",
+      "mode": 509
+    },
+    {
+      "path": "bin/claude",
+      "mode": 493,
+      "client": true
+    },
+    {
+      "path": "bin/codex",
+      "mode": 493,
+      "client": true
+    },
+    {
+      "path": "bin/sai",
+      "mode": 493,
+      "client": true
+    },
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "mcp-list",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

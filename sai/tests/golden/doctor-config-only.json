@@ -1,0 +1,44 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "doctor",
+        "--offline"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"schemaVersion\":1,\"generatedAt\":\"<CLOCK>\",\"sai\":{\"version\":\"<VERSION>\",\"install\":{\"kind\":\"installed\",\"path\":\"<BIN-DIR>\"}},\"overall\":\"warn\",\"checks\":[{\"id\":\"config\",\"status\":\"warn\",\"summary\":\"config.toml contains unknown settings\",\"fix\":\"Edit config.toml in the Sai home directory and rerun `sai doctor`\",\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"install\",\"status\":\"pass\",\"summary\":\"sai <VERSION> installed\",\"fix\":null,\"changes\":[],\"details\":{\"version\":\"<VERSION>\",\"provenance\":{\"kind\":\"installed\",\"path\":\"<BIN-DIR>\"},\"onPath\":[],\"kind\":\"native\"},\"durationMs\":<DURATION>},{\"id\":\"version\",\"status\":\"pass\",\"summary\":\"sai <VERSION>; no release check is recorded yet\",\"fix\":null,\"changes\":[],\"details\":{\"installed\":\"<VERSION>\",\"latest\":null,\"checkedAt\":null,\"lastUpdate\":null},\"durationMs\":<DURATION>},{\"id\":\"home\",\"status\":\"warn\",\"summary\":\"<HOME>/sai is accessible by other users\",\"fix\":\"This Sai home may be shared. Stop all Sai CLI and MCP processes before moving the profile to a dedicated directory. Keep the trader data, including the intent ledger. Set SAI_HOME to the new directory for the CLI and in every MCP client configuration before restarting clients or resuming trading.\",\"changes\":[\"created <HOME>/sai/trader with mode 700\"],\"details\":{\"path\":\"<HOME>/sai/trader\",\"saiHome\":\"<HOME>/sai\",\"looseModes\":[{\"path\":\"<HOME>/sai\",\"mode\":\"750\"}]},\"durationMs\":<DURATION>},{\"id\":\"logs\",\"status\":\"pass\",\"summary\":\"<HOME>/sai/logs is private\",\"fix\":null,\"changes\":[],\"details\":{\"path\":\"<HOME>/sai/logs\",\"enabled\":true,\"keepDays\":14,\"files\":1,\"looseModes\":[]},\"durationMs\":<DURATION>},{\"id\":\"session\",\"status\":\"warn\",\"summary\":\"Signed out; MCP trading tools are unavailable\",\"fix\":\"sai auth login NAME, or sai auth import\",\"changes\":[],\"details\":{\"signedIn\":false},\"durationMs\":<DURATION>},{\"id\":\"intents\",\"status\":\"pass\",\"summary\":\"No intent ledger yet\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"keeper\",\"status\":\"skipped\",\"summary\":\"Skipped with --offline\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"websocket\",\"status\":\"skipped\",\"summary\":\"Skipped with --offline\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"lcd\",\"status\":\"skipped\",\"summary\":\"Skipped with --offline\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>}]}\n",
+        "stderr": "",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 488
+    },
+    {
+      "path": "sai/config.toml",
+      "mode": 384,
+      "text": "# Configuration for another application\n[application]\nkeep = true\n"
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "doctor-config-only",
+  "scenario": "normal",
+  "keeperPath": "/query",
+  "finalModes": {
+    "sai": 488,
+    "sai/config.toml": 384
+  }
+}

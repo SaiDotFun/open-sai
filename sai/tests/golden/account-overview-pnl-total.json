@@ -1,0 +1,446 @@
+{
+  "http": [
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {},
+      "request": {
+        "query": "\nquery($trader:String!, $limit:Int!, $offset:Int!) {\n  perp {\n    trades(where:{trader:$trader,isOpen:true}, order_by:sequence, order_desc:false, limit:$limit, offset:$offset) {\n      id trader isLong tradeType collateralAmount leverage openPrice tp sl\n      state { liquidationPrice }\n      perpBorrowing {\n        marketId baseToken { id symbol } quoteToken { id symbol name } collateralToken { id symbol }\n      }\n      lastUpdatedBlock { block block_ts }\n    }\n  }\n}\n",
+        "variables": {
+          "trader": "0x1111111111111111111111111111111111111111",
+          "limit": 100,
+          "offset": 0
+        }
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"data\": {\"perp\": {\"trades\": [{\"id\": 0, \"trader\": \"nibi1syntheticoverviewfixture\", \"isLong\": true, \"tradeType\": \"trade\", \"collateralAmount\": 1000000, \"leverage\": 1, \"openPrice\": 100, \"tp\": 112.5, \"sl\": 75, \"state\": {\"liquidationPrice\": 20}, \"perpBorrowing\": {\"marketId\": 0, \"baseToken\": {\"id\": 3, \"symbol\": \"BTC\"}, \"quoteToken\": {\"id\": 0, \"symbol\": null, \"name\": \"uusd\"}, \"collateralToken\": {\"id\": 1, \"symbol\": \"USDC\"}}, \"lastUpdatedBlock\": {\"block\": 41148706, \"block_ts\": \"2026-05-16T01:02:42.32762Z\"}}, {\"id\": 1, \"trader\": \"nibi1syntheticoverviewfixture\", \"isLong\": true, \"tradeType\": \"trade\", \"collateralAmount\": 2000000, \"leverage\": 1, \"openPrice\": 100, \"tp\": 8.75, \"sl\": 12.5, \"state\": {\"liquidationPrice\": 25}, \"perpBorrowing\": {\"marketId\": 20, \"baseToken\": {\"id\": 21, \"symbol\": \"ARB\"}, \"quoteToken\": {\"id\": 0, \"symbol\": null, \"name\": \"uusd\"}, \"collateralToken\": {\"id\": 1, \"symbol\": \"USDC\"}}, \"lastUpdatedBlock\": {\"block\": 41313029, \"block_ts\": \"2026-05-20T15:56:32.808107Z\"}}, {\"id\": 2, \"trader\": \"nibi1syntheticoverviewfixture\", \"isLong\": true, \"tradeType\": \"limit\", \"collateralAmount\": 12000000, \"leverage\": 4, \"openPrice\": 80, \"tp\": 112.5, \"sl\": 75, \"state\": null, \"perpBorrowing\": {\"marketId\": 0, \"baseToken\": {\"id\": 3, \"symbol\": \"BTC\"}, \"quoteToken\": {\"id\": 0, \"symbol\": null, \"name\": \"uusd\"}, \"collateralToken\": {\"id\": 1, \"symbol\": \"USDC\"}}, \"lastUpdatedBlock\": {\"block\": 41148706, \"block_ts\": \"2026-05-16T01:02:42.32762Z\"}}, {\"id\": 3, \"trader\": \"nibi1syntheticoverviewfixture\", \"isLong\": false, \"tradeType\": \"stop\", \"collateralAmount\": 10000000, \"leverage\": 2, \"openPrice\": 8, \"tp\": 8.75, \"sl\": 12.5, \"state\": null, \"perpBorrowing\": {\"marketId\": 20, \"baseToken\": {\"id\": 21, \"symbol\": \"ARB\"}, \"quoteToken\": {\"id\": 0, \"symbol\": null, \"name\": \"uusd\"}, \"collateralToken\": {\"id\": 1, \"symbol\": \"USDC\"}}, \"lastUpdatedBlock\": {\"block\": 41313029, \"block_ts\": \"2026-05-20T15:56:32.808107Z\"}}, {\"id\": 4, \"trader\": \"nibi1syntheticoverviewfixture\", \"isLong\": true, \"tradeType\": \"trade\", \"collateralAmount\": 3000000, \"leverage\": 1, \"openPrice\": 100, \"tp\": 112.5, \"sl\": 75, \"state\": {\"liquidationPrice\": 20}, \"perpBorrowing\": {\"marketId\": 0, \"baseToken\": {\"id\": 3, \"symbol\": \"BTC\"}, \"quoteToken\": {\"id\": 0, \"symbol\": null, \"name\": \"uusd\"}, \"collateralToken\": {\"id\": 1, \"symbol\": \"USDC\"}}, \"lastUpdatedBlock\": {\"block\": 41148706, \"block_ts\": \"2026-05-16T01:02:42.32762Z\"}}]}}}"
+    },
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {},
+      "request": {
+        "query": "query($user:String!, $key:String) { userIntents(where:{user:$user, intentKey:$key}, limit:50) { intentKey kind lifecycleStep execActor evmAddress nibiAddress txHash execBlock execBlockTs errorCode errorMsg } }",
+        "variables": {
+          "user": "0x1111111111111111111111111111111111111111"
+        }
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"data\": {\"userIntents\": []}}"
+    },
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {},
+      "request": {
+        "query": "query { oracle { tokenPricesUsd(limit: 100) { priceUsd token { id symbol name } lastUpdatedBlock { block block_ts } } } }",
+        "variables": {}
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"data\": {\"oracle\": {\"tokenPricesUsd\": [{\"priceUsd\": 1.0008, \"token\": {\"id\": 1, \"symbol\": \"USDC\", \"name\": \"usdc\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 0.00063727873, \"token\": {\"id\": 2, \"symbol\": \"stNIBI\", \"name\": \"stnibi\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 68624.01, \"token\": {\"id\": 3, \"symbol\": \"BTC\", \"name\": \"btc\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 1930.09, \"token\": {\"id\": 4, \"symbol\": \"ETH\", \"name\": \"eth\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 1.391, \"token\": {\"id\": 5, \"symbol\": \"ATOM\", \"name\": \"atom\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 4990.23, \"token\": {\"id\": 6, \"symbol\": null, \"name\": \"dubai\"}, \"lastUpdatedBlock\": {\"block\": 49507916, \"block_ts\": \"2026-11-12T12:55:12.61895Z\"}}, {\"priceUsd\": 600.22, \"token\": {\"id\": 7, \"symbol\": null, \"name\": \"los-angeles\"}, \"lastUpdatedBlock\": {\"block\": 49507916, \"block_ts\": \"2026-11-12T12:55:12.61895Z\"}}, {\"priceUsd\": 466, \"token\": {\"id\": 8, \"symbol\": null, \"name\": \"new-york\"}, \"lastUpdatedBlock\": {\"block\": 49507916, \"block_ts\": \"2026-11-12T12:55:12.61895Z\"}}, {\"priceUsd\": 214.4, \"token\": {\"id\": 9, \"symbol\": null, \"name\": \"chicago\"}, \"lastUpdatedBlock\": {\"block\": 49507916, \"block_ts\": \"2026-11-12T12:55:12.61895Z\"}}, {\"priceUsd\": 275.98, \"token\": {\"id\": 10, \"symbol\": null, \"name\": \"washington\"}, \"lastUpdatedBlock\": {\"block\": 49507916, \"block_ts\": \"2026-11-12T12:55:12.61895Z\"}}, {\"priceUsd\": 186.15, \"token\": {\"id\": 11, \"symbol\": null, \"name\": \"pittsburgh\"}, \"lastUpdatedBlock\": {\"block\": 49507916, \"block_ts\": \"2026-11-12T12:55:12.61895Z\"}}, {\"priceUsd\": 399.44, \"token\": {\"id\": 12, \"symbol\": null, \"name\": \"miami-beach\"}, \"lastUpdatedBlock\": {\"block\": 49507916, \"block_ts\": \"2026-11-12T12:55:12.61895Z\"}}, {\"priceUsd\": 695.83, \"token\": {\"id\": 13, \"symbol\": null, \"name\": \"boston\"}, \"lastUpdatedBlock\": {\"block\": 49507916, \"block_ts\": \"2026-11-12T12:55:12.61895Z\"}}, {\"priceUsd\": 785.12, \"token\": {\"id\": 14, \"symbol\": null, \"name\": \"brooklyn\"}, \"lastUpdatedBlock\": {\"block\": 49507916, \"block_ts\": \"2026-11-12T12:55:12.61895Z\"}}, {\"priceUsd\": 187.59, \"token\": {\"id\": 15, \"symbol\": null, \"name\": \"austin\"}, \"lastUpdatedBlock\": {\"block\": 49507916, \"block_ts\": \"2026-11-12T12:55:12.61895Z\"}}, {\"priceUsd\": 364.03, \"token\": {\"id\": 16, \"symbol\": null, \"name\": \"denver\"}, \"lastUpdatedBlock\": {\"block\": 49507916, \"block_ts\": \"2026-11-12T12:55:12.61895Z\"}}, {\"priceUsd\": 79.4, \"token\": {\"id\": 17, \"symbol\": \"SOL\", \"name\": \"sol\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 1.0229, \"token\": {\"id\": 18, \"symbol\": \"XRP\", \"name\": \"xrp\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 0.7891, \"token\": {\"id\": 19, \"symbol\": \"SUI\", \"name\": \"sui\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 0.1374, \"token\": {\"id\": 20, \"symbol\": \"ENA\", \"name\": \"ena\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 0.1456, \"token\": {\"id\": 21, \"symbol\": \"ARB\", \"name\": \"arb\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 0.3112, \"token\": {\"id\": 22, \"symbol\": \"TRX\", \"name\": \"trx\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 0.5385, \"token\": {\"id\": 23, \"symbol\": \"APT\", \"name\": \"apt\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 0.087, \"token\": {\"id\": 24, \"symbol\": \"POL\", \"name\": \"pol\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 1.148, \"token\": {\"id\": 25, \"symbol\": \"GRAM\", \"name\": \"ton\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 0.1699, \"token\": {\"id\": 26, \"symbol\": \"ADA\", \"name\": \"ada\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 48.58, \"token\": {\"id\": 27, \"symbol\": \"LTC\", \"name\": \"ltc\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 0.0642, \"token\": {\"id\": 28, \"symbol\": \"DOGE\", \"name\": \"doge\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 0.6515, \"token\": {\"id\": 29, \"symbol\": \"ASTER\", \"name\": \"aster\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 631.35, \"token\": {\"id\": 30, \"symbol\": \"BNB\", \"name\": \"bnb\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 0.003382, \"token\": {\"id\": 31, \"symbol\": \"PUMP\", \"name\": \"pump\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 8.176, \"token\": {\"id\": 32, \"symbol\": \"AVAX\", \"name\": \"avax\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 111.31, \"token\": {\"id\": 33, \"symbol\": \"AAVE\", \"name\": \"aave\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 0.006028, \"token\": {\"id\": 34, \"symbol\": \"PENGU\", \"name\": \"pengu\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 9.829, \"token\": {\"id\": 35, \"symbol\": \"LINK\", \"name\": \"link\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 2.655e-06, \"token\": {\"id\": 36, \"symbol\": \"BONK\", \"name\": \"bonk\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 4.251e-06, \"token\": {\"id\": 37, \"symbol\": \"SHIB\", \"name\": \"shib\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 1.074, \"token\": {\"id\": 38, \"symbol\": \"TRUMP\", \"name\": \"trump\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 3.431, \"token\": {\"id\": 39, \"symbol\": \"NEAR\", \"name\": \"near\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 0.2018, \"token\": {\"id\": 40, \"symbol\": \"KAITO\", \"name\": \"kaito\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 0.4045, \"token\": {\"id\": 41, \"symbol\": \"MNT\", \"name\": \"mnt\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 0.3171, \"token\": {\"id\": 42, \"symbol\": \"IP\", \"name\": \"ip\"}, \"lastUpdatedBlock\": {\"block\": 42937824, \"block_ts\": \"2026-07-06T07:54:16.79876Z\"}}, {\"priceUsd\": 0.5114, \"token\": {\"id\": 43, \"symbol\": \"VIRTUAL\", \"name\": \"virtual\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 71.593, \"token\": {\"id\": 44, \"symbol\": \"HYPE\", \"name\": \"hype\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 943.61, \"token\": {\"id\": 45, \"symbol\": \"ZEC\", \"name\": \"zec\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 0.8454, \"token\": {\"id\": 46, \"symbol\": \"PURR\", \"name\": \"purr\"}, \"lastUpdatedBlock\": {\"block\": 33571896, \"block_ts\": \"2025-12-12T13:09:58.809278Z\"}}, {\"priceUsd\": 29.79, \"token\": {\"id\": 47, \"symbol\": \"MON\", \"name\": \"mon\"}, \"lastUpdatedBlock\": {\"block\": 33571896, \"block_ts\": \"2025-12-12T13:09:58.809278Z\"}}, {\"priceUsd\": 459.99, \"token\": {\"id\": 48, \"symbol\": \"FARTCOIN\", \"name\": \"fartcoin\"}, \"lastUpdatedBlock\": {\"block\": 33571896, \"block_ts\": \"2025-12-12T13:09:58.809278Z\"}}, {\"priceUsd\": 0.0003876, \"token\": {\"id\": 49, \"symbol\": \"NIBI\", \"name\": \"nibi\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 656760.23, \"token\": {\"id\": 50, \"symbol\": \"POKEMON\", \"name\": \"pokemon-card-index\"}, \"lastUpdatedBlock\": {\"block\": 48818640, \"block_ts\": \"2026-10-31T08:18:59.407034Z\"}}, {\"priceUsd\": 1482, \"token\": {\"id\": 51, \"symbol\": null, \"name\": \"watch-index\"}, \"lastUpdatedBlock\": {\"block\": 48270207, \"block_ts\": \"2026-10-21T18:41:36.421727Z\"}}, {\"priceUsd\": 1584, \"token\": {\"id\": 52, \"symbol\": null, \"name\": \"rolex\"}, \"lastUpdatedBlock\": {\"block\": 49452944, \"block_ts\": \"2026-11-11T13:31:30.758378Z\"}}, {\"priceUsd\": 2139, \"token\": {\"id\": 53, \"symbol\": null, \"name\": \"patek-phillippe\"}, \"lastUpdatedBlock\": {\"block\": 49452944, \"block_ts\": \"2026-11-11T13:31:30.758378Z\"}}, {\"priceUsd\": 1938, \"token\": {\"id\": 54, \"symbol\": \"AUDEMARS\", \"name\": \"audemars-piguet\"}, \"lastUpdatedBlock\": {\"block\": 49452944, \"block_ts\": \"2026-11-11T13:31:30.758378Z\"}}, {\"priceUsd\": 1377, \"token\": {\"id\": 55, \"symbol\": null, \"name\": \"omega\"}, \"lastUpdatedBlock\": {\"block\": 49452944, \"block_ts\": \"2026-11-11T13:31:30.758378Z\"}}, {\"priceUsd\": 1687, \"token\": {\"id\": 56, \"symbol\": null, \"name\": \"cartier\"}, \"lastUpdatedBlock\": {\"block\": 49452944, \"block_ts\": \"2026-11-11T13:31:30.758378Z\"}}, {\"priceUsd\": 1097, \"token\": {\"id\": 57, \"symbol\": null, \"name\": \"breitling\"}, \"lastUpdatedBlock\": {\"block\": 48660079, \"block_ts\": \"2026-10-28T13:31:26.105092Z\"}}, {\"priceUsd\": 936, \"token\": {\"id\": 58, \"symbol\": null, \"name\": \"tudor\"}, \"lastUpdatedBlock\": {\"block\": 48660079, \"block_ts\": \"2026-10-28T13:31:26.105092Z\"}}, {\"priceUsd\": 688.245, \"token\": {\"id\": 59, \"symbol\": \"QQQ\", \"name\": \"qqq\"}, \"lastUpdatedBlock\": {\"block\": 49526797, \"block_ts\": \"2026-11-12T20:59:53.871411Z\"}}, {\"priceUsd\": 756.93, \"token\": {\"id\": 60, \"symbol\": \"SPY\", \"name\": \"spy\"}, \"lastUpdatedBlock\": {\"block\": 49526800, \"block_ts\": \"2026-11-12T20:59:58.523547Z\"}}, {\"priceUsd\": 166.065, \"token\": {\"id\": 61, \"symbol\": \"NVDA\", \"name\": \"nvda\"}, \"lastUpdatedBlock\": {\"block\": 49526800, \"block_ts\": \"2026-11-12T20:59:58.523547Z\"}}, {\"priceUsd\": 585.69, \"token\": {\"id\": 62, \"symbol\": \"AMD\", \"name\": \"amd\"}, \"lastUpdatedBlock\": {\"block\": 49526793, \"block_ts\": \"2026-11-12T20:59:47.77893Z\"}}, {\"priceUsd\": 61.17, \"token\": {\"id\": 63, \"symbol\": \"INTC\", \"name\": \"intc\"}, \"lastUpdatedBlock\": {\"block\": 49526802, \"block_ts\": \"2026-11-12T21:00:01.650619Z\"}}, {\"priceUsd\": 522.9, \"token\": {\"id\": 64, \"symbol\": \"MSFT\", \"name\": \"msft\"}, \"lastUpdatedBlock\": {\"block\": 49526799, \"block_ts\": \"2026-11-12T20:59:57.061589Z\"}}, {\"priceUsd\": 354.755, \"token\": {\"id\": 65, \"symbol\": \"AAPL\", \"name\": \"aapl\"}, \"lastUpdatedBlock\": {\"block\": 49526794, \"block_ts\": \"2026-11-12T20:59:49.28504Z\"}}, {\"priceUsd\": 298.805, \"token\": {\"id\": 66, \"symbol\": \"GOOGL\", \"name\": \"googl\"}, \"lastUpdatedBlock\": {\"block\": 49526797, \"block_ts\": \"2026-11-12T20:59:53.871411Z\"}}, {\"priceUsd\": 267.41, \"token\": {\"id\": 67, \"symbol\": \"AMZN\", \"name\": \"amzn\"}, \"lastUpdatedBlock\": {\"block\": 49526797, \"block_ts\": \"2026-11-12T20:59:53.871411Z\"}}, {\"priceUsd\": 623.4, \"token\": {\"id\": 68, \"symbol\": \"META\", \"name\": \"meta\"}, \"lastUpdatedBlock\": {\"block\": 49526799, \"block_ts\": \"2026-11-12T20:59:57.061589Z\"}}, {\"priceUsd\": 363.94, \"token\": {\"id\": 69, \"symbol\": \"AVGO\", \"name\": \"avgo\"}, \"lastUpdatedBlock\": {\"block\": 49526799, \"block_ts\": \"2026-11-12T20:59:57.061589Z\"}}, {\"priceUsd\": 397.465, \"token\": {\"id\": 70, \"symbol\": \"TSLA\", \"name\": \"tsla\"}, \"lastUpdatedBlock\": {\"block\": 49526798, \"block_ts\": \"2026-11-12T20:59:55.452492Z\"}}, {\"priceUsd\": 589.3, \"token\": {\"id\": 71, \"symbol\": \"BRK.B\", \"name\": \"brk-b\"}, \"lastUpdatedBlock\": {\"block\": 49526798, \"block_ts\": \"2026-11-12T20:59:55.452492Z\"}}, {\"priceUsd\": 130.64, \"token\": {\"id\": 72, \"symbol\": \"COIN\", \"name\": \"coin\"}, \"lastUpdatedBlock\": {\"block\": 49526797, \"block_ts\": \"2026-11-12T20:59:53.871411Z\"}}, {\"priceUsd\": 342.895, \"token\": {\"id\": 73, \"symbol\": \"JPM\", \"name\": \"jpm\"}, \"lastUpdatedBlock\": {\"block\": 49526799, \"block_ts\": \"2026-11-12T20:59:57.061589Z\"}}, {\"priceUsd\": 171.61, \"token\": {\"id\": 74, \"symbol\": \"PLTR\", \"name\": \"pltr\"}, \"lastUpdatedBlock\": {\"block\": 49526800, \"block_ts\": \"2026-11-12T20:59:58.523547Z\"}}, {\"priceUsd\": 9.84, \"token\": {\"id\": 75, \"symbol\": \"QBTS\", \"name\": \"qbts\"}, \"lastUpdatedBlock\": {\"block\": 49526799, \"block_ts\": \"2026-11-12T20:59:57.061589Z\"}}, {\"priceUsd\": 5.825, \"token\": {\"id\": 76, \"symbol\": \"QUBT\", \"name\": \"qubt\"}, \"lastUpdatedBlock\": {\"block\": 49526798, \"block_ts\": \"2026-11-12T20:59:55.452492Z\"}}, {\"priceUsd\": 3899.39559, \"token\": {\"id\": 77, \"symbol\": \"XAU\", \"name\": \"xau-usd\"}, \"lastUpdatedBlock\": {\"block\": 49548840, \"block_ts\": \"2026-11-13T06:23:45.774447Z\"}}, {\"priceUsd\": 50.04254, \"token\": {\"id\": 78, \"symbol\": \"XAG\", \"name\": \"xag-usd\"}, \"lastUpdatedBlock\": {\"block\": 49548840, \"block_ts\": \"2026-11-13T06:23:45.774447Z\"}}, {\"priceUsd\": 1526.57772, \"token\": {\"id\": 79, \"symbol\": \"XPT\", \"name\": \"xpt-usd\"}, \"lastUpdatedBlock\": {\"block\": 49548840, \"block_ts\": \"2026-11-13T06:23:45.774447Z\"}}, {\"priceUsd\": 1007.66836, \"token\": {\"id\": 80, \"symbol\": \"XPD\", \"name\": \"xpd-usd\"}, \"lastUpdatedBlock\": {\"block\": 49548842, \"block_ts\": \"2026-11-13T06:23:48.81473Z\"}}, {\"priceUsd\": 84.837, \"token\": {\"id\": 81, \"symbol\": \"WTI\", \"name\": \"wti-usd\"}, \"lastUpdatedBlock\": {\"block\": 43777523, \"block_ts\": \"2026-07-31T11:36:13.252236Z\"}}, {\"priceUsd\": 96.03, \"token\": {\"id\": 82, \"symbol\": \"XBR\", \"name\": \"xbr-usd\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}, {\"priceUsd\": 3.30514074, \"token\": {\"id\": 83, \"symbol\": \"NG\", \"name\": \"ng-usd\"}, \"lastUpdatedBlock\": {\"block\": 49548718, \"block_ts\": \"2026-11-13T06:20:38.477784Z\"}}, {\"priceUsd\": 25.645, \"token\": {\"id\": 84, \"symbol\": \"GME\", \"name\": \"gme\"}, \"lastUpdatedBlock\": {\"block\": 49526800, \"block_ts\": \"2026-11-12T20:59:58.523547Z\"}}, {\"priceUsd\": 2183.43, \"token\": {\"id\": 85, \"symbol\": null, \"name\": \"pokemon-psa-10-index\"}, \"lastUpdatedBlock\": {\"block\": 48268587, \"block_ts\": \"2026-10-21T18:00:09.234607Z\"}}, {\"priceUsd\": 140.17, \"token\": {\"id\": 86, \"symbol\": \"SPCX\", \"name\": \"spcx\"}, \"lastUpdatedBlock\": {\"block\": 49526795, \"block_ts\": \"2026-11-12T20:59:50.762644Z\"}}]}}}"
+    },
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {},
+      "request": {
+        "query": "query { oneClickTrading { enabled chainId contractAddress } }",
+        "variables": {}
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"data\": {\"oneClickTrading\": {\"enabled\": true, \"chainId\": \"cataclysm-1\", \"contractAddress\": \"nibi1syntheticfixture\"}}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmos/base/tendermint/v1beta1/blocks/latest?_sai_query=<NONCE>",
+      "headers": {},
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"block\": {\"header\": {\"height\": \"50407230\", \"chain_id\": \"cataclysm-1\", \"time\": \"<RISK-TIME>\"}}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmwasm/wasm/v1/contract/nibi1syntheticfixture/smart/eyJnZXRfYmFzZV9zaXplX3NlZWRfc3RhdHVzIjp7fX0%3D?_sai_query=<NONCE>",
+      "headers": {
+        "x-cosmos-block-height": "50407230"
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ],
+        [
+          "grpc-metadata-x-cosmos-block-height",
+          "50407230"
+        ]
+      ],
+      "response": "{\"data\": \"complete\"}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmwasm/wasm/v1/contract/nibi1syntheticfixture/smart/eyJsaXZlX3RyYWRlc19ieV91c2VyIjp7InRyYWRlciI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSIsInN0YXJ0X2FmdGVyIjpudWxsLCJsaW1pdCI6MTAwfX0%3D?_sai_query=<NONCE>",
+      "headers": {
+        "x-cosmos-block-height": "50407230"
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ],
+        [
+          "grpc-metadata-x-cosmos-block-height",
+          "50407230"
+        ]
+      ],
+      "response": "{\"data\": [{\"trade_index\": 0}, {\"trade_index\": 1}, {\"trade_index\": 4}]}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmwasm/wasm/v1/contract/nibi1syntheticfixture/smart/eyJnZXRfdHJhZGUiOnsidHJhZGVyIjoiMHgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExIiwiaW5kZXgiOjB9fQ%3D%3D?_sai_query=<NONCE>",
+      "headers": {
+        "x-cosmos-block-height": "50407230"
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ],
+        [
+          "grpc-metadata-x-cosmos-block-height",
+          "50407230"
+        ]
+      ],
+      "response": "{\"data\": {\"trade\": {\"user\": \"nibi1syntheticoverviewfixture\", \"user_trade_index\": \"UserTradeIndex(0)\", \"market_index\": \"MarketIndex(0)\", \"collateral_index\": \"TokenIndex(1)\", \"long\": true, \"is_open\": true, \"trade_type\": \"trade\", \"collateral_amount\": \"1000000\", \"leverage\": \"1\", \"open_price\": \"100\", \"tp\": \"112.5\", \"sl\": \"75\"}, \"liquidation_price\": \"50\"}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmwasm/wasm/v1/contract/nibi1syntheticfixture/smart/eyJnZXRfbWFya2V0Ijp7ImluZGV4IjoiTWFya2V0SW5kZXgoMCkifX0%3D?_sai_query=<NONCE>",
+      "headers": {
+        "x-cosmos-block-height": "50407230"
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ],
+        [
+          "grpc-metadata-x-cosmos-block-height",
+          "50407230"
+        ]
+      ],
+      "response": "{\"data\": {\"base\": \"TokenIndex(3)\", \"quote\": \"TokenIndex(0)\", \"group_index\": \"GroupIndex(0)\"}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmwasm/wasm/v1/contract/nibi1syntheticfixture/smart/eyJnZXRfb3JhY2xlX2FkZHJlc3MiOnt9fQ%3D%3D?_sai_query=<NONCE>",
+      "headers": {
+        "x-cosmos-block-height": "50407230"
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ],
+        [
+          "grpc-metadata-x-cosmos-block-height",
+          "50407230"
+        ]
+      ],
+      "response": "{\"data\": \"nibi1oraclefixture\"}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmwasm/wasm/v1/contract/nibi1oraclefixture/smart/eyJnZXRfZXhjaGFuZ2VfcmF0ZV9zdGFtcGVkIjp7ImJhc2UiOjMsInF1b3RlIjowfX0%3D?_sai_query=<NONCE>",
+      "headers": {
+        "x-cosmos-block-height": "50407230"
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ],
+        [
+          "grpc-metadata-x-cosmos-block-height",
+          "50407230"
+        ]
+      ],
+      "response": "{\"data\": {\"rate\": {\"base_per_quote\": \"110\", \"quote_price_usd\": \"1\", \"base_last_update_time\": <MARK-SECONDS:0>, \"quote_last_update_time\": <MARK-SECONDS:-3>}, \"base\": {\"price_block\": 50407193, \"price_block_time_ms\": <MARK-MILLIS:0>}, \"quote\": {\"price_block\": 50407192, \"price_block_time_ms\": <MARK-MILLIS:-3>}}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmwasm/wasm/v1/contract/nibi1syntheticfixture/smart/eyJnZXRfZ3JvdXAiOnsiaW5kZXgiOiJHcm91cEluZGV4KDApIn19?_sai_query=<NONCE>",
+      "headers": {
+        "x-cosmos-block-height": "50407230"
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ],
+        [
+          "grpc-metadata-x-cosmos-block-height",
+          "50407230"
+        ]
+      ],
+      "response": "{\"data\": {\"stale_price_expiration_secs\": 300}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmwasm/wasm/v1/contract/nibi1syntheticfixture/smart/eyJnZXRfdHJhZGUiOnsidHJhZGVyIjoiMHgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExIiwiaW5kZXgiOjF9fQ%3D%3D?_sai_query=<NONCE>",
+      "headers": {
+        "x-cosmos-block-height": "50407230"
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ],
+        [
+          "grpc-metadata-x-cosmos-block-height",
+          "50407230"
+        ]
+      ],
+      "response": "{\"data\": {\"trade\": {\"user\": \"nibi1syntheticoverviewfixture\", \"user_trade_index\": \"UserTradeIndex(1)\", \"market_index\": \"MarketIndex(20)\", \"collateral_index\": \"TokenIndex(1)\", \"long\": true, \"is_open\": true, \"trade_type\": \"trade\", \"collateral_amount\": \"2000000\", \"leverage\": \"1\", \"open_price\": \"100\", \"tp\": \"8.75\", \"sl\": \"12.5\"}, \"liquidation_price\": \"50\"}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmwasm/wasm/v1/contract/nibi1syntheticfixture/smart/eyJnZXRfbWFya2V0Ijp7ImluZGV4IjoiTWFya2V0SW5kZXgoMjApIn19?_sai_query=<NONCE>",
+      "headers": {
+        "x-cosmos-block-height": "50407230"
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ],
+        [
+          "grpc-metadata-x-cosmos-block-height",
+          "50407230"
+        ]
+      ],
+      "response": "{\"data\": {\"base\": \"TokenIndex(21)\", \"quote\": \"TokenIndex(0)\", \"group_index\": \"GroupIndex(0)\"}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmwasm/wasm/v1/contract/nibi1oraclefixture/smart/eyJnZXRfZXhjaGFuZ2VfcmF0ZV9zdGFtcGVkIjp7ImJhc2UiOjIxLCJxdW90ZSI6MH19?_sai_query=<NONCE>",
+      "headers": {
+        "x-cosmos-block-height": "50407230"
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ],
+        [
+          "grpc-metadata-x-cosmos-block-height",
+          "50407230"
+        ]
+      ],
+      "response": "{\"data\": {\"rate\": {\"base_per_quote\": \"110\", \"quote_price_usd\": \"1\", \"base_last_update_time\": <MARK-SECONDS:0>, \"quote_last_update_time\": <MARK-SECONDS:-3>}, \"base\": {\"price_block\": 50407193, \"price_block_time_ms\": <MARK-MILLIS:0>}, \"quote\": {\"price_block\": 50407192, \"price_block_time_ms\": <MARK-MILLIS:-3>}}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmwasm/wasm/v1/contract/nibi1syntheticfixture/smart/eyJnZXRfdHJhZGUiOnsidHJhZGVyIjoiMHgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExIiwiaW5kZXgiOjR9fQ%3D%3D?_sai_query=<NONCE>",
+      "headers": {
+        "x-cosmos-block-height": "50407230"
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ],
+        [
+          "grpc-metadata-x-cosmos-block-height",
+          "50407230"
+        ]
+      ],
+      "response": "{\"data\": {\"trade\": {\"user\": \"nibi1syntheticoverviewfixture\", \"user_trade_index\": \"UserTradeIndex(4)\", \"market_index\": \"MarketIndex(0)\", \"collateral_index\": \"TokenIndex(1)\", \"long\": true, \"is_open\": true, \"trade_type\": \"trade\", \"collateral_amount\": \"3000000\", \"leverage\": \"1\", \"open_price\": \"100\", \"tp\": \"112.5\", \"sl\": \"75\"}, \"liquidation_price\": \"50\"}}"
+    },
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {},
+      "request": {
+        "query": "\nquery($trader:String!, $limit:Int!, $offset:Int!) {\n  perp {\n    marketOrders(where:{trader:$trader,status:pending_exec}, limit:$limit, offset:$offset) {\n      sequence tradeId side perpMarketId status collateralAmount orderReqBlock orderReqBlockTs\n      orderReqTxHash orderReqEvmTxHash\n    }\n  }\n}\n",
+        "variables": {
+          "trader": "0x1111111111111111111111111111111111111111",
+          "limit": 100,
+          "offset": 0
+        }
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"data\": {\"perp\": {\"marketOrders\": [{\"sequence\": 400, \"tradeId\": 10, \"side\": \"open\", \"perpMarketId\": 0, \"status\": \"pending_exec\", \"collateralAmount\": 5000000, \"orderReqBlock\": 41148706, \"orderReqBlockTs\": \"2026-05-21T12:05:00+00:00\", \"orderReqTxHash\": \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\", \"orderReqEvmTxHash\": null}]}}}"
+    }
+  ],
+  "ws": [
+    {
+      "path": "<SCOPE>/query",
+      "steps": [
+        {
+          "receive": "{\"type\":\"connection_init\"}"
+        },
+        {
+          "send": "{\"type\": \"connection_ack\"}"
+        },
+        {
+          "receive": "{\"id\":\"1\",\"type\":\"subscribe\",\"payload\":{\"query\":\"subscription($user:String!) { userBalances(where:{user:$user}) { amount usd_value lastUpdatedBlock token_info { name symbol decimals type } } }\",\"variables\":{\"user\":\"0x1111111111111111111111111111111111111111\"}}}"
+        },
+        {
+          "send": "{\"id\": \"1\", \"type\": \"next\", \"payload\": {\"data\": {\"userBalances\": [{\"amount\": \"512832363183\", \"usd_value\": 189.5428414324368, \"lastUpdatedBlock\": 50011631, \"token_info\": {\"name\": \"Nibiru\", \"symbol\": \"NIBI\", \"decimals\": 6, \"type\": \"bank\"}}, {\"amount\": \"0\", \"usd_value\": 0, \"lastUpdatedBlock\": 50405256, \"token_info\": {\"name\": \"USDC (Sai Teller)\", \"symbol\": \"USDC\", \"decimals\": 6, \"type\": \"erc20\"}}, {\"amount\": \"22091064\", \"usd_value\": 22.091064, \"lastUpdatedBlock\": 49819589, \"token_info\": {\"name\": \"USDC Credits on Sai\", \"symbol\": \"USDC\", \"decimals\": 6, \"type\": \"sai\"}}, {\"amount\": \"150813685\", \"usd_value\": 150.813685, \"lastUpdatedBlock\": 49819589, \"token_info\": {\"name\": \"USDC on Sai\", \"symbol\": \"USDC\", \"decimals\": 6, \"type\": \"sai\"}}, {\"amount\": \"12125000\", \"usd_value\": 12.125, \"lastUpdatedBlock\": 50407230, \"token_info\": {\"type\": \"sai\", \"name\": \"USDC Unsettled on Sai\"}}]}}}"
+        }
+      ],
+      "protocol": "graphql-transport-ws"
+    }
+  ],
+  "actions": [
+    {
+      "args": [
+        "account",
+        "overview",
+        "--json"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"addr\": \"0x1111111111111111111111111111111111111111\", \"addrSource\": \"session\", \"balances\": {\"fetchedAt\": \"<CLOCK>\", \"data\": {\"balance\": {\"usd\": 150.813685, \"sourceBlock\": 49819589, \"sourceAt\": \"<CLOCK>\", \"sourceAgeSeconds\": null, \"sourceAtBasis\": \"fetchedAt\", \"stale\": null}, \"credits\": {\"usd\": 22.091064, \"sourceBlock\": 49819589, \"sourceAt\": \"<CLOCK>\", \"sourceAgeSeconds\": null, \"sourceAtBasis\": \"fetchedAt\", \"stale\": null}, \"unsettled\": {\"usd\": 12.125, \"sourceBlock\": 50407230, \"sourceAt\": \"<CLOCK>\", \"sourceAgeSeconds\": null, \"sourceAtBasis\": \"fetchedAt\", \"stale\": null}}, \"source\": {\"endpoint\": \"ws://<WS>\", \"matchesKeeper\": false}, \"warning\": \"Balance WebSocket is independent. These funds may be on a different chain.\"}, \"positions\": {\"fetchedAt\": \"<CLOCK>\", \"data\": {\"items\": [{\"id\": 0, \"marketId\": 0, \"market\": \"BTC\", \"side\": \"long\", \"collateralToken\": \"USDC\", \"collateralTokenId\": 1, \"collateralBaseUnits\": 1000000, \"collateralUsd\": 1.0, \"leverage\": 1.0, \"sizeUsd\": 1.0, \"quoteToken\": \"uusd\", \"quoteTokenId\": 0, \"takeProfitPriceUsd\": 112.5, \"stopLossPriceUsd\": 75.0, \"entryPriceUsd\": 100.0, \"markPriceUsd\": 110.0, \"unrealizedPnlUsd\": 0.1, \"unrealizedPnlPercent\": 10.0, \"unrealizedPnlBasis\": \"grossBeforeFees\", \"liquidationPriceUsd\": 50.0, \"liquidationDistancePercent\": 54.54545454545455, \"takeProfitDistancePercent\": 2.272727272727273, \"stopLossDistancePercent\": 31.818181818181817, \"riskStatus\": \"verified\", \"afterHoursLeverageAdjustmentPending\": false, \"riskSource\": {\"fetchedAt\": \"<CLOCK>\", \"sourceBlock\": 50407230, \"sourceAt\": \"<RISK-TIME>\", \"sourceAgeSeconds\": <DURATION>}, \"liquidationPriceQuote\": 50.0, \"markSource\": {\"sourceBlock\": 50407193, \"sourceAt\": \"<MARK-TIME>\", \"sourceAgeSeconds\": <DURATION>, \"queryBlock\": 50407230, \"fetchedAt\": \"<CLOCK>\", \"base\": {\"sourceBlock\": 50407193, \"sourceAt\": \"<MARK-TIME>\", \"sourceAgeSeconds\": <DURATION>}, \"quote\": null}, \"fetchedAt\": \"<CLOCK>\", \"sourceBlock\": 41148706, \"sourceAt\": \"2026-05-16T01:02:42.327620+00:00\", \"sourceAgeSeconds\": <DURATION>}, {\"id\": 1, \"marketId\": 20, \"market\": \"ARB\", \"side\": \"long\", \"collateralToken\": \"USDC\", \"collateralTokenId\": 1, \"collateralBaseUnits\": 2000000, \"collateralUsd\": 2.0, \"leverage\": 1.0, \"sizeUsd\": 2.0, \"quoteToken\": \"uusd\", \"quoteTokenId\": 0, \"takeProfitPriceUsd\": 8.75, \"stopLossPriceUsd\": 12.5, \"entryPriceUsd\": 100.0, \"markPriceUsd\": 110.0, \"unrealizedPnlUsd\": 0.2, \"unrealizedPnlPercent\": 10.0, \"unrealizedPnlBasis\": \"grossBeforeFees\", \"liquidationPriceUsd\": 50.0, \"liquidationDistancePercent\": 54.54545454545455, \"takeProfitDistancePercent\": -92.04545454545455, \"stopLossDistancePercent\": 88.63636363636364, \"riskStatus\": \"verified\", \"afterHoursLeverageAdjustmentPending\": false, \"riskSource\": {\"fetchedAt\": \"<CLOCK>\", \"sourceBlock\": 50407230, \"sourceAt\": \"<RISK-TIME>\", \"sourceAgeSeconds\": <DURATION>}, \"liquidationPriceQuote\": 50.0, \"markSource\": {\"sourceBlock\": 50407193, \"sourceAt\": \"<MARK-TIME>\", \"sourceAgeSeconds\": <DURATION>, \"queryBlock\": 50407230, \"fetchedAt\": \"<CLOCK>\", \"base\": {\"sourceBlock\": 50407193, \"sourceAt\": \"<MARK-TIME>\", \"sourceAgeSeconds\": <DURATION>}, \"quote\": null}, \"fetchedAt\": \"<CLOCK>\", \"sourceBlock\": 41313029, \"sourceAt\": \"2026-05-20T15:56:32.808107+00:00\", \"sourceAgeSeconds\": <DURATION>}, {\"id\": 4, \"marketId\": 0, \"market\": \"BTC\", \"side\": \"long\", \"collateralToken\": \"USDC\", \"collateralTokenId\": 1, \"collateralBaseUnits\": 3000000, \"collateralUsd\": 3.0, \"leverage\": 1.0, \"sizeUsd\": 3.0, \"quoteToken\": \"uusd\", \"quoteTokenId\": 0, \"takeProfitPriceUsd\": 112.5, \"stopLossPriceUsd\": 75.0, \"entryPriceUsd\": 100.0, \"markPriceUsd\": 110.0, \"unrealizedPnlUsd\": 0.3, \"unrealizedPnlPercent\": 10.0, \"unrealizedPnlBasis\": \"grossBeforeFees\", \"liquidationPriceUsd\": 50.0, \"liquidationDistancePercent\": 54.54545454545455, \"takeProfitDistancePercent\": 2.272727272727273, \"stopLossDistancePercent\": 31.818181818181817, \"riskStatus\": \"verified\", \"afterHoursLeverageAdjustmentPending\": false, \"riskSource\": {\"fetchedAt\": \"<CLOCK>\", \"sourceBlock\": 50407230, \"sourceAt\": \"<RISK-TIME>\", \"sourceAgeSeconds\": <DURATION>}, \"liquidationPriceQuote\": 50.0, \"markSource\": {\"sourceBlock\": 50407193, \"sourceAt\": \"<MARK-TIME>\", \"sourceAgeSeconds\": <DURATION>, \"queryBlock\": 50407230, \"fetchedAt\": \"<CLOCK>\", \"base\": {\"sourceBlock\": 50407193, \"sourceAt\": \"<MARK-TIME>\", \"sourceAgeSeconds\": <DURATION>}, \"quote\": null}, \"fetchedAt\": \"<CLOCK>\", \"sourceBlock\": 41148706, \"sourceAt\": \"2026-05-16T01:02:42.327620+00:00\", \"sourceAgeSeconds\": <DURATION>}], \"unrealizedPnlUsd\": 0.6, \"unrealizedPnlBasis\": \"grossBeforeFees\"}, \"membership\": {\"status\": \"verified\", \"fetchedAt\": \"<CLOCK>\", \"sourceBlock\": 50407230, \"sourceAt\": \"<RISK-TIME>\", \"sourceAgeSeconds\": <DURATION>}}, \"pendingOrders\": {\"fetchedAt\": \"<CLOCK>\", \"data\": [{\"id\": 2, \"marketId\": 0, \"market\": \"BTC\", \"side\": \"long\", \"collateralToken\": \"USDC\", \"collateralTokenId\": 1, \"collateralBaseUnits\": 12000000, \"collateralUsd\": 12.0, \"leverage\": 4.0, \"sizeUsd\": 48.0, \"quoteToken\": \"uusd\", \"quoteTokenId\": 0, \"takeProfitPriceUsd\": 112.5, \"stopLossPriceUsd\": 75.0, \"orderType\": \"limit\", \"triggerPriceUsd\": 80.0, \"fetchedAt\": \"<CLOCK>\", \"sourceBlock\": 41148706, \"sourceAt\": \"2026-05-16T01:02:42.327620+00:00\", \"sourceAgeSeconds\": <DURATION>}, {\"id\": 3, \"marketId\": 20, \"market\": \"ARB\", \"side\": \"short\", \"collateralToken\": \"USDC\", \"collateralTokenId\": 1, \"collateralBaseUnits\": 10000000, \"collateralUsd\": 10.0, \"leverage\": 2.0, \"sizeUsd\": 20.0, \"quoteToken\": \"uusd\", \"quoteTokenId\": 0, \"takeProfitPriceUsd\": 8.75, \"stopLossPriceUsd\": 12.5, \"orderType\": \"stop\", \"triggerPriceUsd\": 8.0, \"fetchedAt\": \"<CLOCK>\", \"sourceBlock\": 41313029, \"sourceAt\": \"2026-05-20T15:56:32.808107+00:00\", \"sourceAgeSeconds\": <DURATION>}]}, \"queuedMarketOrders\": {\"fetchedAt\": \"<CLOCK>\", \"data\": [{\"sequence\": 400, \"tradeId\": 10, \"action\": \"open\", \"marketId\": 0, \"status\": \"pending_exec\", \"collateralBaseUnits\": 5000000, \"requestTxHash\": \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\", \"requestEvmTxHash\": null, \"fetchedAt\": \"<CLOCK>\", \"sourceBlock\": 41148706, \"sourceAt\": \"2026-05-21T12:05:00+00:00\", \"sourceAgeSeconds\": <DURATION>}]}, \"prices\": {\"fetchedAt\": \"<CLOCK>\", \"data\": []}, \"blockingIntents\": {\"fetchedAt\": \"<CLOCK>\", \"data\": [{\"intentKey\": \"parity-close-7\", \"kind\": \"CLOSE_POSITION\", \"status\": \"unknown\", \"scope\": \"allTrades\", \"tradeId\": \"7\", \"sourceAt\": \"2000-01-01T00:00:00+00:00\", \"sourceAgeSeconds\": <DURATION>}]}, \"session\": {\"fetchedAt\": \"<CLOCK>\", \"data\": {\"connected\": true, \"expiresAt\": \"2099-01-01T01:00:00Z\", \"expired\": false, \"endpointMatches\": true, \"sourceAt\": \"2000-01-01T00:00:00+00:00\", \"sourceAgeSeconds\": <DURATION>}}}\n",
+        "stderr": "",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [
+    {
+      "sessions": [
+        {
+          "token": "fixture.eyJpYXQiOjk0NjY4NDgwMH0=.signature",
+          "evmAddress": "0x1111111111111111111111111111111111111111",
+          "expiresAt": "2099-01-01T01:00:00Z",
+          "endpoint": "http://<HTTP><SCOPE>/query",
+          "keyName": "fixture"
+        }
+      ],
+      "ledger": true,
+      "accepted_blockers": false,
+      "disable_logs": false,
+      "malformed_expiry": null
+    }
+  ],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    },
+    {
+      "path": "sai/logs",
+      "mode": 448
+    },
+    {
+      "path": "sai/logs/.endpoint-key",
+      "mode": 384,
+      "bytes": "qrzugxRJUwJD9vQBtOoJAN2FtWFNCW9hsg0PfEHRel8="
+    },
+    {
+      "path": "sai/logs/.endpoint-key.lock",
+      "mode": 384,
+      "text": ""
+    },
+    {
+      "path": "sai/logs/.pruned",
+      "mode": 384,
+      "text": ""
+    },
+    {
+      "path": "sai/logs/cli-2026-12-11.jsonl",
+      "mode": 384,
+      "text": "{\"schema\":2,\"ts\":\"<CLOCK>\",\"level\":\"info\",\"event\":\"session.saved\",\"surface\":\"cli\",\"pid\":92,\"version\":\"0.4.0\",\"runId\":\"20daa9a846704dac972b2061266eff25\",\"seq\":1,\"addr\":\"0x1111111111111111111111111111111111111111\",\"expiresAt\":\"2099-01-01T01:00:00Z\",\"endpoint\":\"http://<HTTP>\",\"connectedAccounts\":1}\n{\"schema\":2,\"ts\":\"<CLOCK>\",\"level\":\"info\",\"event\":\"intent.reserved\",\"surface\":\"cli\",\"pid\":92,\"version\":\"0.4.0\",\"runId\":\"20daa9a846704dac972b2061266eff25\",\"seq\":2,\"intentKey\":\"parity-close-7\",\"kind\":\"CLOSE_POSITION\",\"status\":\"unknown\",\"addr\":\"0x1111111111111111111111111111111111111111\",\"tradeId\":\"7\",\"endpoint\":\"http://<HTTP>\",\"endpointId\":\"h1_7334f13ce879f8a6e21dee58d10cdb85a8608266df0340d1c27410f17b6b4085\"}\n"
+    },
+    {
+      "path": "sai/trader",
+      "mode": 448
+    },
+    {
+      "path": "sai/trader/intents.sqlite3",
+      "mode": 384,
+      "sql": "BEGIN TRANSACTION;\nCREATE TABLE intents (id TEXT PRIMARY KEY, endpoint TEXT NOT NULL, account TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, entity TEXT NOT NULL DEFAULT '', created_at REAL, keeper_status TEXT);\nINSERT INTO \"intents\" VALUES('parity-close-7','http://<HTTP><SCOPE>/query','0x1111111111111111111111111111111111111111','CLOSE_POSITION','unknown','7',946684800.0,NULL);\nCOMMIT;\nPRAGMA user_version=1;"
+    },
+    {
+      "path": "sai/trader/sessions.lock",
+      "mode": 436,
+      "text": ""
+    }
+  ],
+  "initialSeeds": 1,
+  "wire": [
+    "ws:init",
+    "ws:userBalancesWithBlock",
+    "overviewTrades",
+    "userIntents",
+    "tokenPricesUsd",
+    "oneClickTrading",
+    "lcd:latest",
+    "get_base_size_seed_status",
+    "live_trades_by_user",
+    "get_trade",
+    "get_market",
+    "get_oracle_address",
+    "get_exchange_rate_stamped",
+    "get_group",
+    "get_trade",
+    "get_market",
+    "get_exchange_rate_stamped",
+    "get_trade",
+    "pendingMarketOrders"
+  ],
+  "case": "account-overview-pnl-total",
+  "scenario": "overview-pnl-total",
+  "keeperPath": "/query"
+}

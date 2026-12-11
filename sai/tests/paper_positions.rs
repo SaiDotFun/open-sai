@@ -391,10 +391,8 @@ fn review_7_matches_live_base_unit_encoding_and_discriminators() {
         ],
     );
     let (endpoint, keeper) = keeper_with_price(6, 100.0);
-    let fixture: Value = serde_json::from_str(include_str!(
-        "../../cli/sai_cli/tests/fixtures/synthetic_protocol.json"
-    ))
-    .unwrap();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/synthetic_protocol.json")).unwrap();
     let live_trade = &fixture["account_positions_response"]["data"]["perp"]["trades"][0];
     assert!(live_trade["collateralAmount"].is_u64());
     let positions = read(&home, &["account", "positions", ACCOUNT], Some(&endpoint));

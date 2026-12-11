@@ -1,0 +1,137 @@
+{
+  "http": [
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {},
+      "request": {
+        "query": "query($user:String!, $key:String) { userIntents(where:{user:$user, intentKey:$key}, limit:50) { intentKey kind lifecycleStep execActor evmAddress nibiAddress txHash execBlock execBlockTs errorCode errorMsg } }",
+        "variables": {
+          "user": "0x1111111111111111111111111111111111111111",
+          "key": "parity-close-7"
+        }
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"data\": {\"userIntents\": []}}"
+    },
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {},
+      "request": {
+        "query": "query { oneClickTrading { enabled chainId contractAddress } }",
+        "variables": {}
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"data\": {\"oneClickTrading\": {\"enabled\": true, \"chainId\": \"cataclysm-1\", \"contractAddress\": \"nibi1syntheticfixture\"}}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmos/base/tendermint/v1beta1/node_info",
+      "headers": {},
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"default_node_info\": {\"network\": \"cataclysm-1\"}}"
+    }
+  ],
+  "ws": [
+    {
+      "path": "<SCOPE>/query",
+      "steps": [
+        {
+          "receive": "{\"type\":\"connection_init\"}"
+        },
+        {
+          "send": "{\"type\": \"connection_ack\"}"
+        }
+      ],
+      "protocol": "graphql-transport-ws"
+    }
+  ],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "doctor"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"schemaVersion\":1,\"generatedAt\":\"<CLOCK>\",\"sai\":{\"version\":\"<VERSION>\",\"install\":{\"kind\":\"installed\",\"path\":\"<BIN-DIR>\"}},\"overall\":\"pass\",\"checks\":[{\"id\":\"config\",\"status\":\"pass\",\"summary\":\"Config file settings are valid\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"install\",\"status\":\"pass\",\"summary\":\"sai <VERSION> installed\",\"fix\":null,\"changes\":[],\"details\":{\"version\":\"<VERSION>\",\"provenance\":{\"kind\":\"installed\",\"path\":\"<BIN-DIR>\"},\"onPath\":[],\"kind\":\"native\"},\"durationMs\":<DURATION>},{\"id\":\"version\",\"status\":\"pass\",\"summary\":\"sai <VERSION>; no release check is recorded yet\",\"fix\":null,\"changes\":[],\"details\":{\"installed\":\"<VERSION>\",\"latest\":null,\"checkedAt\":null,\"lastUpdate\":null},\"durationMs\":<DURATION>},{\"id\":\"home\",\"status\":\"pass\",\"summary\":\"<HOME>/sai and <HOME>/sai/trader are private\",\"fix\":null,\"changes\":[],\"details\":{\"path\":\"<HOME>/sai/trader\",\"saiHome\":\"<HOME>/sai\",\"looseModes\":[]},\"durationMs\":<DURATION>},{\"id\":\"logs\",\"status\":\"pass\",\"summary\":\"No logs yet at <HOME>/sai/logs; logging is off (logs.enabled)\",\"fix\":null,\"changes\":[],\"details\":{\"path\":\"<HOME>/sai/logs\",\"enabled\":false,\"keepDays\":14,\"files\":0},\"durationMs\":<DURATION>},{\"id\":\"session\",\"status\":\"pass\",\"summary\":\"Signed in as 0x1111\\u2026 until 2099-01-01T01:00:00Z\",\"fix\":null,\"changes\":[],\"details\":{\"addr\":\"0x1111111111111111111111111111111111111111\",\"expiresAt\":\"2099-01-01T01:00:00Z\",\"endpoint\":\"http://<HTTP>\",\"endpointMatches\":true},\"durationMs\":<DURATION>},{\"id\":\"intents\",\"status\":\"fixed\",\"summary\":\"Reconciled intent parity-close-7 with Keeper\",\"fix\":null,\"changes\":[\"reconciled intent parity-close-7 with Keeper\"],\"details\":{\"userVersion\":1,\"unknown\":0,\"blocking\":[],\"otherAccounts\":{\"unknown\":0,\"accounts\":0}},\"durationMs\":<DURATION>},{\"id\":\"keeper\",\"status\":\"pass\",\"summary\":\"http://<HTTP> answered in <DURATION>\",\"fix\":null,\"changes\":[],\"details\":{\"endpoint\":\"http://<HTTP>\",\"tradingEnabled\":true,\"chainId\":\"cataclysm-1\"},\"durationMs\":<DURATION>},{\"id\":\"websocket\",\"status\":\"pass\",\"summary\":\"ws://<WS> acknowledged in <DURATION>\",\"fix\":null,\"changes\":[],\"details\":{\"endpoint\":\"ws://<WS>\"},\"durationMs\":<DURATION>},{\"id\":\"lcd\",\"status\":\"pass\",\"summary\":\"http://<HTTP> answered in <DURATION> (matches Keeper chain cataclysm-1)\",\"fix\":null,\"changes\":[],\"details\":{\"endpoint\":\"http://<HTTP>\",\"matchesKeeperChain\":true},\"durationMs\":<DURATION>}]}\n",
+        "stderr": "",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [
+    {
+      "sessions": [
+        {
+          "token": "SYNTHETIC_NOT_A_REAL_TOKEN",
+          "evmAddress": "0x1111111111111111111111111111111111111111",
+          "expiresAt": "2099-01-01T01:00:00Z",
+          "endpoint": "http://<HTTP><SCOPE>/query"
+        }
+      ],
+      "ledger": true,
+      "accepted_blockers": false,
+      "disable_logs": true,
+      "malformed_expiry": null
+    }
+  ],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    },
+    {
+      "path": "sai/config.toml",
+      "mode": 384,
+      "text": "[logs]\nenabled = false\n"
+    },
+    {
+      "path": "sai/trader",
+      "mode": 448
+    },
+    {
+      "path": "sai/trader/intents.sqlite3",
+      "mode": 384,
+      "sql": "BEGIN TRANSACTION;\nCREATE TABLE intents (id TEXT PRIMARY KEY, endpoint TEXT NOT NULL, account TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, entity TEXT NOT NULL DEFAULT '', created_at REAL, keeper_status TEXT);\nINSERT INTO \"intents\" VALUES('parity-close-7','http://<HTTP><SCOPE>/query','0x1111111111111111111111111111111111111111','CLOSE_POSITION','unknown','7',946684800.0,NULL);\nCOMMIT;\nPRAGMA user_version=1;"
+    },
+    {
+      "path": "sai/trader/sessions.lock",
+      "mode": 436,
+      "text": ""
+    }
+  ],
+  "initialSeeds": 1,
+  "wire": [
+    "userIntents",
+    "oneClickTrading",
+    "node_info",
+    "ws:init"
+  ],
+  "case": "doctor-reconcile-absent-intent",
+  "scenario": "absent",
+  "keeperPath": "/query"
+}

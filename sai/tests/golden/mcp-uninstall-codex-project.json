@@ -1,0 +1,86 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "mcp",
+        "uninstall",
+        "codex",
+        "--scope",
+        "project"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>",
+        "CODEX_HOME": "<HOME>/.codex"
+      },
+      "output": {
+        "stdout": "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"codex (project): failed: Codex uses a project-level sai entry in this directory that overrides the user entry; edit or remove it in the project's .codex/config.toml, then run this again\",\"retryable\":false,\"hint\":\"sai mcp list\",\"details\":{\"results\":[{\"client\":\"codex\",\"action\":\"failed\",\"scope\":\"project\",\"command\":[\"<argument hidden 1 of 3>\",\"<argument hidden 2 of 3>\",\"<argument hidden 3 of 3>\"],\"args\":\"<hidden>\",\"error\":\"Codex uses a project-level sai entry in this directory that overrides the user entry; edit or remove it in the project's .codex/config.toml, then run this again\",\"changed\":false}],\"reconnectNeeded\":false}}}\n",
+        "stderr": "",
+        "exit": 1
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": ".claude.json",
+      "mode": 416,
+      "text": "{\"mcpServers\": {\"sai\": {\"command\": \"<HOME>/bin/sai-mcp\", \"args\": [\"--endpoint\", \"https://fixture.invalid/api?token=private\"], \"env\": {\"SAI_HOME\": \"<HOME>/sai\", \"FIXTURE_CREDENTIAL\": \"private-fixture-value-must-stay-in-client-config\"}}, \"other-server\": {\"url\": \"https://fixture.invalid/mcp\", \"headers\": {\"Authorization\": \"private-fixture-value-must-stay-in-client-config\"}}}}"
+    },
+    {
+      "path": ".codex",
+      "mode": 509
+    },
+    {
+      "path": ".codex/config.toml",
+      "mode": 416,
+      "text": "# Preserve the Codex comment\nunrelated.dotted = \"root value\"\n\n[mcp_servers.sai]\ncommand = \"<HOME>/bin/sai-mcp\" # Preserve the launcher comment\nargs = [\"--endpoint\", \"https://fixture.invalid/api?token=private\"]\ndisabled_tools = [\"trade_open\"]\n\n[mcp_servers.sai.env]\nSAI_HOME = \"<HOME>/sai\"\nFIXTURE_CREDENTIAL = \"private-fixture-value-must-stay-in-client-config\"\n\n# Other server\n[mcp_servers.other-server]\nurl = \"https://fixture.invalid/mcp\"\nheaders = { Authorization = \"private-fixture-value-must-stay-in-client-config\" }\n"
+    },
+    {
+      "path": ".codex/project.json",
+      "mode": 384,
+      "text": "{\"command\": \"<HOME>/bin/sai-mcp\", \"args\": [\"--endpoint\", \"https://fixture.invalid/api?token=private\"], \"env\": {\"SAI_HOME\": \"<HOME>/sai\", \"FIXTURE_CREDENTIAL\": \"private-fixture-value-must-stay-in-client-config\"}}"
+    },
+    {
+      "path": ".cursor",
+      "mode": 509
+    },
+    {
+      "path": ".cursor/mcp.json",
+      "mode": 416,
+      "text": "{\"mcpServers\": {\"sai\": {\"command\": \"<HOME>/bin/sai-mcp\", \"args\": [\"--endpoint\", \"https://fixture.invalid/api?token=private\"], \"env\": {\"SAI_HOME\": \"<HOME>/sai\", \"FIXTURE_CREDENTIAL\": \"private-fixture-value-must-stay-in-client-config\"}}, \"other-server\": {\"url\": \"https://fixture.invalid/mcp\", \"headers\": {\"Authorization\": \"private-fixture-value-must-stay-in-client-config\"}}}}"
+    },
+    {
+      "path": "bin",
+      "mode": 509
+    },
+    {
+      "path": "bin/claude",
+      "mode": 493,
+      "client": true
+    },
+    {
+      "path": "bin/codex",
+      "mode": 493,
+      "client": true
+    },
+    {
+      "path": "bin/sai",
+      "mode": 493,
+      "client": true
+    },
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "mcp-uninstall-codex-project",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

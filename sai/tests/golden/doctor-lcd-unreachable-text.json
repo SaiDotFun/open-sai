@@ -1,0 +1,84 @@
+{
+  "http": [
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {},
+      "request": {
+        "query": "query { oneClickTrading { enabled chainId contractAddress } }",
+        "variables": {}
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"data\": {\"oneClickTrading\": {\"enabled\": true, \"chainId\": \"cataclysm-1\", \"contractAddress\": \"nibi1syntheticfixture\"}}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/private-fixture-credential/cosmos/base/tendermint/v1beta1/node_info",
+      "headers": {},
+      "status": 503,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{}"
+    }
+  ],
+  "ws": [
+    {
+      "path": "<SCOPE>/query",
+      "steps": [
+        {
+          "receive": "{\"type\":\"connection_init\"}"
+        },
+        {
+          "send": "{\"type\": \"connection_ack\"}"
+        }
+      ],
+      "protocol": "graphql-transport-ws"
+    }
+  ],
+  "actions": [
+    {
+      "args": [
+        "doctor",
+        "--no-fix",
+        "--lcd-endpoint",
+        "http://<HTTP><SCOPE>/private-fixture-credential"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "",
+        "stderr": "Error: pass    config     Config file settings are valid\npass    install    sai <VERSION> installed\npass    version    sai <VERSION>; no release check is recorded yet\npass    home       <HOME>/sai/trader does not exist yet; sai creates it on first use\npass    logs       No logs yet at <HOME>/sai/logs\nwarn    session    Signed out; MCP trading tools are unavailable\n                   fix: sai auth login NAME, or sai auth import\npass    intents    No intent ledger yet\npass    keeper     http://<HTTP> answered in <DURATION>\npass    websocket  ws://<WS> acknowledged in <DURATION>\nfail    lcd        http://<HTTP> did not answer: Unable to read contract state\n                   fix: Check the network and --lcd-endpoint\n\noverall: fail (8 pass, 1 warn, 1 fail)\n",
+        "exit": 1
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [
+    "oneClickTrading",
+    "node_info",
+    "ws:init"
+  ],
+  "case": "doctor-lcd-unreachable-text",
+  "scenario": "doctor-lcd-unreachable",
+  "keeperPath": "/query"
+}

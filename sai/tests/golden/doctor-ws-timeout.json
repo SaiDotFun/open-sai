@@ -1,0 +1,80 @@
+{
+  "http": [
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {},
+      "request": {
+        "query": "query { oneClickTrading { enabled chainId contractAddress } }",
+        "variables": {}
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"data\": {\"oneClickTrading\": {\"enabled\": true, \"chainId\": \"cataclysm-1\", \"contractAddress\": \"nibi1syntheticfixture\"}}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmos/base/tendermint/v1beta1/node_info",
+      "headers": {},
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"default_node_info\": {\"network\": \"cataclysm-1\"}}"
+    }
+  ],
+  "ws": [
+    {
+      "path": "<SCOPE>/query",
+      "steps": [
+        {
+          "receive": "{\"type\":\"connection_init\"}"
+        }
+      ],
+      "protocol": "graphql-transport-ws"
+    }
+  ],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "doctor",
+        "--no-fix"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"websocket: ws://<WS> sent no connection_ack: TimeoutError Fix: Check the network and --ws-endpoint\",\"retryable\":false,\"details\":{\"schemaVersion\":1,\"generatedAt\":\"<CLOCK>\",\"sai\":{\"version\":\"<VERSION>\",\"install\":{\"kind\":\"installed\",\"path\":\"<BIN-DIR>\"}},\"overall\":\"fail\",\"checks\":[{\"id\":\"config\",\"status\":\"pass\",\"summary\":\"Config file settings are valid\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"install\",\"status\":\"pass\",\"summary\":\"sai <VERSION> installed\",\"fix\":null,\"changes\":[],\"details\":{\"version\":\"<VERSION>\",\"provenance\":{\"kind\":\"installed\",\"path\":\"<BIN-DIR>\"},\"onPath\":[],\"kind\":\"native\"},\"durationMs\":<DURATION>},{\"id\":\"version\",\"status\":\"pass\",\"summary\":\"sai <VERSION>; no release check is recorded yet\",\"fix\":null,\"changes\":[],\"details\":{\"installed\":\"<VERSION>\",\"latest\":null,\"checkedAt\":null,\"lastUpdate\":null},\"durationMs\":<DURATION>},{\"id\":\"home\",\"status\":\"pass\",\"summary\":\"<HOME>/sai/trader does not exist yet; sai creates it on first use\",\"fix\":null,\"changes\":[],\"details\":{\"path\":\"<HOME>/sai/trader\",\"saiHome\":\"<HOME>/sai\",\"looseModes\":[]},\"durationMs\":<DURATION>},{\"id\":\"logs\",\"status\":\"pass\",\"summary\":\"No logs yet at <HOME>/sai/logs\",\"fix\":null,\"changes\":[],\"details\":{\"path\":\"<HOME>/sai/logs\",\"enabled\":true,\"keepDays\":14,\"files\":0},\"durationMs\":<DURATION>},{\"id\":\"session\",\"status\":\"warn\",\"summary\":\"Signed out; MCP trading tools are unavailable\",\"fix\":\"sai auth login NAME, or sai auth import\",\"changes\":[],\"details\":{\"signedIn\":false},\"durationMs\":<DURATION>},{\"id\":\"intents\",\"status\":\"pass\",\"summary\":\"No intent ledger yet\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"keeper\",\"status\":\"pass\",\"summary\":\"http://<HTTP> answered in <DURATION>\",\"fix\":null,\"changes\":[],\"details\":{\"endpoint\":\"http://<HTTP>\",\"tradingEnabled\":true,\"chainId\":\"cataclysm-1\"},\"durationMs\":<DURATION>},{\"id\":\"websocket\",\"status\":\"fail\",\"summary\":\"ws://<WS> sent no connection_ack: TimeoutError\",\"fix\":\"Check the network and --ws-endpoint\",\"changes\":[],\"details\":{\"endpoint\":\"ws://<WS>\"},\"durationMs\":<DURATION>},{\"id\":\"lcd\",\"status\":\"pass\",\"summary\":\"http://<HTTP> answered in <DURATION> (matches Keeper chain cataclysm-1)\",\"fix\":null,\"changes\":[],\"details\":{\"endpoint\":\"http://<HTTP>\",\"matchesKeeperChain\":true},\"durationMs\":<DURATION>}]}}}\n",
+        "stderr": "",
+        "exit": 1
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [
+    "oneClickTrading",
+    "node_info",
+    "ws:init"
+  ],
+  "case": "doctor-ws-timeout",
+  "scenario": "doctor-ws-timeout",
+  "keeperPath": "/query"
+}

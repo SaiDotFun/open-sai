@@ -1,0 +1,35 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "account",
+        "overview",
+        "--help"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "Usage: sai account overview [OPTIONS]\n\n  Show Sai funds, positions, orders, local blockers, and session expiry.\n\nOptions:\n  --as ADDR  Read this EVM account.\n  --json     Print compact JSON.\n  --help     Show this message and exit.\n\nOutput defaults to JSON. Add `--text` for terminal output.\n",
+        "stderr": "",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "account-overview-help",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}
