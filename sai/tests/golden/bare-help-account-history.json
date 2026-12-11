@@ -1,0 +1,35 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--text",
+        "account",
+        "history"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "",
+        "stderr": "Usage: sai account history [OPTIONS] ADDR\n\n  Read trade history for ADDR.\n\nOptions:\n  --help  Show this message and exit.\n",
+        "exit": 2
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "bare-help-account-history",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

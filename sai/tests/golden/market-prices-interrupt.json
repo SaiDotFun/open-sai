@@ -1,0 +1,48 @@
+{
+  "http": [
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {},
+      "request": {
+        "query": "query { oracle { tokenPricesUsd(limit: 100) { priceUsd token { id symbol name } lastUpdatedBlock { block block_ts } } } }",
+        "variables": {}
+      }
+    }
+  ],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "market",
+        "prices"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "interrupt": "request",
+      "output": {
+        "stdout": "{\"error\":{\"code\":\"INVALID_REQUEST\",\"message\":\"Aborted\",\"retryable\":false}}\n",
+        "stderr": "\n",
+        "exit": 1
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [
+    "tokenPricesUsd"
+  ],
+  "case": "market-prices-interrupt",
+  "scenario": "interrupt-http",
+  "keeperPath": "/query"
+}

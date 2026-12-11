@@ -1,0 +1,59 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "doctor",
+        "--offline"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"schemaVersion\":1,\"generatedAt\":\"<CLOCK>\",\"sai\":{\"version\":\"<VERSION>\",\"install\":{\"kind\":\"installed\",\"path\":\"<BIN-DIR>\"}},\"overall\":\"warn\",\"checks\":[{\"id\":\"config\",\"status\":\"pass\",\"summary\":\"Config file settings are valid\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"install\",\"status\":\"pass\",\"summary\":\"sai <VERSION> installed\",\"fix\":null,\"changes\":[],\"details\":{\"version\":\"<VERSION>\",\"provenance\":{\"kind\":\"installed\",\"path\":\"<BIN-DIR>\"},\"onPath\":[],\"kind\":\"native\"},\"durationMs\":<DURATION>},{\"id\":\"version\",\"status\":\"pass\",\"summary\":\"sai <VERSION>; no release check is recorded yet\",\"fix\":null,\"changes\":[],\"details\":{\"installed\":\"<VERSION>\",\"latest\":null,\"checkedAt\":null,\"lastUpdate\":null},\"durationMs\":<DURATION>},{\"id\":\"home\",\"status\":\"fixed\",\"summary\":\"Made 3 paths in <HOME>/sai private\",\"fix\":null,\"changes\":[\"chmod <HOME>/sai/trader 755 -> 700\",\"chmod <HOME>/sai/trader/history 644 -> 600\",\"chmod <HOME>/sai 750 -> 700\"],\"details\":{\"path\":\"<HOME>/sai/trader\",\"saiHome\":\"<HOME>/sai\",\"looseModes\":[{\"path\":\"<HOME>/sai\",\"mode\":\"750\"},{\"path\":\"<HOME>/sai/trader\",\"mode\":\"755\"},{\"path\":\"<HOME>/sai/trader/history\",\"mode\":\"644\"}]},\"durationMs\":<DURATION>},{\"id\":\"logs\",\"status\":\"pass\",\"summary\":\"No logs yet at <HOME>/sai/logs; logging is off (logs.enabled)\",\"fix\":null,\"changes\":[],\"details\":{\"path\":\"<HOME>/sai/logs\",\"enabled\":false,\"keepDays\":14,\"files\":0},\"durationMs\":<DURATION>},{\"id\":\"session\",\"status\":\"warn\",\"summary\":\"Signed out; MCP trading tools are unavailable\",\"fix\":\"sai auth login NAME, or sai auth import\",\"changes\":[],\"details\":{\"signedIn\":false},\"durationMs\":<DURATION>},{\"id\":\"intents\",\"status\":\"fixed\",\"summary\":\"Migrated the ledger from schema 0 to 1\",\"fix\":null,\"changes\":[\"migrated the ledger from schema 0 to 1\"],\"details\":{\"userVersion\":1,\"unknown\":0,\"blocking\":[],\"otherAccounts\":{\"unknown\":0,\"accounts\":0}},\"durationMs\":<DURATION>},{\"id\":\"keeper\",\"status\":\"skipped\",\"summary\":\"Skipped with --offline\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"websocket\",\"status\":\"skipped\",\"summary\":\"Skipped with --offline\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"lcd\",\"status\":\"skipped\",\"summary\":\"Skipped with --offline\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>}]}\n",
+        "stderr": "",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 488
+    },
+    {
+      "path": "sai/config.toml",
+      "mode": 384,
+      "text": "[logs]\nenabled = false\n"
+    },
+    {
+      "path": "sai/trader",
+      "mode": 493
+    },
+    {
+      "path": "sai/trader/history",
+      "mode": 420,
+      "text": ""
+    },
+    {
+      "path": "sai/trader/intents.sqlite3",
+      "mode": 384,
+      "sql": "BEGIN TRANSACTION;\nCREATE TABLE intents (id TEXT PRIMARY KEY, endpoint TEXT NOT NULL, account TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, entity TEXT NOT NULL);\nCOMMIT;"
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "doctor-tighten-modes",
+  "scenario": "normal",
+  "keeperPath": "/query",
+  "finalModes": {
+    "sai": 448,
+    "sai/trader": 448,
+    "sai/trader/history": 384
+  }
+}

@@ -27,29 +27,14 @@ pages to read protocol data directly from contracts and APIs.
 
 ## Install
 
-Check for the CLI with `sai --version`. If it is missing, install the newest
-release with [uv](https://docs.astral.sh/uv/):
+Check for the CLI with `sai --version`. If it is missing, follow the
+[Sai installation guide](https://github.com/SaiDotFun/open-sai#install-or-update)
+to install the verified native build for your platform. On Linux or
+macOS, the managed installer can install it for you.
 
-```bash
-uv run https://raw.githubusercontent.com/SaiDotFun/open-sai/main/scripts/install.py
+```sh
+curl -fsSL https://raw.githubusercontent.com/SaiDotFun/open-sai/main/scripts/install.py | python3 -
 ```
-
-The script finds the newest `sai-cli` release, checks its wheel against the
-release's checksums, and installs it with `uv tool install`. To build from
-source instead:
-
-```bash
-uv tool install git+https://github.com/SaiDotFun/open-sai
-```
-
-To try it without installing:
-
-```bash
-uvx --from https://github.com/SaiDotFun/open-sai/releases/download/sai-cli/v0.1.2/sai_cli-0.1.2-py3-none-any.whl sai --json market prices
-```
-
-The package is `sai-cli`. `uv tool install sai` installs an unrelated PyPI
-package.
 
 ## Which Page to Read
 

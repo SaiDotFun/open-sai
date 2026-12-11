@@ -1,0 +1,81 @@
+{
+  "http": [],
+  "ws": [
+    {
+      "path": "<SCOPE>/query",
+      "steps": [
+        {
+          "receive": "{\"type\":\"connection_init\"}"
+        },
+        {
+          "send": "{\"type\": \"connection_ack\"}"
+        },
+        {
+          "receive": "{\"id\":\"1\",\"type\":\"subscribe\",\"payload\":{\"query\":\"subscription($user:String!) { userBalances(where:{user:$user}) { amount usd_value token_info { name symbol decimals type } } }\",\"variables\":{\"user\":\"0x1111111111111111111111111111111111111111\"}}}"
+        },
+        {
+          "send": "{\"id\": \"1\", \"type\": \"next\", \"payload\": {\"data\": {\"userBalances\": [{\"amount\": \"1\"}]}}}"
+        }
+      ],
+      "protocol": "graphql-transport-ws"
+    },
+    {
+      "path": "<SCOPE>/query",
+      "steps": [
+        {
+          "receive": "{\"type\":\"connection_init\"}"
+        },
+        {
+          "send": "{\"type\": \"connection_ack\"}"
+        },
+        {
+          "receive": "{\"id\":\"1\",\"type\":\"subscribe\",\"payload\":{\"query\":\"subscription($user:String!) { userBalances(where:{user:$user}) { amount usd_value token_info { name symbol decimals type } } }\",\"variables\":{\"user\":\"0x1111111111111111111111111111111111111111\"}}}"
+        },
+        {
+          "send": "{\"id\": \"1\", \"type\": \"next\", \"payload\": {\"data\": {\"userBalances\": [{\"amount\": \"2\"}]}}}"
+        }
+      ],
+      "protocol": "graphql-transport-ws"
+    }
+  ],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "watch",
+        "balances",
+        "0x1111111111111111111111111111111111111111",
+        "--ws-endpoint",
+        "ws://<WS><SCOPE>/query"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "interrupt": 2,
+      "output": {
+        "stdout": "{\"data\":{\"userBalances\":[{\"amount\":\"1\"}]}}\n{\"data\":{\"userBalances\":[{\"amount\":\"2\"}]}}\n",
+        "stderr": "Connected; waiting for current snapshot\nDisconnected (ConnectionClosedOK); data may be stale; reconnecting in 2s\nConnected; waiting for current snapshot\nDisconnected (ConnectionClosedOK); data may be stale; reconnecting in 2s\n\n{\"error\":{\"code\":\"INVALID_REQUEST\",\"message\":\"Aborted\",\"retryable\":false}}\n",
+        "exit": 1
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [
+    "ws:init",
+    "ws:userBalances",
+    "ws:init",
+    "ws:userBalances"
+  ],
+  "case": "watch-balances-reconnect-interrupt",
+  "scenario": "watch-reconnect",
+  "keeperPath": "/query"
+}

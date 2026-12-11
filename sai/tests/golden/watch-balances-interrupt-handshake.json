@@ -1,0 +1,50 @@
+{
+  "http": [],
+  "ws": [
+    {
+      "path": "<SCOPE>/query",
+      "steps": [
+        {
+          "receive": "{\"type\":\"connection_init\"}"
+        }
+      ],
+      "protocol": "graphql-transport-ws"
+    }
+  ],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "watch",
+        "balances",
+        "0x1111111111111111111111111111111111111111"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "interrupt": "request",
+      "output": {
+        "stdout": "",
+        "stderr": "\n{\"error\":{\"code\":\"INVALID_REQUEST\",\"message\":\"Aborted\",\"retryable\":false}}\n",
+        "exit": 1
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [
+    "ws:init",
+    "ws:close"
+  ],
+  "case": "watch-balances-interrupt-handshake",
+  "scenario": "interrupt-handshake",
+  "keeperPath": "/query"
+}

@@ -613,7 +613,7 @@ fn paper_reset_maps_market_one_to_eth_token_four() {
     let run = seed_reset(&paths, "1", 1500.0, 2.0, 0.0);
     write_tape(&paths, &[(1, "USDC", 1.0008), (4, "ETH", 1464.0)]);
 
-    let response = include_str!("../../cli/sai_cli/tests/fixtures/mainnet_markets_http.json");
+    let response = include_str!("fixtures/mainnet_markets_http.json");
     let (endpoint, server) = serve_market_catalog(response);
     json(path, &["--endpoint", &endpoint, "paper", "reset"]);
     let book = fold(&read(&paths).unwrap());

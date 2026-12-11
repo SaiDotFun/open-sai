@@ -1,0 +1,33 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "market"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "",
+        "stderr": "Usage: sai market [OPTIONS] COMMAND [ARGS]...\nTry 'sai market --help' for help.\n\nError: Usage: sai market [OPTIONS] COMMAND [ARGS]...\n\n  Inspect markets and prices.\n\nOptions:\n  --help  Show this message and exit.\n\nCommands:\n  list    List Keeper borrowing markets.\n  prices  List current indexed prices.\n",
+        "exit": 2
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "market-bare",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

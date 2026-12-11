@@ -9,23 +9,17 @@ on:
       - '.github/workflows/release.yml'
       - '.github/workflows/native-dist.yml'
       - 'Cargo.toml'
-      - 'pyproject.toml'
       - 'shim/**'
       - 'scripts/check_release.py'
       - 'scripts/native-dist.py'
       - 'scripts/release.py'
-      - 'cli/sai_cli/tests/test_release.py'
-      - 'tests/parity/test_native_release.py'
+      - 'scripts/*_test.py'
   workflow_dispatch:
     inputs:
       tag:
         description: 'Planned tag (sai-cli/vX.Y.Z). This run only stages artifacts.'
         required: true
         type: string
-      python-only:
-        description: 'Rehearse only the full Python wheel and sdist.'
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -35,12 +29,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  python:
+  tag:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     outputs:
-      mode: ${{ steps.plan.outputs.mode }}
-      tag-object: ${{ steps.plan.outputs.tag-object }}
+      object: ${{ steps.provenance.outputs.object }}
     env:
       TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
     steps:
@@ -49,108 +42,40 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-
-      - name: Install uv and Python
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          python-version: "3.11"
-
-      - name: Check tag provenance and select release mode
-        id: plan
-        env:
-          PYTHON_ONLY: ${{ inputs.python-only }}
-        shell: bash
-        run: |
-          mode=native
-          tag_object=
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            built="$(git rev-parse HEAD)"
-            test "$built" = "$(git rev-parse "$GITHUB_SHA^{commit}")"
-            test "$built" = "$(git rev-parse "refs/tags/$TAG^{commit}")"
-            git rev-list --first-parent origin/main | grep -Fx "$built" >/dev/null
-            tag_object="$(git rev-parse "refs/tags/$TAG")"
-            mode="$(uv run --no-project python scripts/check_release.py "$TAG" --print-mode \
-              --built "$built" --tag-object "$tag_object" --remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY")"
-          elif [[ "$PYTHON_ONLY" == true ]]; then
-            mode=python-only
-          fi
-          printf 'mode=%s\ntag-object=%s\n' "$mode" "$tag_object" >> "$GITHUB_OUTPUT"
-
-      - name: Check package versions
+      - name: Check tag version
         if: github.event_name != 'pull_request'
-        env:
-          RELEASE_MODE: ${{ steps.plan.outputs.mode }}
-        run: |
-          if [[ "$RELEASE_MODE" == python-only ]]; then
-            uv run --no-project python scripts/check_release.py "$TAG"
-          else
-            uv run --no-project python scripts/native-dist.py check-tag "$TAG"
-          fi
-
-      - name: Install dependencies from uv.lock
-        run: uv sync --locked --all-groups
-
-      - name: Run Python tests
-        env:
-          RELEASE_MODE: ${{ steps.plan.outputs.mode }}
+        run: python3 scripts/check_release.py "$TAG"
+      - name: Check tag provenance
+        id: provenance
+        if: github.event_name == 'push'
         shell: bash
         run: |
-          args=()
-          if [[ "$RELEASE_MODE" == python-only ]]; then
-            # Native staging tests use the current Cargo and shim versions.
-            args+=(--ignore=tests/parity/test_native_release.py)
-          fi
-          uv run pytest "${args[@]}"
-
-      # Same command as "just build-check".
-      - name: Check that the wheel and sdist ship the skill directory
-        run: uv run python scripts/check_dist.py
-
-      - name: Build the wheel and sdist
-        run: uv build --out-dir dist
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: sai-full-python
-          path: |
-            dist/*.whl
-            dist/*.tar.gz
-          if-no-files-found: error
-          compression-level: 0
+          built="$(git rev-parse HEAD)"
+          test "$built" = "$(git rev-parse "$GITHUB_SHA^{commit}")"
+          test "$built" = "$(git rev-parse "refs/tags/$TAG^{commit}")"
+          git rev-list --first-parent origin/main | grep -Fx "$built" >/dev/null
+          object="$(git rev-parse "refs/tags/$TAG")"
+          python3 scripts/check_release.py "$TAG" --built "$built" --tag-object "$object" \
+            --remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          printf 'object=%s\n' "$object" >> "$GITHUB_OUTPUT"
 
   native:
-    needs: python
-    if: needs.python.outputs.mode == 'native'
+    needs: tag
     uses: ./.github/workflows/native-dist.yml
 
   assemble:
-    name: Assemble release candidate (${{ matrix.mode }})
-    needs: [python, native]
-    if: >-
-      ${{ !cancelled() && needs.python.result == 'success' &&
-          (needs.native.result == 'success' || needs.python.outputs.mode == 'python-only') }}
+    name: Assemble release candidate (native)
+    needs: native
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    strategy:
-      matrix:
-        mode: ${{ fromJSON(github.event_name == 'pull_request' && '["native","python-only"]' || format('["{0}"]', needs.python.outputs.mode)) }}
     env:
       TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-      RELEASE_MODE: ${{ matrix.mode }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          python-version: "3.11"
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: sai-full-python
-          path: dist/python
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        if: matrix.mode == 'native'
         with:
           name: sai-native-ci
           path: dist/native
@@ -161,30 +86,22 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
             args+=(--tag "$TAG")
           fi
-          if [[ "$RELEASE_MODE" == python-only ]]; then
-            uv run --no-project python scripts/native-dist.py stage-python-release \
-              dist/python dist/release "${args[@]}"
-          else
-            uv run --no-project python scripts/native-dist.py stage-release \
-              dist/native dist/python dist/release "${args[@]}"
-          fi
+          python3 scripts/native-dist.py stage-release dist/native dist/release "${args[@]}"
       - name: Check release checksums
         working-directory: dist/release
         run: sha256sum --check --strict SHA256SUMS
       # A stable release must have docs/releases/sai-cli-vX.Y.Z.md, which
       # leads the release body before the package-choice section.
       - name: Render native release notes
-        if: matrix.mode == 'native'
-        run: uv run --no-project python scripts/native-dist.py release-notes > dist/release-notes.md
+        run: python3 scripts/native-dist.py release-notes > dist/release-notes.md
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: matrix.mode == 'native'
         with:
           name: sai-release-notes
           path: dist/release-notes.md
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ github.event_name == 'pull_request' && matrix.mode == 'python-only' && 'sai-python-release-candidate' || 'sai-release-candidate' }}
+          name: sai-release-candidate
           path: dist/release/
           if-no-files-found: error
           compression-level: 0
@@ -192,30 +109,25 @@ jobs:
   publish:
     name: Publish immutable release
     if: ${{ !cancelled() && needs.assemble.result == 'success' && github.event_name == 'push' && github.ref_type == 'tag' }}
-    needs: [python, assemble]
+    needs: [tag, assemble]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     env:
       TAG: ${{ github.ref_name }}
-      TAG_OBJECT: ${{ needs.python.outputs.tag-object }}
-      RELEASE_MODE: ${{ needs.python.outputs.mode }}
+      TAG_OBJECT: ${{ needs.tag.outputs.object }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          python-version: "3.11"
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: sai-release-candidate
           path: dist/release
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        if: needs.python.outputs.mode == 'native'
         with:
           name: sai-release-notes
           path: dist
@@ -226,7 +138,7 @@ jobs:
       # --verify-tag checks existence. Recheck the annotation and its commit.
       - name: Check that the remote tag still matches the build
         run: |
-          uv run --no-project python scripts/check_release.py "$TAG" \
+          python3 scripts/check_release.py "$TAG" \
             --built "$(git rev-parse HEAD)" --tag-object "$TAG_OBJECT" \
             --remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
 
@@ -266,12 +178,9 @@ jobs:
           if [[ "$version" == *-* ]]; then
             flags+=(--prerelease)
           fi
-          if [[ "$RELEASE_MODE" == native ]]; then
-            test -s dist/release-notes.md
-            flags+=(--notes-file dist/release-notes.md)
-          fi
+          test -s dist/release-notes.md
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "sai-cli $version" --generate-notes "${flags[@]}" dist/release/*
+            --title "sai-cli $version" --generate-notes --notes-file dist/release-notes.md "${flags[@]}" dist/release/*
 
   dry-run-immutability:
     name: Check release immutability for dry run
@@ -286,7 +195,7 @@ jobs:
 
   verify:
     name: Verify immutable release
-    needs: [python, assemble, publish]
+    needs: [tag, assemble, publish]
     # A dry run proves the verifier's permissions against an existing immutable release.
     if: >-
       ${{ !cancelled() && needs.assemble.result == 'success' &&
@@ -299,16 +208,13 @@ jobs:
       attestations: read
     env:
       TAG: ${{ github.event_name == 'push' && github.ref_name || 'sai-cli/v0.1.3' }}
-      TAG_OBJECT: ${{ needs.python.outputs.tag-object }}
+      TAG_OBJECT: ${{ needs.tag.outputs.object }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          python-version: "3.11"
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         if: github.event_name == 'push'
         with:
@@ -332,7 +238,7 @@ jobs:
             sleep "$delay"
             if gh release verify "$TAG" --repo "$GITHUB_REPOSITORY" --format json \
               > "$RUNNER_TEMP/sai-release-attestation.json"; then
-              uv run --no-project python scripts/native-dist.py check-attestation \
+              python3 scripts/native-dist.py check-attestation \
                 dist/release "$tag_object" < "$RUNNER_TEMP/sai-release-attestation.json"
               exit 0
             fi

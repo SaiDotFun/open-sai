@@ -1,0 +1,33 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--help"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "Command-line access to Sai trading and market data\n\nUsage: sai [OPTIONS] [COMMAND]\n\nCommands:\n  market   Inspect markets and prices\n  account  Inspect positions and account activity\n  watch    Stream live Keeper updates as JSON lines\n  update   Install the latest sai-cli release over this install\n  auth     Manage local Sai sessions\n  intent   Inspect trading request outcomes\n  config   Show and change settings in $SAI_HOME/config.toml\n  mcp      Run Sai as an MCP server for agent clients\n  doctor   Check the install, config, MCP registrations, session, intent ledger, and endpoints\n  skill    Read, locate, and install the bundled agent skill\n  logs     Read the retained JSON-lines logs\n  trade    Submit authenticated trading intents\n  paper    Simulate trades using a local paper account\n\nOptions:\n      --skill                        Print the bundled agent skill and exit\n      --json                         Print compact machine-readable JSON\n      --text                         Use the terminal renderer instead of the JSON default where available\n      --endpoint <ENDPOINT>          Keeper GraphQL HTTP endpoint\n      --ws-endpoint <WS_ENDPOINT>    Keeper WebSocket endpoint\n      --lcd-endpoint <LCD_ENDPOINT>  Nibiru REST endpoint\n      --as <ADDR>                    Run the command as another connected account\n  -h, --help                         Print help\n  -V, --version                      Print version\n",
+        "stderr": "",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "help",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

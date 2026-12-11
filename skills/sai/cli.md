@@ -74,7 +74,7 @@ flag with value `true`. The flags are `txHashInvalid`,
 Use `outcome` and `localStatus` when present. If both are absent, read the
 latest row's `lifecycleStep` and `execActor` together. A server `exec_pass`
 confirms the intent succeeded. Matching trade history can arrive later.
-[Keeper lifecycle and actor mapping](https://github.com/SaiDotFun/open-sai/blob/main/cli/sai_cli/core/intent-outcomes.md#keeper-intent-outcomes)
+[Keeper lifecycle and actor mapping](https://github.com/SaiDotFun/open-sai/blob/main/docs/intent-outcomes.md)
 
 On an intent error, `errorCode` keeps recognized codes such as
 `wallet_rejected` and `rpc_submission_failed`. Sai uses `KEEPER_ERROR`

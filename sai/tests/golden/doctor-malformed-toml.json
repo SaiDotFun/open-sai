@@ -1,0 +1,41 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "doctor",
+        "--offline",
+        "--no-fix"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"error\":{\"code\":\"INVALID_REQUEST\",\"message\":\"config: config.toml is not valid TOML Fix: Edit config.toml in the Sai home directory and rerun `sai doctor`\",\"retryable\":false,\"details\":{\"schemaVersion\":1,\"generatedAt\":\"<CLOCK>\",\"sai\":{\"version\":\"<VERSION>\",\"install\":{\"kind\":\"installed\",\"path\":\"<BIN-DIR>\"}},\"overall\":\"fail\",\"checks\":[{\"id\":\"config\",\"status\":\"fail\",\"summary\":\"config.toml is not valid TOML\",\"fix\":\"Edit config.toml in the Sai home directory and rerun `sai doctor`\",\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"install\",\"status\":\"pass\",\"summary\":\"sai <VERSION> installed\",\"fix\":null,\"changes\":[],\"details\":{\"version\":\"<VERSION>\",\"provenance\":{\"kind\":\"installed\",\"path\":\"<BIN-DIR>\"},\"onPath\":[],\"kind\":\"native\"},\"durationMs\":<DURATION>},{\"id\":\"version\",\"status\":\"pass\",\"summary\":\"sai <VERSION>; no release check is recorded yet\",\"fix\":null,\"changes\":[],\"details\":{\"installed\":\"<VERSION>\",\"latest\":null,\"checkedAt\":null,\"lastUpdate\":null},\"durationMs\":<DURATION>},{\"id\":\"home\",\"status\":\"pass\",\"summary\":\"<HOME>/sai/trader does not exist yet; sai creates it on first use\",\"fix\":null,\"changes\":[],\"details\":{\"path\":\"<HOME>/sai/trader\",\"saiHome\":\"<HOME>/sai\",\"looseModes\":[]},\"durationMs\":<DURATION>},{\"id\":\"logs\",\"status\":\"pass\",\"summary\":\"No logs yet at <HOME>/sai/logs; logging is off (logs.enabled)\",\"fix\":null,\"changes\":[],\"details\":{\"path\":\"<HOME>/sai/logs\",\"enabled\":false,\"keepDays\":14,\"files\":0},\"durationMs\":<DURATION>},{\"id\":\"session\",\"status\":\"skipped\",\"summary\":\"Settings could not be loaded\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"intents\",\"status\":\"skipped\",\"summary\":\"Settings could not be loaded\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"keeper\",\"status\":\"skipped\",\"summary\":\"Skipped with --offline\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"websocket\",\"status\":\"skipped\",\"summary\":\"Skipped with --offline\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"lcd\",\"status\":\"skipped\",\"summary\":\"Skipped with --offline\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>}]}}}\n",
+        "stderr": "",
+        "exit": 1
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    },
+    {
+      "path": "sai/config.toml",
+      "mode": 384,
+      "text": "[keeper\n"
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "doctor-malformed-toml",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

@@ -1,0 +1,35 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "skill",
+        "source"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"name\": \"sai\", \"cliVersion\": \"<VERSION>\", \"path\": \"<HOME>/.cache/sai/skills/7045b8822c1901ed7bdb2c89b646ae44a6018e2de454cf75374db5645aef4a9e\", \"pages\": [\"cli\", \"examples/prompts\", \"mcp\", \"references/contracts\", \"references/graphql\", \"references/reconciliation\", \"references/referrals\", \"references/rest\", \"references/vaults\", \"trading-safety\", \"workflows/paper-trading\", \"workflows/reconciliation\"], \"repositories\": {\"cli\": \"https://github.com/SaiDotFun/open-sai\", \"skill\": \"https://github.com/Unique-Divine/jiyuu\"}, \"source\": {\"repository\": \"https://github.com/Unique-Divine/jiyuu\", \"path\": \"ai-skills/sai\", \"ref\": \"bbbcb4286a82a9a187da82878de7a1ac844a9c7c\", \"commit\": \"bbbcb4286a82a9a187da82878de7a1ac844a9c7c\"}, \"urls\": {\"pinned\": {\"folder\": \"https://github.com/Unique-Divine/jiyuu/tree/bbbcb4286a82a9a187da82878de7a1ac844a9c7c/ai-skills/sai\", \"pages\": {\"SKILL.md\": \"https://github.com/Unique-Divine/jiyuu/blob/bbbcb4286a82a9a187da82878de7a1ac844a9c7c/ai-skills/sai/SKILL.md\", \"cli.md\": \"https://github.com/Unique-Divine/jiyuu/blob/bbbcb4286a82a9a187da82878de7a1ac844a9c7c/ai-skills/sai/cli.md\", \"examples/prompts.md\": \"https://github.com/Unique-Divine/jiyuu/blob/bbbcb4286a82a9a187da82878de7a1ac844a9c7c/ai-skills/sai/examples/prompts.md\", \"mcp.md\": \"https://github.com/Unique-Divine/jiyuu/blob/bbbcb4286a82a9a187da82878de7a1ac844a9c7c/ai-skills/sai/mcp.md\", \"references/contracts.md\": \"https://github.com/Unique-Divine/jiyuu/blob/bbbcb4286a82a9a187da82878de7a1ac844a9c7c/ai-skills/sai/references/contracts.md\", \"references/graphql.md\": \"https://github.com/Unique-Divine/jiyuu/blob/bbbcb4286a82a9a187da82878de7a1ac844a9c7c/ai-skills/sai/references/graphql.md\", \"references/reconciliation.md\": \"https://github.com/Unique-Divine/jiyuu/blob/bbbcb4286a82a9a187da82878de7a1ac844a9c7c/ai-skills/sai/references/reconciliation.md\", \"references/referrals.md\": \"https://github.com/Unique-Divine/jiyuu/blob/bbbcb4286a82a9a187da82878de7a1ac844a9c7c/ai-skills/sai/references/referrals.md\", \"references/rest.md\": \"https://github.com/Unique-Divine/jiyuu/blob/bbbcb4286a82a9a187da82878de7a1ac844a9c7c/ai-skills/sai/references/rest.md\", \"references/vaults.md\": \"https://github.com/Unique-Divine/jiyuu/blob/bbbcb4286a82a9a187da82878de7a1ac844a9c7c/ai-skills/sai/references/vaults.md\", \"trading-safety.md\": \"https://github.com/Unique-Divine/jiyuu/blob/bbbcb4286a82a9a187da82878de7a1ac844a9c7c/ai-skills/sai/trading-safety.md\", \"workflows/paper-trading.md\": \"https://github.com/Unique-Divine/jiyuu/blob/bbbcb4286a82a9a187da82878de7a1ac844a9c7c/ai-skills/sai/workflows/paper-trading.md\", \"workflows/reconciliation.md\": \"https://github.com/Unique-Divine/jiyuu/blob/bbbcb4286a82a9a187da82878de7a1ac844a9c7c/ai-skills/sai/workflows/reconciliation.md\"}}, \"latest\": {\"folder\": \"https://github.com/Unique-Divine/jiyuu/tree/main/ai-skills/sai\", \"pages\": {\"SKILL.md\": \"https://github.com/Unique-Divine/jiyuu/blob/main/ai-skills/sai/SKILL.md\", \"cli.md\": \"https://github.com/Unique-Divine/jiyuu/blob/main/ai-skills/sai/cli.md\", \"examples/prompts.md\": \"https://github.com/Unique-Divine/jiyuu/blob/main/ai-skills/sai/examples/prompts.md\", \"mcp.md\": \"https://github.com/Unique-Divine/jiyuu/blob/main/ai-skills/sai/mcp.md\", \"references/contracts.md\": \"https://github.com/Unique-Divine/jiyuu/blob/main/ai-skills/sai/references/contracts.md\", \"references/graphql.md\": \"https://github.com/Unique-Divine/jiyuu/blob/main/ai-skills/sai/references/graphql.md\", \"references/reconciliation.md\": \"https://github.com/Unique-Divine/jiyuu/blob/main/ai-skills/sai/references/reconciliation.md\", \"references/referrals.md\": \"https://github.com/Unique-Divine/jiyuu/blob/main/ai-skills/sai/references/referrals.md\", \"references/rest.md\": \"https://github.com/Unique-Divine/jiyuu/blob/main/ai-skills/sai/references/rest.md\", \"references/vaults.md\": \"https://github.com/Unique-Divine/jiyuu/blob/main/ai-skills/sai/references/vaults.md\", \"trading-safety.md\": \"https://github.com/Unique-Divine/jiyuu/blob/main/ai-skills/sai/trading-safety.md\", \"workflows/paper-trading.md\": \"https://github.com/Unique-Divine/jiyuu/blob/main/ai-skills/sai/workflows/paper-trading.md\", \"workflows/reconciliation.md\": \"https://github.com/Unique-Divine/jiyuu/blob/main/ai-skills/sai/workflows/reconciliation.md\"}}}, \"install\": {\"sai\": \"sai skill install\", \"npx\": \"npx skills add SaiDotFun/open-sai --skill sai\", \"defaultDir\": \"<HOME>/.agents/skills/sai\"}}\n",
+        "stderr": "",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "skill-source",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

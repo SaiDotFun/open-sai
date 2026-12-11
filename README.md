@@ -44,7 +44,7 @@ On Linux or macOS, the installer can create a managed native installation
 under `~/.local/bin`. It needs Python 3.10 or later.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/SaiDotFun/open-sai/main/scripts/install.py | python3 - --native
+curl -fsSL https://raw.githubusercontent.com/SaiDotFun/open-sai/main/scripts/install.py | python3 -
 ```
 
 Put `~/.local/bin` on your `PATH`. Managed installations update with
@@ -52,8 +52,9 @@ Put `~/.local/bin` on your `PATH`. Managed installations update with
 
 ### Upgrading From the Python CLI
 
-If uv owns the `~/.local/bin/sai` symlink, run `sai update` from a Python
-install that supports the update bridge to migrate the existing launcher.
+If uv owns the launcher, run `sai update` from a release that supports
+migration to native Sai. On Windows x86-64, the managed installer can also
+replace a uv-owned launcher.
 To switch to the standalone native installer, first remove the old tool with
 `uv tool uninstall sai-cli`, then run the installer above. It requires the
 launcher path to be free of other installations.

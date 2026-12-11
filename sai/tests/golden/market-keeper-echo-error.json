@@ -1,0 +1,57 @@
+{
+  "http": [
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query/fixture-path-key?key=fixture-query-key",
+      "headers": {},
+      "request": {
+        "query": "query { oracle { tokenPricesUsd(limit: 100) { priceUsd token { id symbol name } lastUpdatedBlock { block block_ts } } } }",
+        "variables": {}
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"errors\": [{\"message\": \"Rejected request <SCOPE>/query/fixture-path-key?key=fixture-query-key\", \"extensions\": {\"code\": \"FORBIDDEN\"}}, {\"extensions\": {\"code\": \"fixture-query-key\"}}]}"
+    }
+  ],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "--endpoint",
+        "http://<HTTP><SCOPE>/query/fixture-path-key?key=fixture-query-key",
+        "market",
+        "prices"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query/fixture-path-key?key=fixture-query-key",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"error\":{\"code\":\"KEEPER_ERROR\",\"message\":\"Keeper rejected the request; check inputs and session\",\"retryable\":false}}\n",
+        "stderr": "",
+        "exit": 1
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [
+    "tokenPricesUsd"
+  ],
+  "case": "market-keeper-echo-error",
+  "scenario": "keeper-echo-error",
+  "keeperPath": "/query/fixture-path-key?key=fixture-query-key"
+}

@@ -1,0 +1,35 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--text",
+        "trade",
+        "leverage"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "",
+        "stderr": "Usage: sai trade leverage [OPTIONS] TRADE_ID\n\n  Set target leverage without changing TP or SL.\n\nOptions:\n  --leverage DECIMAL     Target leverage as a decimal.  [required]\n  --dry-run\n  --preview-digest TEXT  Submit only if the trade matches this dry-run digest.\n  --wait                 Wait up to 60 seconds for the intent outcome.\n  --help                 Show this message and exit.\n",
+        "exit": 2
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "bare-help-trade-leverage",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

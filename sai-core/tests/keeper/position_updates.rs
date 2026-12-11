@@ -986,10 +986,8 @@ async fn unreadable_staleness_limit_leaves_the_estimate_unavailable() {
 
 #[tokio::test]
 async fn basic_trade_confirmation_checks_live_chain_and_contract() {
-    let fixture: Value = serde_json::from_str(include_str!(
-        "../../../tests/parity/route_trade_digest.json"
-    ))
-    .unwrap();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/route_trade_digest.json")).unwrap();
     for (index, preview) in [
         market_open(),
         close_preview("7", false).unwrap(),

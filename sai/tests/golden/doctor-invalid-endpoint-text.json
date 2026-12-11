@@ -1,0 +1,39 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "doctor",
+        "--offline",
+        "--no-fix"
+      ],
+      "env": {
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "",
+        "stderr": "Error: fail    config     Invalid value for keeper.endpoint: expected a URL starting with https:// or http://\n                   fix: Edit config.toml in the Sai home directory and rerun `sai doctor`\npass    install    sai <VERSION> installed\npass    version    sai <VERSION>; no release check is recorded yet\npass    home       <HOME>/sai/trader does not exist yet; sai creates it on first use\npass    logs       No logs yet at <HOME>/sai/logs; logging is off (logs.enabled)\nskipped session    Settings could not be loaded\nskipped intents    Settings could not be loaded\nskipped keeper     Skipped with --offline\nskipped websocket  Skipped with --offline\nskipped lcd        Skipped with --offline\n\noverall: fail (4 pass, 1 fail, 5 skipped)\n",
+        "exit": 2
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    },
+    {
+      "path": "sai/config.toml",
+      "mode": 384,
+      "text": "[keeper]\nendpoint = \"https://fixture.invalid:bad/api\"\n"
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "doctor-invalid-endpoint-text",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

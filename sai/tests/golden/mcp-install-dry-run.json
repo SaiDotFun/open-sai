@@ -1,0 +1,72 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "mcp",
+        "install",
+        "cursor",
+        "--scope",
+        "project",
+        "--dry-run",
+        "--",
+        "env",
+        "sai",
+        "mcp",
+        "serve"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>",
+        "CODEX_HOME": "<HOME>/.codex"
+      },
+      "output": {
+        "stdout": "{\"results\": [{\"client\": \"cursor\", \"action\": \"planned\", \"scope\": \"project\", \"command\": [\"env\", \"<argument hidden 1 of 3>\", \"<argument hidden 2 of 3>\", \"<argument hidden 3 of 3>\"], \"path\": \"<HOME>/.cursor/mcp.json\", \"would\": \"added\"}], \"reconnectNeeded\": false}\n",
+        "stderr": "",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": ".codex",
+      "mode": 509
+    },
+    {
+      "path": ".cursor",
+      "mode": 509
+    },
+    {
+      "path": "bin",
+      "mode": 509
+    },
+    {
+      "path": "bin/claude",
+      "mode": 493,
+      "client": true
+    },
+    {
+      "path": "bin/codex",
+      "mode": 493,
+      "client": true
+    },
+    {
+      "path": "bin/sai",
+      "mode": 493,
+      "client": true
+    },
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "mcp-install-dry-run",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}
