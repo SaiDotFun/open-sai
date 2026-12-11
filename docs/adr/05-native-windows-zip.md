@@ -13,15 +13,18 @@ registrations can point directly to the uv launcher.
 
 ## Decision
 
-Ship a native ZIP for Windows x86-64. When `sai update` migrates a Windows uv
-install, it verifies and checks the native build before replacing the public
-launcher with `sai.exe` at the same path. The standalone installer can also
-migrate an existing uv launcher.
+Ship a native ZIP for Windows x86-64 starting with the `sai-cli` 0.4.0
+release. When `sai update` migrates a Windows uv install, it verifies and
+checks the native build before replacing the public launcher with `sai.exe`
+at the same path. The standalone installer can also migrate an existing uv
+launcher.
 [SaiDotFun/open-sai#322](https://github.com/SaiDotFun/open-sai/pull/322)
 
 ## Consequences
 
 Existing MCP registrations keep working at the same path. Migration removes
 that launcher from the uv installation receipt, so uninstalling the old
-Python tool leaves the native executable in place. Future updates use the
-native ZIP. On Windows, session files have owner-only permissions.
+Python tool leaves the native executable in place. Older Windows Python
+installs may need one update to the full Python package before switching to
+native. Future native updates use the ZIP. On Windows, session files have
+owner-only permissions. [Sai 0.4.0 Release Notes](../releases/sai-cli-v0.4.0.md#native-windows-builds)
