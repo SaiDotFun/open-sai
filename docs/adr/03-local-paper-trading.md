@@ -25,18 +25,26 @@ The engine saves the oracle writes it sees to a local price tape.
 
 Each run records a relay delay in blocks. A market order uses the first
 oracle write strictly past the delay after placement. An adverse move beyond
-the slippage limit leaves the order unfilled. Limit and stop orders,
-take-profit, and stop-loss fill at the trigger price if the crossing still
-holds on the first write at or beyond the delay. A move back across the
-trigger restarts the wait at the next crossing. Take-profit and stop-loss
-consider only writes after they are armed. Liquidation is checked first on
-every write. [SaiDotFun/open-sai#313](https://github.com/SaiDotFun/open-sai/pull/313)
+the slippage limit leaves the order unfilled. Limit and stop entries,
+take-profit, and stop-loss require a crossing that still holds on the first
+write at or beyond the delay. When they fill, they use the trigger price.
+A move back across the trigger restarts the wait at the next crossing.
+
+The engine rechecks attached take-profit and stop-loss against the eligible
+oracle write for both market and resting entries. Invalid attached settings
+leave a market entry unfilled with reason `invalid_tp_sl`. A limit or stop
+entry stays resting with its cash reserved and needs a new confirming write.
+Take-profit and stop-loss consider only writes after they are armed.
+Liquidation is checked first on every write.
+[SaiDotFun/open-sai#313](https://github.com/SaiDotFun/open-sai/pull/313)
 
 ## Consequences
 
 The simulator applies market fees for opens, closes, and triggers, and caps
 gross profit at 900% of position collateral. Trigger-price fills can differ
-from live fills when prices gap. V1 omits borrowing fees, so long-held paper
-positions can show higher returns or liquidate later.
+from live fills when prices gap. Paper market fills omit price impact, so a
+paper round trip can look cheaper than the same live trade. V1 omits
+borrowing fees, so long-held paper positions can show higher returns or
+liquidate later.
 [SaiDotFun/open-sai#311](https://github.com/SaiDotFun/open-sai/pull/311),
 [SaiDotFun/open-sai#303](https://github.com/SaiDotFun/open-sai/issues/303)
