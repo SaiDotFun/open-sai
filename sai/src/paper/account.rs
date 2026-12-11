@@ -263,8 +263,10 @@ fn position_row(position: &Position, mark: Option<&Mark>, now: DateTime<Utc>) ->
         order.leverage,
     );
     let collateral = position.collateral_usd();
-    let pnl_pct =
-        price.map(|price| ((price - entry) / entry) * direction(long) * order.leverage * 100.0);
+    let pnl_pct = price.map(|price| {
+        let return_pct = ((price - entry) / entry) * direction(long) * order.leverage * 100.0;
+        return_pct.clamp(-100.0, 900.0)
+    });
     let time_open = timestamp(&position.opened_at)
         .map(|opened| now.signed_duration_since(opened).num_seconds().max(0));
     let Value::Object(fields) = json!({
@@ -276,7 +278,7 @@ fn position_row(position: &Position, mark: Option<&Mark>, now: DateTime<Utc>) ->
         "liquidationDistancePercent": distance(price, liquidation, !long),
         "takeProfitDistancePercent": distance(price, order.tp, long),
         "stopLossDistancePercent": distance(price, order.sl, !long),
-        "unrealizedPnlUsd": pnl_pct.map(|pct| collateral * (pct / 100.0).clamp(-1.0, 9.0)),
+        "unrealizedPnlUsd": pnl_pct.map(|pct| collateral * (pct / 100.0)),
         "unrealizedPnlPercent": pnl_pct,
         "unrealizedPnlBasis": PNL_BASIS,
         "openedAt": position.opened_at,

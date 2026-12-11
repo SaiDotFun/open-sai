@@ -237,7 +237,7 @@ fn review_3_caps_unsettled_mark_losses_at_remaining_collateral() {
     );
     let position = &overview["positions"]["data"]["items"][0];
     assert_eq!(position["unrealizedPnlUsd"], -98.0);
-    assert_eq!(position["unrealizedPnlPercent"], -200.0);
+    assert_eq!(position["unrealizedPnlPercent"], -100.0);
     assert_eq!(overview["balances"]["paper"]["equityUsd"], 0.0);
 
     append_review(
@@ -249,14 +249,15 @@ fn review_3_caps_unsettled_mark_losses_at_remaining_collateral() {
     let positions = read(&home, &["account", "positions", ACCOUNT], Some(&endpoint));
     let position = &positions["perp"]["trades"][0];
     assert_eq!(position["collateralAmount"].as_u64(), Some(65_333_307));
+    assert_eq!(position["state"]["pnlPct"], -1.0);
     assert_eq!(position["state"]["positionValue"], 0.0);
     keeper.join().unwrap();
 }
 
 #[test]
 fn round_2_review_1_caps_marked_gains_and_equity_at_the_payout_limit() {
-    let home = review_position("BTC", Side::Long, 20.0);
-    let (endpoint, keeper) = keeper_with_price(4, 160.0);
+    let home = review_position("BTC", Side::Long, 50.0);
+    let (endpoint, keeper) = keeper_with_price(4, 130.0);
     let overview = read(
         &home,
         &["account", "overview", "--as", ACCOUNT],
@@ -264,12 +265,12 @@ fn round_2_review_1_caps_marked_gains_and_equity_at_the_payout_limit() {
     );
     let position = &overview["positions"]["data"]["items"][0];
     assert_eq!(position["unrealizedPnlUsd"], 882.0);
-    assert_eq!(position["unrealizedPnlPercent"], 1200.0);
+    assert_eq!(position["unrealizedPnlPercent"], 900.0);
     assert_eq!(overview["balances"]["paper"]["equityUsd"], 980.0);
 
     let positions = read(&home, &["account", "positions", ACCOUNT], Some(&endpoint));
     let state = &positions["perp"]["trades"][0]["state"];
-    assert_eq!(state["pnlPct"], 12.0);
+    assert_eq!(state["pnlPct"], 9.0);
     assert_eq!(state["positionValue"], 980_000_000.0);
     keeper.join().unwrap();
 }
