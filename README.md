@@ -108,5 +108,5 @@ and see the [output reference](docs/cli-output.md) and
 ## Contribute
 
 See [Contributing](CONTRIBUTING.md) for checkout builds and skill updates.
-Read the [architecture decision records](https://github.com/SaiDotFun/open-sai/blob/f1e8221208c0dee90b1efedc81e143fa2204877e/docs/adr/README.md)
+Read the [architecture decision records](docs/adr/README.md)
 for repository design history.
