@@ -546,27 +546,27 @@ signature = "7e897111c16a90327b129fefe5c0c730044904e8a7abe9390c14393ea2ef3ea5"
 [gap."case:skill-flag"]
 owner = "#300"
 title = "The native bundled skill includes paper trading instructions."
-signature = "5c906d10b639ccaaa487510f1001b9e93e1f300663cd806f3608ea41692004c3"
+signature = "a32eb21f3614ec6a867b275a60c40b858428a87cf00d3879702be2b46d430863"
 
 [gap."case:skill-install"]
 owner = "#300"
 title = "Native installs include the paper trading text in SKILL.md and mcp.md, along with the bundled skill updates from #171."
-signature = "4116d9ed128524c9e1ac5529eb0bad8a045513b3f46b889f2c20337dc47332bf"
+signature = "4a30172fd57d1d4f9b82e1c822b64b5e5667887ae9667a94ee881fb74c674967"
 
 [gap."case:skill-page"]
 owner = "#171"
 title = "Matches Python main. Both emit the same bundled skill text."
-signature = "7c1184e8ea04f86343943547da2889ae0a7cfef79edb3081edbee96debf1d26b"
+signature = "5bbef2e5f87ffa27a6353336618c2f2c03471f90b4e285eccd067e6eec565af2"
 
 [gap."case:skill-show"]
 owner = "#300"
 title = "The native bundled skill includes paper trading instructions."
-signature = "5c906d10b639ccaaa487510f1001b9e93e1f300663cd806f3608ea41692004c3"
+signature = "a32eb21f3614ec6a867b275a60c40b858428a87cf00d3879702be2b46d430863"
 
 [gap."case:skill-source"]
 owner = "#171"
 title = "Matches Python main. Both report the same bundled skill source metadata."
-signature = "bb1b4450ae845f6d996d10543281f3449521282410647d49e31c20e77a030f4e"
+signature = "f991ad3a4fa199752f7bd44dd2073a5e2683bf6a6054806add2ef4a72c9946d1"
 
 [gap."case:trade-bare-group-json"]
 owner = "#172"
