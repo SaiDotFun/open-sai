@@ -272,6 +272,7 @@ async fn refuses_digest(preview: (&str, &str, Value), submit: (&str, &str, Value
 
 const CLOSE: &str = "mcp-trade-close-confirmation";
 const CANCEL: &str = "trade-cancel";
+const PARTIAL: &str = "trade-partial-close-mcp-changed-leverage";
 
 #[tokio::test]
 async fn trade_close_refuses_a_cancel_digest() {
@@ -288,14 +289,87 @@ async fn trade_cancel_refuses_a_close_digest() {
 #[tokio::test]
 async fn trade_close_refuses_a_digest_when_percent_was_dropped() {
     refuses_digest(
-        (
-            "trade-partial-close-mcp-changed-leverage",
-            "close",
-            json!({"trade_id":7,"percent":50}),
-        ),
+        (PARTIAL, "close", json!({"trade_id":7,"percent":50})),
         (CLOSE, "close", json!({"trade_id":7})),
     )
     .await;
+}
+
+#[tokio::test]
+async fn trade_close_refuses_a_digest_when_percent_changed() {
+    let confirmed = json!({"trade_id":7,"percent":50});
+    let submitted = json!({"trade_id":7,"percent":25});
+    refuses_digest((PARTIAL, "close", confirmed), (PARTIAL, "close", submitted)).await;
+}
+
+/// Preview one action, then change whether the order has filled. The preview
+/// and the trade must both refuse, even with a digest that was valid before.
+async fn refuses_target(name: &str, action: &str, args: Value, trade_type: &str, error: &str) {
+    let p = Profile::new().await;
+    p.save(ADDR, "fixture-token");
+    let mut case = fixture(name);
+    let mut m = Mcp::start(&p).await;
+    m.preview(2, action, args.clone()).await;
+    let doc = p.reads(&case, m.answer(2)).await;
+    let mut confirmed = args.clone();
+    confirmed["preview_digest"] = doc["previewDigest"].clone();
+    assert!(confirmed["preview_digest"].is_string(), "{doc}");
+
+    let mut changes = vec![("get_trade_raw", "/data/trade_type")];
+    if action != "cancel" {
+        changes.push(("trade", "/data/perp/trade/tradeType"));
+    }
+    for (operation, pointer) in changes {
+        change(&mut case, operation, pointer, json!(trade_type));
+    }
+    m.submit(3, action, confirmed).await;
+    let refused = p.reads(&case, m.answer(3)).await;
+    m.preview(4, action, args).await;
+    let preview = p.reads(&case, m.answer(4)).await;
+    for doc in [refused, preview] {
+        assert_eq!(doc, json!({"code":"INVALID_REQUEST","error":error}));
+    }
+    // `reads` has already failed the test if anything was submitted.
+    assert!(
+        p.store()
+            .list_pending(&p.endpoint, ADDR)
+            .unwrap()
+            .is_empty()
+    );
+    finish(m.child, 0).await;
+}
+
+#[tokio::test]
+async fn trade_cancel_refuses_a_filled_order() {
+    refuses_target(
+        CANCEL,
+        "cancel",
+        json!({"trade_id":7}),
+        "trade",
+        "Target is not an open pending order. Preview a market close for a filled position.",
+    )
+    .await;
+}
+
+const NOT_OPEN: &str = "Open position not found. To cancel an unfilled order, call preview with action=cancel, then trade_cancel.";
+
+#[tokio::test]
+async fn trade_close_refuses_an_unfilled_order() {
+    for trade_type in ["limit", "stop"] {
+        for (name, args) in [
+            (CLOSE, json!({"trade_id":7})),
+            (PARTIAL, json!({"trade_id":7,"percent":50})),
+        ] {
+            refuses_target(name, "close", args, trade_type, NOT_OPEN).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn margin_change_refuses_an_unfilled_order() {
+    let name = "mcp-trade-margin-confirmation";
+    let args = previewed(&fixture(name));
+    refuses_target(name, "margin", args, "limit", NOT_OPEN).await;
 }
 
 #[tokio::test]
