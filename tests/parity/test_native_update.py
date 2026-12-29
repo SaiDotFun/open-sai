@@ -984,14 +984,24 @@ def test_interactive_update_notice_and_schedule_are_reserved_once(
         assert standalone.state() == initial
 
 
+@pytest.fixture(scope="session")
+def release_binary(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The candidate without debug symbols, which can exceed the download limit."""
+    candidate = os.environ.get("SAI_PARITY_BIN")
+    if candidate is None:
+        pytest.skip("set SAI_PARITY_BIN to the Rust sai executable")
+    binary = tmp_path_factory.mktemp("release") / "sai"
+    shutil.copy2(candidate, binary)
+    subprocess.run(["strip", "-S", binary], check=True)
+    return binary
+
+
 @pytest.fixture
-def download(
-    cli_pair: tuple[tuple[str, ...], tuple[str, ...]], standalone: NativeInstall
-) -> NativeInstall:
+def download(release_binary: Path, standalone: NativeInstall) -> NativeInstall:
     """A release binary that the user extracted onto PATH by hand."""
     shutil.rmtree(standalone.executable.parent.parent)
     standalone.launcher.unlink()
-    shutil.copy2(cli_pair[1][0], standalone.launcher)
+    shutil.copy2(release_binary, standalone.launcher)
     standalone.executable = standalone.launcher
     return standalone
 
