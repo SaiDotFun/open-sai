@@ -8,12 +8,14 @@ on:
     paths:
       - '.github/workflows/release.yml'
       - '.github/workflows/native-dist.yml'
-      - 'Cargo.toml'
+      # Every version bump updates shim/pyproject.toml. Dependency edits do not.
+      - 'docs/releases/**'
       - 'shim/**'
       - 'scripts/check_release.py'
       - 'scripts/native-dist.py'
-      - 'scripts/release.py'
-      - 'scripts/*_test.py'
+      - 'scripts/release*.py'
+      - 'scripts/native_*_test.py'
+      - 'scripts/rehearsal_release_source.py'
   workflow_dispatch:
     inputs:
       tag:
