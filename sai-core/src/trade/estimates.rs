@@ -509,4 +509,49 @@ mod tests {
             assert_eq!(bound["price"], expected);
         }
     }
+
+    #[test]
+    fn close_fees_floor_each_component_and_cap_at_collateral() {
+        let schedule = json!({"min_position_size_usd":"1","open_fee_p":"0.001","close_fee_p":"0.003999999999999999","trigger_order_fee_p":"0.001"});
+        let estimate = |triggered, cap| {
+            base_fees(
+                &schedule,
+                &Price::usdc(),
+                BigUint::from(1_000_000_000u64),
+                false,
+                triggered,
+                cap,
+            )
+            .unwrap()
+            .1
+        };
+        assert_eq!(estimate(false, None)["amountUsdc"], "3.999999");
+        assert_eq!(estimate(true, None)["amountUsdc"], "4.999999");
+        assert_eq!(
+            estimate(true, Some(&BigUint::from(1_000_000u64)))["amountUsdc"],
+            "1"
+        );
+    }
+
+    #[test]
+    fn order_estimates_use_trigger_price_and_lower_of_pair_and_group_caps() {
+        let group = json!({"min_leverage":"1","max_leverage":"10"});
+        for (cap, expected) in [(0, 10), (8, 8), (12, 10)] {
+            assert_eq!(
+                leverage_bounds(&group, cap * SCALE),
+                Some((SCALE, expected * SCALE))
+            );
+        }
+        let price = Price::new("100", KEEPER_PRICE, None).unwrap();
+        for (long, expected) in [(true, "101"), (false, "99")] {
+            let bound = worst_case_fill(Some(&price), long, SCALE, false, false);
+            assert_eq!(bound["price"], expected);
+            assert_eq!(bound["status"], "bound");
+        }
+        let collateral = BigUint::from(1_000_000u32);
+        assert_eq!(
+            open_liquidation(&price, true, &collateral, &collateral, SCALE)["status"],
+            "unavailable"
+        );
+    }
 }
