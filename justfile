@@ -7,7 +7,7 @@ list:
 rust-build:
     cargo build --locked --workspace
 
-# Run the Rust workspace tests
+# Run Nextest and doctests. Linux updater tests need uv and zip on PATH and /usr/bin/python3.
 test:
     cargo nextest run --locked --workspace
     cargo test --locked --workspace --doc

@@ -205,6 +205,7 @@ jobs:
           if ($entries.other.command -ne 'example' -or $entries.sai) {
             throw 'MCP uninstall did not keep the unrelated client entry'
           }
+      - uses: ./.github/actions/windows-migration
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-part-x86_64-pc-windows-msvc

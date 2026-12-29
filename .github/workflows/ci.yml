@@ -29,6 +29,7 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
+      workflows: ${{ steps.paths.outputs.workflows != 'false' }}
       scripts: ${{ steps.paths.outputs.scripts != 'false' }}
       rust: ${{ steps.paths.outputs.rust != 'false' }}
     steps:
@@ -44,7 +45,12 @@ jobs:
         with:
           base: ${{ github.event.before || github.base_ref }}
           filters: |
+            workflows:
+              - '.github/workflows/**'
+              - '.github/actions/**'
+              - '.github/workflows.test.ts'
             scripts:
+              - 'docs/releases/**'
               - 'scripts/*.py'
               - 'shim/**'
             rust:
@@ -69,7 +75,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - &uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           python-version: "3.11"
           enable-cache: false
@@ -106,6 +113,7 @@ jobs:
     steps:
       - *checkout
       - *dependencies
+      - *uv
       - name: Install cargo-nextest
         working-directory: ${{ runner.temp }}
         run: |
@@ -122,3 +130,34 @@ jobs:
         run: cargo nextest run --locked --workspace --profile ci
       - name: Run doctests
         run: cargo test --locked --workspace --doc
+
+  workflows:
+    needs: changes
+    if: needs.changes.outputs.workflows == 'true'
+    runs-on: *small
+    timeout-minutes: 5
+    steps:
+      - *checkout
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.5"
+      - run: bun test ./.github/workflows.test.ts
+
+  windows:
+    needs: changes
+    if: *rust-changed
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'windows-latest' || 'blacksmith-8vcpu-windows-2025' }}
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *dependencies
+      - run: cargo check --locked --workspace
+
+  windows-hosted:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *dependencies
+      - run: cargo check --locked --workspace

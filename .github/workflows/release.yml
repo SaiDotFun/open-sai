@@ -6,6 +6,7 @@ on:
     tags: ["sai-cli/v*"]
   pull_request:
     paths:
+      - '.github/actions/windows-migration/**'
       - '.github/workflows/release.yml'
       - '.github/workflows/native-dist.yml'
       # Every version bump updates shim/pyproject.toml. Dependency edits do not.
@@ -44,6 +45,12 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          python-version: "3.11"
+          enable-cache: false
+      - name: Check release assets, attestations, and guide links
+        run: uv run --no-project --with pytest==9.2.0 pytest -q scripts/native_release_test.py
       - name: Check tag version
         if: github.event_name != 'pull_request'
         run: python3 scripts/check_release.py "$TAG"
