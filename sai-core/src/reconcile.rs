@@ -97,38 +97,11 @@ fn account_matches(value: &Value, account: &str) -> bool {
 pub(crate) struct WaitBudget {
     pub started: Instant,
     pub timeout: Duration,
-    #[cfg(debug_assertions)]
-    pub poll_clock: bool,
 }
 
 impl WaitBudget {
     pub fn remaining(self) -> Duration {
-        #[cfg(debug_assertions)]
-        if self.poll_clock {
-            return self.timeout;
-        }
         self.timeout.saturating_sub(self.started.elapsed())
-    }
-
-    pub fn request_timeout(self, limit: Duration) -> Duration {
-        // The transport uses real time. Never use the simulated interval
-        // between polls as a socket deadline.
-        #[cfg(debug_assertions)]
-        if self.poll_clock && !self.remaining().is_zero() {
-            return limit;
-        }
-        limit.min(self.remaining())
-    }
-
-    pub async fn backoff(&mut self, delay: Duration) {
-        // In the loopback replay each completed poll advances the clock by
-        // its backoff. Host scheduling cannot consume the next poll's slot.
-        #[cfg(debug_assertions)]
-        if self.poll_clock {
-            self.timeout = self.timeout.saturating_sub(delay);
-            return;
-        }
-        tokio::time::sleep(delay.min(self.remaining())).await;
     }
 }
 
@@ -227,7 +200,7 @@ async fn poll(
     let mut variables = Map::from_iter([("user".into(), json!(addr)), ("key".into(), json!(key))]);
     let mut data = if let Some(budget) = poll.budget {
         variables.insert("includeAction".into(), json!(true));
-        let timeout = budget.request_timeout(poll.timeout);
+        let timeout = poll.timeout.min(budget.remaining());
         if timeout.is_zero() {
             return Err(PollError::Deadline);
         }

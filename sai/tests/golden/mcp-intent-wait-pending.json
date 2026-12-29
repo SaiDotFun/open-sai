@@ -54,7 +54,6 @@
         "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
         "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
         "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>",
-        "SAI_TEST_POLL_CLOCK": "1",
         "SAI_LOG": "0"
       },
       "mcp": [
