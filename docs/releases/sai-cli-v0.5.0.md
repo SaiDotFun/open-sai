@@ -1,0 +1,113 @@
+# Sai CLI v0.5.0
+
+The MCP server has 16 tools instead of 50. If you saved permission rules for
+the old names, update them before you trade.
+
+## Check Your Permission Rules First
+
+**A deny rule on a retired tool name no longer blocks anything.** Suppose you
+allow `mcp__sai__*` and deny `mcp__sai__trade_leverage`. After this update your
+agent can change leverage through `trade_adjust`. Add the new deny rule before
+you restart your MCP client:
+
+- **Take-profit, stop-loss, leverage, or margin.** Deny
+  `mcp__sai__trade_adjust`.
+- **Cancels.** Deny `mcp__sai__trade_cancel`. A deny rule on `trade_close` no
+  longer covers them.
+- **Partial closes.** Deny `mcp__sai__trade_close`. This also blocks full closes.
+- **Resetting, funding, or withdrawing from a paper run.** Deny
+  `mcp__sai__paper_run`.
+- **Anything else.** Find its new tool in [Old Names](#old-names) and deny that.
+
+Check patterns too. `mcp__sai__trade_*` still covers all four live trade tools,
+but `mcp__sai__paper_trade_*` and `mcp__sai__preview_*` match nothing.
+
+In Claude Code 2.1.352 or later, a deny rule in a settings file can block one
+action, such as `mcp__sai__trade_adjust(action:leverage)`. Don't use this for a
+default `view`, because the rule doesn't match when the agent leaves `view` out.
+
+Allow rules on retired names stop matching too, so your client asks again. An
+allow rule on `trade_close` covers full and partial closes, but not cancels.
+
+In Codex, make the same changes to `disabled_tools`. An `enabled_tools` list
+hides the new tools until you add them.
+
+## Upgrade
+
+- Run `sai update`, then restart or reconnect your MCP client. A running client
+  keeps the old tools until then. If `sai update` refuses, see
+  [Install or Update](https://github.com/SaiDotFun/open-sai#install-or-update).
+- If you installed the Sai skill, run `sai skill install --force`. The old copy
+  names the old tools. This also replaces any edits you made to it.
+- CLI commands keep their names. Only `sai paper fills` changes, as described
+  [below](#other-changes).
+
+## The 16 Tools
+
+- **Setup:** `mcp_info`, `auth_list`, `auth_use`
+- **Reads:** `market_read`, `account_read`
+- **Live trades:** `preview`, `trade_open`, `trade_close`, `trade_cancel`,
+  `trade_adjust`
+- **Live intents:** `intent_status`, `intent_wait`
+- **Paper trading:** `paper_trade`, `paper_read`, `paper_run`,
+  `paper_intent_wait`
+
+Live and paper trades never share a tool, and `preview` never submits.
+
+Cancelling an order is now separate from closing a position, so you can let an
+agent cancel unfilled orders and still approve every close. If an order fills
+just as it is cancelled, Sai may close the new position at market.
+
+`trade_close` with `cancel_order=true` submits nothing and names `trade_cancel`.
+[#340](https://github.com/SaiDotFun/open-sai/issues/340)
+
+## Old Names
+
+Calling a retired name runs nothing. The error has the code `TOOL_RENAMED` and
+names the replacement. These names keep working: `mcp_info`, `auth_list`,
+`auth_use`, `intent_status`, `intent_wait`, `trade_open`, `trade_close`, and
+`paper_intent_wait`.
+
+- `auth_status`: use `auth_list`.
+- `market_list`, `market_prices`: use `market_read` with `view` set to
+  `markets` or `prices`.
+- `account_overview`, `account_positions`, `account_balances`,
+  `account_history`: use `account_read` with `view` set to the last word.
+- `intent_local`: use `intent_status` with `view=local`.
+- `logs_intent`: use `intent_status` with `view=log`.
+- `preview_open`, `preview_close`, `preview_tpsl`, `preview_leverage`,
+  `preview_margin`: use `preview` with `action` set to the last word. To cancel
+  an order, use `action=cancel` instead of `cancel_order=true`.
+- `preview_partial_close`: use `preview` with `action=close` and `percent`.
+- `trade_partial_close`: use `trade_close` with `percent`.
+- `trade_tpsl`, `trade_leverage`, `trade_margin`: use `trade_adjust` with
+  `action` set to the last word.
+- `paper_trade_open`, `paper_trade_close`, `paper_trade_cancel`,
+  `paper_trade_tpsl`, `paper_trade_leverage`, `paper_trade_margin`: use
+  `paper_trade` with `action` set to the last word.
+- `paper_trade_partial_close`: use `paper_trade` with `action=close` and
+  `percent`.
+- `paper_init`, `paper_reset`, `paper_fund`, `paper_withdraw`: use `paper_run`
+  with `action` set to the last word.
+- `paper_account_overview`, `paper_account_positions`,
+  `paper_account_balances`, `paper_account_history`: use `paper_read` with
+  `view` set to the last word.
+- `paper_orders`, `paper_fills`, `paper_pnl`, `paper_stats`, `paper_runs`,
+  `paper_journal`, `paper_verify`: use `paper_read` with `view` set to the last
+  word.
+- `paper_intent_status`: use `paper_read` with `view=intents`.
+
+## Other Changes
+
+- Every MCP tool takes money, prices, leverage, and slippage as decimal strings,
+  such as `"100"`. This now includes `capital_usd` and `amount` in `paper_run`.
+  Paper tools also accept a JSON number. Live tools refuse one, so Sai submits
+  exactly what you confirmed.
+- `intent_status` and `intent_wait` are no longer marked read-only, so your
+  client may ask before running them. Checking an intent updates this machine's
+  record of it, and that can lift the block on new trades. In Codex, the
+  `writes` approval mode now asks for both.
+- `sai paper fills` and `paper_read` with `view=fills` now take an end as well
+  as a start. Both ends accept an RFC 3339 time or a UTC date, and include the
+  time or day you give. For example,
+  `sai paper fills --since 2026-12-01 --until 2026-12-07`.
