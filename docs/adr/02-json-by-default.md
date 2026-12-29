@@ -25,5 +25,5 @@ progress, and `sai logs tail`. Commands such as `sai config get` and
 Scripts can parse the existing JSON result fields by default. Finite JSON
 commands also report structured errors on stdout. Terminal users can select
 `--text` where the command supports it, and existing `--json` calls still work.
-Differences against the pinned Python CLI are tracked in
-[SaiDotFun/open-sai#323](https://github.com/SaiDotFun/open-sai/issues/323).
+The [native golden tests](../../sai/tests/golden/README.md) check recorded
+stdout, stderr, and exit codes.

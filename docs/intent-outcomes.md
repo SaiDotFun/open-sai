@@ -4,7 +4,7 @@ Use the latest `userIntents` record for the requested key and account. Decode
 the request to a canonical EVM account. Keeper's `evmAddress` and any supplied
 `nibiAddress` must decode to that same account. Verify the Bech32 checksum
 when decoding a Nibiru address. Use the requested account for ledger writes.
-[Bech32 checksum specification](https://bips.dev/173/#checksum)
+[Bech32 checksum specification](https://bips.dev/173/)
 
 An unkeyed account list records pending results for local intents and
 restores the block on an `absent` row when Keeper reports late admission.

@@ -6,20 +6,21 @@ that file.
 
 ## Upgrade
 
+- [Upgrade from the Python CLI](https://github.com/SaiDotFun/open-sai#upgrading-from-the-python-cli) to keep your profile and run the native CLI.
 - If `sai update` says "This launcher is managed outside sai", run the
   installer once. It replaces the binary in `~/.local/bin` and prints where
-  it kept the old one. If your copy is in another directory, put `~/.local/bin` first on your
-  `PATH` before you run it.
+  it kept the old one. If your copy is in another directory, put
+  `~/.local/bin` first on your `PATH` before you run it.
   Your settings and accounts stay as they are.
 
   ```sh
-  curl -fsSL https://raw.githubusercontent.com/SaiDotFun/open-sai/main/scripts/install.py | python3 - --native
+  curl -fsSL https://raw.githubusercontent.com/SaiDotFun/open-sai/main/scripts/install.py | python3 -
   ```
 
-- Otherwise, run `sai update`.
-- On Windows, download and verify `sai-0.4.1-x86_64-pc-windows-msvc.zip`,
-  then replace `sai.exe`. See
+- For a manually extracted Windows copy, download and verify
+  `sai-0.4.1-x86_64-pc-windows-msvc.zip`, then replace `sai.exe`. See
   [Install or Update](https://github.com/SaiDotFun/open-sai#install-or-update).
+- Otherwise, run `sai update`.
 
 ## Updating a Downloaded Binary
 

@@ -24,7 +24,9 @@ launcher.
 
 Existing MCP registrations keep working at the same path. Migration removes
 that launcher from the uv installation receipt, so uninstalling the old
-Python tool leaves the native executable in place. Older Windows Python
-installs may need one update to the full Python package before switching to
-native. Future native updates use the ZIP. On Windows, session files have
+Python tool leaves the native executable in place. If an older launcher
+can't migrate itself,
+[run the installer](../../README.md#upgrading-from-the-python-cli).
+Use `sai update` for managed installs and replace manually extracted copies
+with the verified executable from the next ZIP. On Windows, session files have
 owner-only permissions. [Sai 0.4.0 Release Notes](../releases/sai-cli-v0.4.0.md#native-windows-builds)
