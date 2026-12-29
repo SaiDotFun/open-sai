@@ -2,6 +2,7 @@ mod client;
 mod normalize;
 mod replay;
 mod seed;
+mod skill;
 
 use std::{
     collections::BTreeMap,
@@ -15,6 +16,7 @@ use std::{
 };
 
 use self::{normalize::Names, replay::Replay, seed::SeedFile};
+use libtest_mimic::{Arguments, Trial};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -24,6 +26,8 @@ const TIMEOUT: Duration = Duration::from_secs(25);
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Case {
+    #[serde(rename = "case")]
+    id: String,
     scenario: String,
     actions: Vec<Action>,
     files: Vec<SeedFile>,
@@ -88,16 +92,15 @@ fn reader(pipe: impl Read + Send + 'static) -> Receiver<String> {
 
 fn launch(action: &Action, home: &Path, names: &Names) -> Process {
     Process(
-        Command::new(BIN)
+        Command::new(&names.binary)
             .current_dir(home)
             .env_clear()
             .env("HOME", home)
             .env("SAI_HOME", home.join("sai"))
-            .env(
-                "PATH",
-                format!("{}:/usr/bin:/bin", home.join("bin").display()),
-            )
+            .env("PATH", home.join("bin"))
             .env("CI", "1")
+            // The fixtures use plain loopback HTTP. Skip loading the host CA bundle.
+            .env("SSL_CERT_DIR", home.join("empty-certs"))
             .env("TERM", "dumb")
             .env("TZ", "UTC")
             .env("LC_ALL", "C")
@@ -129,6 +132,7 @@ fn run_process(
     let stdout = reader(child.0.stdout.take().unwrap());
     let stderr = reader(child.0.stderr.take().unwrap());
     let mut seen = String::new();
+    let mut diagnostics = String::new();
     let receive = || stdout.recv_timeout(deadline.saturating_duration_since(Instant::now()));
     if let Some(steps) = &action.mcp {
         for step in steps {
@@ -170,20 +174,36 @@ fn run_process(
                 .recv_timeout(TIMEOUT)
                 .expect("wait for loopback request");
         }
+        if case.scenario == "watch-reconnect" {
+            // The second snapshot can arrive before the client notices the close.
+            let mut disconnects = 0;
+            while disconnects < 2 {
+                let line = stderr
+                    .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                    .expect("read second disconnect");
+                if line.starts_with("Disconnected (") {
+                    disconnects += 1;
+                }
+                diagnostics.push_str(&line);
+            }
+        }
         let sent = unsafe { libc::kill(child.0.id() as libc::pid_t, libc::SIGINT) };
         assert_eq!(sent, 0, "send SIGINT to Sai");
     }
     while let Ok(line) = receive() {
         seen.push_str(&line);
     }
-    let exit = loop {
-        if let Some(status) = child.0.try_wait().unwrap() {
-            break status.code().expect("Sai exited on a signal");
-        }
-        assert!(Instant::now() < deadline, "Sai did not exit");
-        thread::sleep(Duration::from_millis(10));
-    };
-    let diagnostics: String = stderr.into_iter().collect();
+    assert!(Instant::now() < deadline, "Sai did not exit");
+    let exit = child
+        .0
+        .wait()
+        .unwrap()
+        .code()
+        .expect("Sai exited on a signal");
+    if case.id.starts_with("skill-") {
+        seen = skill::stdout(&case.id, &seen, home);
+    }
+    diagnostics.extend(stderr);
     Output {
         stdout: names.output(&seen),
         stderr: names.output(&diagnostics),
@@ -194,10 +214,22 @@ fn run_process(
 fn replay(path: &Path, update: bool) {
     let mut fixture: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
     let case: Case = serde_json::from_value(fixture.clone()).unwrap();
+    assert_eq!(path.file_stem().unwrap(), case.id.as_str());
     let home = tempfile::tempdir().unwrap();
     let (ready, request) = mpsc::channel();
-    let server = Replay::bind(case.scenario == "overview-balance-freshness");
-    let names = Names::new(home.path(), server.http(), server.ws());
+    let server = Replay::bind();
+    // Doctor infers install provenance from the executable's ancestors.
+    let binary = if case.id.starts_with("doctor-") {
+        let installed = home.path().join("installed/sai");
+        fs::create_dir(installed.parent().unwrap()).unwrap();
+        if fs::hard_link(BIN, &installed).is_err() {
+            fs::copy(BIN, &installed).unwrap();
+        }
+        installed
+    } else {
+        PathBuf::from(BIN)
+    };
+    let names = Names::new(home.path(), binary, server.http(), server.ws());
     for entry in &case.files {
         entry.write(home.path(), &names);
     }
@@ -288,16 +320,15 @@ pub(super) fn run() {
         .collect();
     cases.sort();
     assert!(!cases.is_empty(), "no golden cases match {filter:?}");
-    let failures: Vec<_> = cases
-        .iter()
-        .filter_map(|path| {
-            let case = path.file_stem().unwrap().to_string_lossy();
-            eprintln!("golden {case}");
-            std::panic::catch_unwind(|| replay(path, update))
-                .err()
-                .map(|_| case)
+    let tests = cases
+        .into_iter()
+        .map(|path| {
+            let name = path.file_stem().unwrap().to_str().unwrap().to_owned();
+            Trial::test(name, move || {
+                replay(&path, update);
+                Ok(())
+            })
         })
         .collect();
-    assert!(failures.is_empty(), "golden cases failed: {failures:?}");
-    println!("{} native golden cases passed", cases.len());
+    libtest_mimic::run(&Arguments::from_args(), tests).exit();
 }

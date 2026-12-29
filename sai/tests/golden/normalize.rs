@@ -1,9 +1,13 @@
-use std::{collections::HashMap, path::Path, sync::LazyLock};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::LazyLock,
+};
 
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
 use regex::{Captures, Regex};
 
-use super::{BIN, Output};
+use super::Output;
 
 static TIMESTAMP: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b20\d\d-\d\d-\d\dT[0-9:.]+(?:Z|\+00:00)").unwrap());
@@ -28,21 +32,23 @@ static LOG_DATE: LazyLock<Regex> =
 
 #[derive(Clone)]
 pub(crate) struct Names {
+    pub(crate) binary: PathBuf,
     replacements: Vec<(&'static str, String)>,
     now: DateTime<Utc>,
 }
 
 impl Names {
-    pub(crate) fn new(home: &Path, http: String, ws: String) -> Self {
+    pub(crate) fn new(home: &Path, binary: PathBuf, http: String, ws: String) -> Self {
         let now = Utc::now();
         let clock = |time: DateTime<Utc>, precision| time.to_rfc3339_opts(precision, false);
         Self {
             replacements: vec![
-                ("<BIN>", BIN.to_owned()),
                 (
-                    "<BIN-DIR>",
-                    Path::new(BIN).parent().unwrap().display().to_string(),
+                    "<HARNESS>",
+                    std::env::current_exe().unwrap().display().to_string(),
                 ),
+                ("<BIN>", binary.display().to_string()),
+                ("<BIN-DIR>", binary.parent().unwrap().display().to_string()),
                 ("<PATH-SAI>", home.join("bin/sai").display().to_string()),
                 ("<HOME>", home.display().to_string()),
                 ("<HTTP>", http),
@@ -73,6 +79,7 @@ impl Names {
                 ),
                 ("<CLOCK>", clock(now, SecondsFormat::Millis)),
             ],
+            binary,
             now,
         }
     }
@@ -85,6 +92,7 @@ impl Names {
             .fold(value.to_owned(), |text, (label, actual)| {
                 text.replace(label, actual)
             });
+        let text = text.replace("<DATE>", &self.now.date_naive().to_string());
         ORACLE_CLOCK
             .replace_all(&text, |m: &Captures<'_>| {
                 let delta: i64 = m[2].parse().unwrap();
@@ -132,6 +140,13 @@ impl Names {
     }
 
     pub(crate) fn output(&self, value: &str) -> String {
+        let tables;
+        let value = if value.contains("(Age)") {
+            tables = age_tables(value);
+            tables.as_str()
+        } else {
+            value
+        };
         let value = INTENT
             .replace_all(&self.text(value), "<INTENT>")
             .into_owned();
@@ -162,6 +177,31 @@ impl Names {
             })
             .into_owned()
     }
+}
+
+// A rounded age can lose a digit. Validate alignment before dropping the
+// variable padding and rule width of tables whose last column includes ages.
+fn age_tables(text: &str) -> String {
+    let mut lines: Vec<_> = text.split('\n').collect();
+    for index in 2..lines.len() {
+        if !lines[index - 2].trim_end().ends_with("(Age)") || !OVERVIEW_AGE.is_match(lines[index]) {
+            continue;
+        }
+        let header = lines[index - 2];
+        let rule = lines[index - 1];
+        assert!(rule.starts_with("  ─") && rule[2..].chars().all(|c| c == '─'));
+        assert_eq!(header.chars().count(), rule.chars().count(), "{header}");
+        lines[index - 2] = header.trim_end();
+        lines[index - 1] = "  <AGE-RULE>";
+        for row in lines[index..]
+            .iter_mut()
+            .take_while(|row| row.contains(" │ "))
+        {
+            assert_eq!(row.chars().count(), header.chars().count(), "{row}");
+            *row = row.trim_end();
+        }
+    }
+    lines.join("\n")
 }
 
 pub(crate) fn assert_output(index: usize, expected: &Output, actual: &Output) {
