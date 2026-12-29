@@ -290,6 +290,11 @@ pub(super) fn resolve_addr(
             format!("{}. Or pass addr.", error.message)
         }
         StoredSession::Present { matches: false, .. } => OTHER_ENDPOINT.to_owned(),
+        StoredSession::Present { session, .. }
+            if !sai_core::keeper::is_evm_address(session.addr()) =>
+        {
+            "Stored session has an invalid address".to_owned()
+        }
         StoredSession::Present {
             session, expired, ..
         } => {

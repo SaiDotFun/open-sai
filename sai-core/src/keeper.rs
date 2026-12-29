@@ -418,6 +418,16 @@ pub fn is_evm_address(value: &str) -> bool {
         .is_some_and(|hex| hex.len() == 40 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
 }
 
+/// Keep the original spelling for Keeper queries after validating the account.
+pub fn validate_account(addr: &str) -> Result<(), SaiError> {
+    if canonical_account(addr).is_none() {
+        return Err(SaiError::usage(
+            "Pass a valid EVM or Nibiru account address.",
+        ));
+    }
+    Ok(())
+}
+
 /// Canonicalize a 20-byte EVM or checksummed Nibiru account for ledger matching.
 pub fn canonical_account(account: &str) -> Option<String> {
     if !account.is_ascii() {

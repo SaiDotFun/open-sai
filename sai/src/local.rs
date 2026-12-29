@@ -85,6 +85,9 @@ pub fn intent(
     json: bool,
     events: EventContext<'_>,
 ) -> Result<ExitCode, SaiError> {
+    if let IntentCommand::Status { addr, .. } | IntentCommand::Local { addr } = &command {
+        keeper::validate_account(addr)?;
+    }
     let started = Instant::now();
     let timeout = if let IntentCommand::Wait { timeout, .. } = &command {
         let seconds = timeout.trim().parse::<f64>().map_err(|_| {
