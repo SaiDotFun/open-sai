@@ -81,3 +81,61 @@ fn cursor_verification_timeout_restores_its_own_replacement() {
     );
     assert_eq!(fs::read_to_string(path).unwrap(), original);
 }
+
+#[test]
+fn codex_edits_preserve_other_servers_and_refuse_stale_removals() {
+    let target = Target::generated("/fixture/sai".into(), Some("/fixture/home".into()));
+    let entry = json!({"command":"/fixture/sai","args":["mcp","serve"]});
+    let old = Registration::new(entry.clone(), &entry, Scope::User, false, vec![]).unwrap();
+    for source in [
+        "# keep\nroot.flag = true\n[mcp_servers.other]\ncommand = 'other'\n",
+        "# keep\nroot.flag = true\nmcp_servers.other.command = 'other'\n",
+        "# keep\nroot.flag = true\nmcp_servers = { other = { command = 'other' } }\n",
+        "# keep\nroot.flag = true\n[mcp_servers.other]\ncommand = 'other'\n[mcp_servers.sai]\ncommand='obsolete'\nenabled=false\nenv={OLD='old'}\n",
+    ] {
+        let edited = edit_codex(source.as_bytes(), "sai", &target, None).unwrap();
+        assert!(edited.starts_with("# keep\nroot.flag = true"));
+        let doc = edited.parse::<toml_edit::DocumentMut>().unwrap();
+        let sai = &doc["mcp_servers"]["sai"];
+        assert_eq!(sai["command"].as_str(), Some("/fixture/sai"));
+        assert_eq!(sai["env"]["SAI_HOME"].as_str(), Some("/fixture/home"));
+        assert!(sai.get("enabled").is_none() && sai["env"].get("OLD").is_none());
+        let changed = edited.replace("/fixture/sai", "/replacement/sai");
+        assert!(remove_codex(changed.as_bytes(), "sai", &old).is_err());
+        assert!(edit_codex(changed.as_bytes(), "sai", &target, Some(&old)).is_err());
+        let removed = remove_codex(edited.as_bytes(), "sai", &old).unwrap();
+        let doc = removed.parse::<toml_edit::DocumentMut>().unwrap();
+        assert!(doc["mcp_servers"].get("sai").is_none());
+        assert_eq!(
+            doc["mcp_servers"]["other"]["command"].as_str(),
+            Some("other")
+        );
+    }
+}
+
+#[test]
+fn claude_project_disablement_respects_main_checkout_and_local_settings() {
+    let fixture = tempfile::tempdir().unwrap();
+    let home = fixture.path();
+    let checkout = home.join("main");
+    let cwd = home.join("linked");
+    let disabled = |name| {
+        claude_project_disabled(
+            home,
+            &cwd,
+            &checkout,
+            name,
+            Instant::now() + Duration::from_secs(2),
+        )
+        .unwrap()
+    };
+    for dir in [&checkout, &cwd] {
+        let config = dir.join(".claude/settings.local.json");
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        assert!(!disabled("sai"));
+        fs::write(&config, r#"{"disabledMcpjsonServers":["sai"]}"#).unwrap();
+        assert!(disabled("sai"));
+        assert!(!disabled("other"));
+        fs::remove_file(config).unwrap();
+    }
+}
