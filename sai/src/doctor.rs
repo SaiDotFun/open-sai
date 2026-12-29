@@ -759,11 +759,12 @@ async fn ws_check(settings: &Settings) -> Check {
     let start = Instant::now();
     let endpoint = settings.ws_endpoint();
     let origin = log::origin(endpoint);
-    let timeout = if env::var("SAI_TEST_FAST_TIMERS").as_deref() == Ok("1") {
-        Duration::from_millis(500)
-    } else {
-        TIMEOUT
-    };
+    let timeout =
+        if cfg!(debug_assertions) && env::var("SAI_TEST_FAST_TIMERS").as_deref() == Ok("1") {
+            Duration::from_millis(500)
+        } else {
+            TIMEOUT
+        };
     let check = match keeper::websocket_handshake(endpoint, timeout).await {
         Ok(()) => Check::new(
             "websocket",

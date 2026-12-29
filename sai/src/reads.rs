@@ -364,7 +364,8 @@ async fn watch(
 ) -> Result<(), SaiError> {
     let signal = interrupted();
     tokio::pin!(signal);
-    let mut skip_first_delay = std::env::var("SAI_TEST_FAST_TIMERS").as_deref() == Ok("1");
+    let mut skip_first_delay =
+        cfg!(debug_assertions) && std::env::var("SAI_TEST_FAST_TIMERS").as_deref() == Ok("1");
     loop {
         let attempt = Connection::open(endpoint, subscribe, signal.as_mut()).await;
         let failure = match attempt {
