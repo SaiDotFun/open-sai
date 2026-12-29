@@ -45,5 +45,7 @@ that file.
   `partial` and says why.
 - Account, watch, and intent commands, and the matching MCP tools, now reject an
   invalid address before they contact Keeper.
+- Looking up unresolved orders with the `nibi1` form of your address now finds
+  the same orders as the `0x` form. Before, the list came back empty.
 - When `sai mcp install` can't find a usable `sai`, it now links to install steps
   that work. The old message suggested a `uv` command for the Python CLI.
