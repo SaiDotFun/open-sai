@@ -28,7 +28,7 @@ pub(crate) use client::which;
 const RETIRED_NAME: &str = "sai-mcp";
 const NAMES: [&str; 2] = ["sai", RETIRED_NAME];
 const CLIENTS: [Client; 3] = [Client::Claude, Client::Codex, Client::Cursor];
-const INSTALL: &str = "uv tool install git+https://github.com/SaiDotFun/open-sai";
+const INSTALL: &str = "Follow https://github.com/SaiDotFun/open-sai#install-or-update to install the native CLI. Put the stable `sai` launcher on PATH, then retry.";
 const CLIENT_TIMEOUT: Duration = Duration::from_secs(60);
 const SAI_ENV_NAMES: &str = include_str!("mcp_registration/env_names.txt");
 const CODEX_PROJECT_ENTRY: &str = "Codex uses a project-level sai entry in this directory that overrides the user entry; edit or remove it in the project's .codex/config.toml, then run this again";
@@ -382,11 +382,11 @@ fn server_target(override_argv: Vec<String>, home: &Path) -> ClientResult<Target
         });
     }
     let path = which("sai").map(|path| absolute(&path)).ok_or_else(|| {
-        format!("No `sai` on PATH to register. Install it with `{INSTALL}`, or pass the server command after `--`.")
+        format!("No `sai` on PATH to register. {INSTALL} You can also pass the server command after `--`.")
     })?;
     if in_uv_cache(&path, home) {
         return Err(format!(
-            "The `sai` on PATH ({}) is inside the uv cache, which uv cleans up, so a client registered with it would break. Install sai first with `{INSTALL}`, then rerun this command.",
+            "The `sai` on PATH ({}) is inside the uv cache. Clearing the cache would break the MCP registration. {INSTALL}",
             path.display()
         ));
     }
