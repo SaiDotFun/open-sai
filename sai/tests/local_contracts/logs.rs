@@ -501,6 +501,8 @@ fn trails_show_only_known_operations() {
         ("mcp.tool_call", "preview_cancel", true),
         ("mcp.tool_result", "market_prices", true),
         ("mcp.tool_call", MARKER, false),
+        // A tool name that is not an operation.
+        ("mcp.tool_call", "trade_adjust", false),
         ("mcp.tool_result", "submit", false),
         ("keeper.request", "submit", true),
         ("keeper.request", "market_prices", false),
@@ -534,7 +536,8 @@ fn trails_skip_rows_from_reading_a_trail() {
             json!({"tool":"intent_status","callId":"7b7b7b7b7b7b","operation":"logs_intent"}),
         ),
     ] {
-        // Rows that would join the trail if their operation did not exclude them.
+        // The server writes no intentKey on these rows, so they cannot join a
+        // trail anyway. Add one by hand to test the filter itself.
         let mut row = rows[1].clone();
         row["event"] = json!("mcp.tool_result");
         row["seq"] = json!(seq);

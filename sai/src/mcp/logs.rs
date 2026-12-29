@@ -6,8 +6,14 @@ use sai_core::{
 };
 use serde_json::{Map, Value, json};
 
-use super::SaiMcp;
-use crate::logs;
+use super::{SaiMcp, ServeArgs, routes};
+
+impl ServeArgs {
+    /// Let `sai logs` recognize the operations that this server logs.
+    pub(crate) fn is_operation(name: &str) -> bool {
+        routes::is_operation(name)
+    }
+}
 
 impl SaiMcp {
     pub(super) async fn logs_intent(&self, args: &Map<String, Value>) -> Result<Value, SaiError> {
@@ -45,7 +51,7 @@ impl SaiMcp {
                     biased;
                     _ = cancel => Err(SaiError::internal()),
                     result = log::query::intent(
-                        &home, &key, endpoint.as_deref(), addr.as_deref(), offline, before.as_deref(), logs::is_mcp_operation,
+                        &home, &key, endpoint.as_deref(), addr.as_deref(), offline, before.as_deref(), routes::is_operation,
                     ) => result,
                 }
             })

@@ -48,12 +48,6 @@ pub enum LogsCommand {
     },
 }
 
-/// Accept only the operation names that the MCP server writes to the logs.
-pub(crate) fn is_mcp_operation(name: &str) -> bool {
-    // `preview_cancel` was never a public tool, so it has no retained schema.
-    name == "preview_cancel" || mcp::argument_schema(name).is_some()
-}
-
 fn positive(raw: &str) -> Result<usize, String> {
     let count: i128 = raw
         .trim()
@@ -101,7 +95,12 @@ impl LogsCommand {
                 }
             }
             Self::Run { id, before } => {
-                let report = query::run(&env.home, &id, before.as_deref(), is_mcp_operation)?;
+                let report = query::run(
+                    &env.home,
+                    &id,
+                    before.as_deref(),
+                    mcp::ServeArgs::is_operation,
+                )?;
                 if json_output {
                     return local::emit(&report, true);
                 }
@@ -142,7 +141,7 @@ impl LogsCommand {
                     account,
                     offline,
                     before.as_deref(),
-                    is_mcp_operation,
+                    mcp::ServeArgs::is_operation,
                 )))?;
                 if json_output {
                     return local::emit(&report, true);
