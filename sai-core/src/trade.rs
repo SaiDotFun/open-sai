@@ -152,7 +152,7 @@ impl TradePreview {
             if output["estimates"]["execution"]["status"] != "would_be_rejected" {
                 output["recovery"] = json!({
                     "action": "connect_and_preview",
-                    "message": "Connect a Sai account, then call preview_open again for that account.",
+                    "message": "Connect a Sai account, then call preview with action=open again for that account.",
                 });
             }
         }
