@@ -8,7 +8,10 @@ use crate::{
     trade::{
         TradePreview, Trading,
         actions::invalid,
-        position::{ContractPositionError, Lcd, PositionRoute, Read, Snapshot, SnapshotError},
+        position::{
+            ContractPositionError, Lcd, PositionRoute, Read, Snapshot, SnapshotError,
+            require_contract_open,
+        },
     },
 };
 
@@ -83,6 +86,9 @@ impl Trading<'_> {
         indexed: Value,
         (route, raw): (PositionRoute, Value),
     ) -> Result<(bool, Value), SaiError> {
+        // Perp uses one call to close a position and to cancel an order, so a
+        // close that names an unfilled order would cancel it.
+        require_contract_open(&raw)?;
         let mut result = unavailable_close(false);
         let quote = async {
             let state = self

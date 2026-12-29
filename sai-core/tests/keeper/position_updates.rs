@@ -1098,7 +1098,9 @@ async fn basic_confirmation_reports_keeper_only_chain_drift() {
         ),
     ] {
         let server = PositionServer::start(ACCOUNT, ACCOUNT);
-        server.state.lock().unwrap().trade_type = "limit";
+        if !preview.is_market_close() {
+            server.state.lock().unwrap().trade_type = "limit";
+        }
         let endpoint = format!("{}/query", server.url);
         let home = tempfile::tempdir().unwrap();
         let storage = fixture_storage(&home, &endpoint);
