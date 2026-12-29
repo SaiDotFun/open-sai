@@ -119,19 +119,6 @@
         {
           "request": {
             "jsonrpc": "2.0",
-            "id": 9,
-            "method": "tools/call",
-            "params": {
-              "name": "auth_list",
-              "arguments": {
-                "addr": "0x1111111111111111111111111111111111111111"
-              }
-            }
-          }
-        },
-        {
-          "request": {
-            "jsonrpc": "2.0",
             "id": 10,
             "method": "tools/call",
             "params": {

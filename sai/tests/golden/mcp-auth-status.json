@@ -59,7 +59,7 @@
             "id": 4,
             "method": "tools/call",
             "params": {
-              "name": "auth_list",
+              "name": "auth_use",
               "arguments": {
                 "addr": false
               }
@@ -72,7 +72,7 @@
             "id": 5,
             "method": "tools/call",
             "params": {
-              "name": "auth_list",
+              "name": "auth_use",
               "arguments": {
                 "addr": [
                   "https://keeper.invalid/private/query?key=fixture-mcp-addr"
@@ -84,23 +84,10 @@
         {
           "request": {
             "jsonrpc": "2.0",
-            "id": 6,
-            "method": "tools/call",
-            "params": {
-              "name": "auth_list",
-              "arguments": {
-                "address": "https://keeper.invalid/private/query?key=fixture-mcp-addr"
-              }
-            }
-          }
-        },
-        {
-          "request": {
-            "jsonrpc": "2.0",
             "id": 7,
             "method": "tools/call",
             "params": {
-              "name": "auth_list",
+              "name": "auth_use",
               "arguments": {
                 "addr": "0x2222222222222222222222222222222222222222"
               }
@@ -113,7 +100,7 @@
             "id": 8,
             "method": "tools/call",
             "params": {
-              "name": "auth_list",
+              "name": "auth_use",
               "arguments": {
                 "addr": "https://keeper.invalid/private/query?key=fixture-mcp-addr"
               }

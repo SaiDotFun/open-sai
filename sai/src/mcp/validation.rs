@@ -14,6 +14,18 @@ const TPSL: [&str; 4] = [
     "clear_stop_loss",
 ];
 
+/// Money, prices, and ratios, sent as decimal strings.
+pub(super) const DECIMALS: [&str; 8] = [
+    "amount",
+    "leverage",
+    "slippage",
+    "price",
+    "take_profit",
+    "stop_loss",
+    "reference_price",
+    "capital_usd",
+];
+
 /// Return the arguments that the caller gave, converted to the types the
 /// action uses. `null`, and `false` for a boolean, count as not given.
 pub(super) fn arguments(
@@ -162,9 +174,11 @@ fn convert(
     value: &Value,
     paper: bool,
 ) -> Result<Option<Value>, String> {
-    // Some clients send the text "null" for an optional argument. A journal
-    // reason can be any text.
-    if value.is_null() || (value == "null" && name != "reason") {
+    // Some clients send the text "null" for an optional argument. Refuse it for
+    // a percent, price, or amount: dropping one could close a whole position or
+    // open one without its stop-loss. A journal reason can be any text.
+    let literal = matches!(name, "reason" | "percent") || DECIMALS.contains(&name);
+    if value.is_null() || (value == "null" && !literal) {
         return Ok(None);
     }
     let kind = schema["type"]
@@ -193,8 +207,7 @@ fn convert(
             whole(value).filter(|value| value.as_u64().is_some_and(|n| (1..=99).contains(&n))),
             "an integer from 1 to 99",
         ),
-        "amount" | "leverage" | "slippage" | "price" | "take_profit" | "stop_loss"
-        | "reference_price" | "capital_usd" => {
+        _ if DECIMALS.contains(&name) => {
             (decimal(value, paper), "a decimal string, such as \"100\"")
         }
         _ if schema["enum"].is_array() => {

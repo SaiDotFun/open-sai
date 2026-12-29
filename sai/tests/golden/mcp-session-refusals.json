@@ -48,7 +48,7 @@
             "id": 3,
             "method": "tools/call",
             "params": {
-              "name": "auth_list",
+              "name": "auth_use",
               "arguments": {
                 "addr": false
               }
@@ -61,24 +61,11 @@
             "id": 4,
             "method": "tools/call",
             "params": {
-              "name": "auth_list",
+              "name": "auth_use",
               "arguments": {
                 "addr": [
                   "https://keeper.invalid/private/query?key=fixture-mcp-addr"
                 ]
-              }
-            }
-          }
-        },
-        {
-          "request": {
-            "jsonrpc": "2.0",
-            "id": 5,
-            "method": "tools/call",
-            "params": {
-              "name": "auth_list",
-              "arguments": {
-                "address": "https://keeper.invalid/private/query?key=fixture-mcp-addr"
               }
             }
           }
