@@ -19,6 +19,11 @@ mod sessions;
 pub use ledger::{IntentRow, IntentStatus, StatusUpdateOptions};
 pub use sessions::{Accounts, RemovedSession, Session, SessionSummary, is_session_envelope};
 
+// Storage also accepts opaque local keys. Preserve their case-insensitive lookup.
+fn account_key(account: &str) -> String {
+    crate::keeper::canonical_account(account).unwrap_or_else(|| account.to_lowercase())
+}
+
 const TRADE_LEDGER_LOCKED: &str =
     "Could not reserve the trade intent. database is locked. Nothing was sent.";
 const TRADE_LEDGER_NOT_DATABASE: &str =

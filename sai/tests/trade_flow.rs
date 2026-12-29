@@ -2072,3 +2072,5 @@ async fn mcp_closed_stdout_exits_even_with_open_stdin() {
 
 #[path = "trade_flow/pinned_account.rs"]
 mod pinned_account;
+#[path = "trade_flow/reconciliation.rs"]
+mod reconciliation;

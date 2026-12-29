@@ -20,7 +20,10 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
-use super::{SessionError, Storage, StorageError, StorageEvent, endpoint_origin, remove_if_exists};
+use super::{
+    SessionError, Storage, StorageError, StorageEvent, account_key, endpoint_origin,
+    remove_if_exists,
+};
 use crate::errors::{Code, SaiError};
 
 const SESSIONS: &str = "sessions.json";
@@ -184,7 +187,7 @@ struct StoredAccounts(#[serde(with = "Accounts")] Accounts);
 
 impl Accounts {
     pub(crate) fn selected(&self, addr: Option<&str>) -> Option<(&str, &Session)> {
-        let key = addr.map(str::to_lowercase);
+        let key = addr.map(account_key);
         self.sessions
             .get_key_value(key.as_ref().or(self.active.as_ref())?)
             .map(|(key, session)| (key.as_str(), &session.0))
@@ -205,7 +208,7 @@ impl Accounts {
     }
 
     fn find(&self, addr: &str, label: &str) -> Result<String, SessionError> {
-        let key = addr.to_lowercase();
+        let key = account_key(addr);
         if self.sessions.contains_key(&key) {
             Ok(key)
         } else {
@@ -637,10 +640,7 @@ impl Storage<'_> {
             }
             Err(error) => return Err(error),
         };
-        let Some(key) = addr
-            .map(str::to_lowercase)
-            .or_else(|| accounts.active.clone())
-        else {
+        let Some(key) = addr.map(account_key).or_else(|| accounts.active.clone()) else {
             return Ok(None);
         };
         let Some(removed) = accounts.sessions.remove(&key) else {
