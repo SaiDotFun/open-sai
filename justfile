@@ -8,8 +8,20 @@ rust-build:
     cargo build --locked --workspace
 
 # Run the Rust workspace tests
-rust-test:
-    cargo test --locked --workspace
+test:
+    cargo nextest run --locked --workspace
+    cargo test --locked --workspace --doc
+
+alias rust-test := test
+
+# Check formatting and lint every Rust target
+check:
+    cargo fmt --all --check -- --config-path /dev/null
+    cargo clippy --locked --workspace --all-targets -- -D warnings
+
+# Lint installer and release scripts
+lint:
+    uvx ruff check scripts
 
 # Tag main as sai-cli/vVERSION and push it; dry run unless given --run
 release VERSION *FLAGS:
