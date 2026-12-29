@@ -792,6 +792,22 @@ def legacy_help(display: str) -> str:
     return "".join(line for line in lines if not line.lstrip().startswith("--text "))
 
 
+# A build is off PATH, unless PATH has another `sai`. Then it is outside the
+# test's temporary home directory.
+DEVELOPMENT_BUILD_NOTES = (
+    (
+        " is not on your PATH as `sai`. Move it to a directory on your PATH, then"
+        " run `sai update`."
+    ),
+    (
+        " is outside your home directory, where other users may rely on it. For"
+        " your own copy, put ~/.local/bin first on your PATH, then run: curl -fsSL"
+        " https://raw.githubusercontent.com/SaiDotFun/open-sai/main/scripts/install.py"
+        " | python3 - --native"
+    ),
+)
+
+
 def stdout(raw: str, mode: str, command: str, normalize: Normalize) -> Any:
     if raw == "":
         return ""
@@ -891,10 +907,7 @@ def stdout(raw: str, mode: str, command: str, normalize: Normalize) -> Any:
             note = update.get("note") if isinstance(update, dict) else None
             if isinstance(note, str) and (
                 note == "This is a source checkout; pull, then run `uv sync`."
-                or note.endswith(
-                    " is not on your PATH as `sai`. Move it to a directory on"
-                    " your PATH, then run `sai update`."
-                )
+                or note.endswith(DEVELOPMENT_BUILD_NOTES)
             ):
                 update["note"] = "<development install guidance>"
     return value
