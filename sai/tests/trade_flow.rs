@@ -2069,3 +2069,6 @@ async fn mcp_closed_stdout_exits_even_with_open_stdin() {
     let _input = m.child.stdin.take().unwrap();
     timeout(LIMIT, m.child.wait()).await.unwrap().unwrap();
 }
+
+#[path = "trade_flow/pinned_account.rs"]
+mod pinned_account;
