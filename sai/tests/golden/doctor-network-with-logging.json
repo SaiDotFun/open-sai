@@ -94,7 +94,7 @@
       "text": ""
     },
     {
-      "path": "sai/logs/cli-2026-12-11.jsonl",
+      "path": "sai/logs/cli-<DATE>.jsonl",
       "mode": 384,
       "text": "{\"schema\":2,\"ts\":\"<CLOCK>\",\"level\":\"info\",\"event\":\"session.saved\",\"surface\":\"cli\",\"pid\":755,\"version\":\"0.4.0\",\"runId\":\"37f7843f3f8b458bbdce7e30f675fb79\",\"seq\":1,\"addr\":\"0x1111111111111111111111111111111111111111\",\"expiresAt\":\"2099-01-01T01:00:00Z\",\"endpoint\":\"http://<HTTP>\",\"connectedAccounts\":1}\n"
     },

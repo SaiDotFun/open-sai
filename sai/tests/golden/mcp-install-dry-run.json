@@ -45,6 +45,11 @@
       "mode": 509
     },
     {
+      "path": "bin/env",
+      "mode": 493,
+      "link": "/usr/bin/env"
+    },
+    {
       "path": "bin/claude",
       "mode": 493,
       "client": true

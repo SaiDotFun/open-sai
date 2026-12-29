@@ -16,7 +16,7 @@
         "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
       },
       "output": {
-        "stdout": "{\"action\": \"installed\", \"dir\": \"<HOME>/sai/agent-skill\", \"files\": 14, \"commit\": \"bbbcb4286a82a9a187da82878de7a1ac844a9c7c\"}\n",
+        "stdout": "{\"action\": \"installed\", \"dir\": \"<HOME>/sai/agent-skill\", \"files\": <FILES>, \"commit\": \"<SKILL-COMMIT>\"}\n",
         "stderr": "",
         "exit": 0
       }

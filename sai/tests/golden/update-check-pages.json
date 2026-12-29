@@ -49,7 +49,7 @@
         "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
       },
       "output": {
-        "stdout": "{\"installed\":\"<VERSION>\",\"latest\":\"0.99.0\",\"latestTag\":\"sai-cli/v0.99.0\",\"wheelUrl\":\"http://<HTTP><SCOPE>/SaiDotFun/open-sai/releases/download/sai-cli/v0.99.0/sai_cli-0.99.0-py3-none-any.whl\",\"sha256sumsUrl\":\"http://<HTTP><SCOPE>/SaiDotFun/open-sai/releases/download/sai-cli/v0.99.0/SHA256SUMS\",\"updateAvailable\":true,\"install\":{\"kind\":\"other\",\"prefix\":\"<BIN-DIR>\",\"url\":null,\"commit\":null,\"requested\":null},\"update\":{\"note\":\"This launcher is managed outside sai. Use its installer to update.\",\"command\":null}}\n",
+        "stdout": "{\"installed\":\"<VERSION>\",\"latest\":\"0.99.0\",\"latestTag\":\"sai-cli/v0.99.0\",\"wheelUrl\":\"http://<HTTP><SCOPE>/SaiDotFun/open-sai/releases/download/sai-cli/v0.99.0/sai_cli-0.99.0-py3-none-any.whl\",\"sha256sumsUrl\":\"http://<HTTP><SCOPE>/SaiDotFun/open-sai/releases/download/sai-cli/v0.99.0/SHA256SUMS\",\"updateAvailable\":true,\"install\":{\"kind\":\"other\",\"prefix\":\"<BIN-DIR>\",\"url\":null,\"commit\":null,\"requested\":null},\"update\":{\"note\":\"<BIN> is not on your PATH as `sai`. Move it to a directory on your PATH, then run `sai update`.\",\"command\":null}}\n",
         "stderr": "",
         "exit": 0
       }
