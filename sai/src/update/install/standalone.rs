@@ -18,7 +18,7 @@ use crate::update::{
     smoke, state,
 };
 
-use super::{Change, INSTALL_COMMAND, Result, io as io_error, remove_record};
+use super::{Change, Result, io as io_error, remove_record};
 
 const ROOT: &str = ".sai-native";
 const SELECTOR: &str = "current";
@@ -156,67 +156,82 @@ impl Standalone {
         })
     }
 
-    /// Move a downloaded release binary into the managed layout.
-    ///
-    /// The file must match the official release of the running version, so a
-    /// local build is left alone. The public path always runs that same binary.
-    pub(super) async fn adopt(
-        launcher: &Path,
-        releases: &Releases,
-        installed: &Version,
-        allowed: impl Fn() -> bool,
-    ) -> std::result::Result<Self, Change> {
-        let root = launcher.with_file_name(ROOT);
-        let install = Self {
-            root,
-            launcher: launcher.to_owned(),
-        };
-        let result = install.adopt_launcher(releases, installed, allowed).await;
-        // This removes the directory only if it is empty.
-        let _ = fs::remove_dir(&install.root);
-        match result {
-            Ok(None) => Ok(install),
-            Ok(Some(change)) => Err(change),
-            Err(reason) => Err(Change::unchanged(reason, installed)),
-        }
+    /// The managed install that now owns `launcher`, if there is one.
+    pub(super) fn at(launcher: &Path) -> Option<Self> {
+        Self::discover(&launcher.canonicalize().ok()?)
+            .filter(|install| install.launcher == launcher && install.owner().is_ok())
     }
 
-    async fn adopt_launcher(
-        &self,
-        releases: &Releases,
-        installed: &Version,
-        allowed: impl Fn() -> bool,
-    ) -> Result<Option<Change>> {
+    /// Move an unmanaged binary into the managed layout, keeping it for rollback.
+    /// The public path runs that same binary throughout.
+    pub(super) async fn adopt(launcher: &Path, installed: &Version) -> Result<Self> {
+        let install = Self {
+            root: launcher.with_file_name(ROOT),
+            launcher: launcher.to_owned(),
+        };
+        let result = install.adopt_launcher(installed).await;
+        // This removes the directory only if it is empty.
+        let _ = fs::remove_dir(&install.root);
+        result.map(|()| install)
+    }
+
+    async fn adopt_launcher(&self, installed: &Version) -> Result<()> {
         let original = launcher_entry(&self.launcher)
             .map_err(io_error)?
             .filter(|entry| entry.2.is_none())
             .ok_or("the Sai launcher changed during the update")?;
         state::private_dir(&self.root).map_err(io_error)?;
-        if !trusted_root(&self.root) || self.root.join(RECORD).symlink_metadata().is_ok() {
-            return Err(format!(
+        let leftover = || {
+            format!(
                 "{} is left over from another install. Move it away and run `sai update` again",
                 self.root.display()
-            ));
+            )
+        };
+        if !trusted_root(&self.root)
+            || self.root.join(RECORD).symlink_metadata().is_ok()
+            || self.selected_directory().is_err()
+        {
+            return Err(leftover());
         }
-        let home = TempDir::new().map_err(io_error)?;
-        let (stage, directory) = self.stage(releases, installed, home.path()).await?;
-        if file_hash(&self.launcher)? != file_hash(&stage.path().join("sai"))? {
-            return Ok(Some(Change::Unsupported(format!(
-                "{} is not the official sai {installed} binary, so `sai update` left it alone. Rebuild it if it is your own build. To replace it with the release, run: {INSTALL_COMMAND}",
-                self.launcher.display()
-            ))));
-        }
-        if !allowed() {
-            return Ok(Some(Change::Available));
-        }
+        let stage = TempDir::new_in(&self.root).map_err(io_error)?;
+        let copy = stage.path().join("sai");
+        fs::copy(&self.launcher, &copy).map_err(io_error)?;
+        fs::set_permissions(&copy, fs::Permissions::from_mode(0o700)).map_err(io_error)?;
+        File::open(&copy)
+            .and_then(|file| file.sync_all())
+            .map_err(io_error)?;
+        let directory = format!("{installed}-{}", file_hash(&copy)?);
         self.publish(stage, &directory)?;
+        // Publishing can reuse an existing copy, so try the one that will run.
+        let binary = self.target(&directory).ok_or_else(leftover)?;
+        let home = TempDir::new().map_err(io_error)?;
+        smoke::verify(&binary, home.path(), installed, None)
+            .await
+            .map_err(|error| format!("the copy at {} does not run: {error}", binary.display()))?;
         // Select the copy first, so the public link never points at nothing.
         let selected = Path::new(&directory).join("sai");
         replace_with_link(&self.root, &selected, &self.root.join(SELECTOR))?;
         self.require_launcher(&original)?;
         let selector = Path::new(ROOT).join(SELECTOR);
-        replace_with_link(&self.root, &selector, &self.launcher)?;
-        Ok(None)
+        replace_with_link(&self.root, &selector, &self.launcher)
+    }
+
+    /// Whether `binary` is the official release of `version`.
+    pub(super) async fn is_release(
+        binary: &Path,
+        releases: &Releases,
+        version: &Version,
+    ) -> Result<bool> {
+        let name = release::archive_name(version)
+            .ok_or_else(|| "no native archive is available for this platform".to_owned())?;
+        let (archive, _) = releases
+            .verified(version, &name)
+            .await
+            .map_err(|err| err.0)?;
+        let scratch = TempDir::new().map_err(io_error)?;
+        let official = scratch.path().join("sai");
+        unpack(&archive, &official)?;
+        Ok(file_hash(binary)? == file_hash(&official)?)
     }
 
     pub(super) fn root(&self) -> &Path {

@@ -55,31 +55,31 @@ sai --text update --check
 
 The check reports the installed and latest versions for any installation.
 Run `sai update` to upgrade a native binary on Linux or macOS, whether the
-installer put it there or you extracted it from a release archive. A manual
-update can also check and repair supported MCP registrations. Reconnect
-affected clients after repair.
+installer put it there, you extracted it from a release archive, or you built
+it yourself. A manual update can also check and repair supported MCP
+registrations. Reconnect affected clients after repair.
 
-The first update of an extracted binary compares it with the official archive
-for its version. If they match, `sai` moves into `.sai-native` in the same
-directory and the `sai` path becomes a link to the selected version. If the
-new version fails its startup check, the link returns to the old one.
+The first update moves a binary that you placed yourself into `.sai-native`
+in the same directory. The `sai` path becomes a link to the selected version.
+If the new version fails its startup check, the link returns to the old one.
 
 Eligible interactive commands can schedule a background update on these
 installs. Use the setting `update.auto` or `SAI_UPDATE_AUTO=0` to disable
 automatic installation. Explicit `--json` suppresses scheduling, and paper
 commands skip it. A command that defaults to JSON can still schedule an
-update when stdin and stderr are terminals.
+update when stdin and stderr are terminals. A background update never
+replaces a binary that isn't an official release.
 
-`sai update` exits 3 and changes nothing for the copies below. The error
-says what to do instead.
+`sai update` won't replace the copies below. When a newer release is
+available, it reports an error that says what to do instead.
 
-- **Checkout build.** Pull the changes you want and rebuild.
 - **Package manager.** Update `sai` with the tool that installed it.
-- **Another user's file.** Remove that copy and run the installer.
+- **Another user's file, or a copy outside your home directory.** Remove that
+  copy and run the installer.
 - **Not on `PATH`.** Move the binary to a directory on your `PATH` first.
 - **Windows ZIP.** Download, verify, and replace `sai.exe` yourself.
 
-An extracted copy of Sai CLI 0.4.0 or earlier also exits 3. Run the
+An extracted copy of Sai CLI 0.4.0 or earlier can't update itself. Run the
 [installer](../README.md#install-or-update) once to replace it. See
 [Upgrading From the Python CLI](../README.md#upgrading-from-the-python-cli)
 if your launcher came from a Python installation.

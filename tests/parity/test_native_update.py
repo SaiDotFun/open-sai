@@ -1056,22 +1056,105 @@ def test_downloaded_release_stays_managed_when_the_new_one_fails(
         assert json.loads(report.stdout)["install"]["kind"] == "standalone"
 
 
-@pytest.mark.parametrize("background", [False, True])
-def test_local_build_is_left_alone(download: NativeInstall, background: bool) -> None:
+def managed_root(install: NativeInstall) -> tuple[Path, Path]:
+    """An older managed copy of the same binary, left beside the download."""
+    data = install.launcher.read_bytes()
+    root = install.launcher.parent / ".sai-native"
+    kept = root / f"{install.installed}-{hashlib.sha256(data).hexdigest()}" / "sai"
+    kept.parent.mkdir(parents=True, mode=0o700)
+    root.chmod(0o700)
+    shutil.copy2(install.launcher, kept)
+    return root, kept
+
+
+@pytest.mark.parametrize("fault", ["permissions", "selector"])
+def test_unusable_leftovers_keep_the_download_running(
+    download: NativeInstall, fault: str
+) -> None:
+    content = download.launcher.read_bytes()
+    official = published(download)
+    root, kept = managed_root(download)
+    selector = root / "current"
+    if fault == "permissions":
+        kept.chmod(0o600)
+    else:
+        selector.write_text("someone's file", encoding="utf-8")
+    with releases(official) as server:
+        result = download.update(server)
+    assert result.returncode == 1, result.stdout
+    expected = "does not run" if fault == "permissions" else "left over from another"
+    assert expected in result.stdout
+    assert download.launcher.read_bytes() == content
+    assert not download.launcher.is_symlink()
+    assert download.invoke("--version").stdout.strip() == f"sai {download.installed}"
+    if fault == "selector":
+        assert selector.read_text(encoding="utf-8") == "someone's file"
+
+
+def test_concurrent_first_updates_both_succeed(download: NativeInstall) -> None:
+    official = published(download)
+    entered, resume = threading.Event(), threading.Event()
+    pause = (asset_key(NEW, archive_name()), entered, resume)
+    with releases(official, pause=pause) as server:
+        command = [download.launcher, "--json", "update", *server.args]
+
+        def start() -> subprocess.Popen[str]:
+            return subprocess.Popen(
+                command,
+                env=download.env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                text=True,
+            )
+
+        # Hold the lock so both start as downloads before either converts.
+        with (download.launcher.parent / ".sai-update.lock").open("w") as lock:
+            os.fchmod(lock.fileno(), 0o600)
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            processes = [start(), start()]
+            time.sleep(1)
+        resume.set()
+        reports = [
+            json.loads(process.communicate(timeout=20)[0]) for process in processes
+        ]
+    assert [process.returncode for process in processes] == [0, 0], reports
+    assert sorted(report["status"] for report in reports) == ["current", "updated"]
+    assert download.state()["result"]["status"] == "updated"
+
+
+def test_download_outside_home_is_left_alone(
+    download: NativeInstall, tmp_path: Path
+) -> None:
+    content = download.launcher.read_bytes()
+    home = tmp_path / "home"
+    home.mkdir()
+    with releases({}) as server:
+        result = download.update(server, HOME=str(home))
+        assert not server.reads
+    assert result.returncode == 3, result.stdout
+    assert "outside your home directory" in result.stdout
+    assert_untouched(download, content)
+
+
+def test_only_an_explicit_update_replaces_a_local_build(
+    download: NativeInstall,
+) -> None:
     official = published(download)
     with download.launcher.open("ab") as binary:
         binary.write(b"local build")
     content = download.launcher.read_bytes()
     with releases(official) as server:
-        result = download.update(server, *(["--background"] if background else []))
-    if background:
-        assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
+        background = download.update(server, "--background")
+        assert (background.returncode, background.stdout) == (0, "")
         assert "result" not in download.state()
-    else:
-        assert result.returncode == 3, result.stdout
-        message = json.loads(result.stdout)["error"]["message"]
-        assert "is not the official sai" in message and "install.py" in message
-    assert_untouched(download, content)
+        assert_untouched(download, content)
+        result = download.update(server)
+        assert result.returncode == 0, result.stdout
+    assert download.invoke("--version").stdout.strip() == f"sai {NEW}"
+    (kept,) = (download.launcher.parent / ".sai-native").glob(
+        f"{download.installed}-*/sai"
+    )
+    assert kept.read_bytes() == content
 
 
 def test_downloaded_release_respects_background_optout(

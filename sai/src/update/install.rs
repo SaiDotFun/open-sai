@@ -15,8 +15,10 @@ use semver::Version;
 use serde::Serialize;
 
 #[cfg(unix)]
+use super::running;
+#[cfg(unix)]
 use super::state;
-use super::{release::Releases, running, smoke};
+use super::{release::Releases, smoke};
 
 #[cfg(windows)]
 pub(super) use standalone::install_windows_launcher;
@@ -107,6 +109,17 @@ impl Install {
         Self::Other(bin.parent().unwrap_or(&bin).to_owned(), "other")
     }
 
+    /// The managed install that replaced this download while it waited for the lock.
+    #[cfg(unix)]
+    pub(super) fn converted(&self) -> Option<Self> {
+        match self {
+            Self::Download(install) => {
+                standalone::Standalone::at(install.launcher()).map(Self::Standalone)
+            }
+            _ => None,
+        }
+    }
+
     pub(super) async fn discover_recovery(_web_base: &str) -> Result<Self> {
         #[cfg(unix)]
         return uv::Uv::discover_recovery(_web_base).await.map(Self::Uv);
@@ -149,7 +162,7 @@ impl Install {
         match self {
             Self::Standalone(_) => true,
             #[cfg(unix)]
-            Self::Download(_) => true,
+            Self::Download(_) => self.owner(false).is_ok(),
             _ => false,
         }
     }
@@ -263,12 +276,17 @@ impl Install {
         installed: &Version,
         target: &Version,
         _profile: &Path,
+        _background: bool,
         allowed: impl Fn() -> bool,
     ) -> Change {
         match self {
             Self::Standalone(install) => install.change(releases, installed, target, allowed).await,
             #[cfg(unix)]
-            Self::Download(install) => install.change(releases, installed, target, allowed).await,
+            Self::Download(install) => {
+                install
+                    .change(releases, installed, target, _background, allowed)
+                    .await
+            }
             #[cfg(unix)]
             Self::Uv(install) => {
                 install

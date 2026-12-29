@@ -12,7 +12,7 @@ use crate::update::{release::Releases, smoke, state};
 
 use super::{Change, INSTALL_COMMAND, Result, io, standalone::Standalone};
 
-/// A release binary that the user extracted onto `PATH` themselves.
+/// A `sai` binary that the user put on `PATH` themselves.
 pub(in crate::update) struct Download {
     launcher: PathBuf,
 }
@@ -59,10 +59,10 @@ impl Download {
             }
         }
         // Managed files are private to their owner, so a shared copy would stop
-        // working for everyone except root.
-        if user.is_root() && !in_home(&self.launcher) {
+        // working for everyone else.
+        if !in_home(&self.launcher) {
             return Err(format!(
-                "Other users may run {launcher}, and `sai update` installs for one user. Remove that copy, then run this as each user: {INSTALL_COMMAND}"
+                "{launcher} is outside your home directory, where other users may rely on it. To get a copy that updates itself, remove that one, then run: {INSTALL_COMMAND}"
             ));
         }
         Ok(())
@@ -73,11 +73,29 @@ impl Download {
         releases: &Releases,
         installed: &Version,
         target: &Version,
+        background: bool,
         allowed: impl Fn() -> bool,
     ) -> Change {
-        match Standalone::adopt(&self.launcher, releases, installed, &allowed).await {
+        // Typing `sai update` replaces any build. A background update must not
+        // silently replace one that the user compiled.
+        if background {
+            match Standalone::is_release(&self.launcher, releases, installed).await {
+                Ok(true) => {}
+                Ok(false) => {
+                    return Change::Unsupported(format!(
+                        "{} is not an official release. Run `sai update` to replace it.",
+                        self.launcher.display()
+                    ));
+                }
+                Err(reason) => return Change::unchanged(reason, installed),
+            }
+        }
+        if !allowed() {
+            return Change::Available;
+        }
+        match Standalone::adopt(&self.launcher, installed).await {
             Ok(install) => install.change(releases, installed, target, allowed).await,
-            Err(change) => change,
+            Err(reason) => Change::unchanged(reason, installed),
         }
     }
 }

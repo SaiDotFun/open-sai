@@ -888,7 +888,14 @@ def stdout(raw: str, mode: str, command: str, normalize: Normalize) -> Any:
             ):
                 install["url"] = "<development origin>"
             update = value.get("update")
-            if isinstance(update, dict) and isinstance(update.get("note"), str):
+            note = update.get("note") if isinstance(update, dict) else None
+            if isinstance(note, str) and (
+                note == "This is a source checkout; pull, then run `uv sync`."
+                or note.endswith(
+                    " is not on your PATH as `sai`. Move it to a directory on"
+                    " your PATH, then run `sai update`."
+                )
+            ):
                 update["note"] = "<development install guidance>"
     return value
 

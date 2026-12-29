@@ -217,6 +217,10 @@ impl UpdateCommand {
                 );
             }
         };
+        #[cfg(unix)]
+        let converted = install.converted();
+        #[cfg(unix)]
+        let install = converted.as_ref().unwrap_or(install);
         if self.recover
             && let Err(reason) = install.require_pending_uv_recovery()
         {
@@ -361,7 +365,14 @@ impl UpdateCommand {
                 },
             };
             match install
-                .change(&releases, &installed, &target, home, allowed)
+                .change(
+                    &releases,
+                    &installed,
+                    &target,
+                    home,
+                    self.background,
+                    allowed,
+                )
                 .await
             {
                 Change::Updated => {

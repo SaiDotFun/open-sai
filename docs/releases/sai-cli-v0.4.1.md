@@ -8,7 +8,8 @@ that file.
 
 - If `sai update` says "This launcher is managed outside sai", run the
   installer once. It replaces the binary in `~/.local/bin` and prints where
-  it kept the old one. Your settings and accounts stay as they are.
+  it kept the old one. If your copy is in another directory, remove it first.
+  Your settings and accounts stay as they are.
 
   ```sh
   curl -fsSL https://raw.githubusercontent.com/SaiDotFun/open-sai/main/scripts/install.py | python3 - --native
@@ -21,11 +22,12 @@ that file.
 
 ## Updating a Downloaded Binary
 
-- The first `sai update` checks your file against the official archive for its
-  version, then installs the new release in the same place. If the new version
-  doesn't start, `sai` goes back to the old one.
-- Background updates cover downloaded binaries too. Turn them off with
-  `sai config set update.auto false`.
-- `sai update` still leaves local builds, package manager installs, and other
-  users' files alone. The error now names the reason and the next step.
+- `sai update` puts the new release in the same place and keeps the old file.
+  If the new version doesn't start, `sai` goes back to the old one. This also
+  works for a binary that you built yourself.
+- Background updates cover downloaded releases too, but never replace your own
+  build. Turn them off with `sai config set update.auto false`.
+- `sai update` still leaves package manager installs, other users' files, and
+  copies outside your home directory alone. The error now names the reason
+  and the next step.
   [#333](https://github.com/SaiDotFun/open-sai/issues/333)
