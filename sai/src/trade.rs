@@ -632,6 +632,7 @@ pub fn run(
     let options = SubmitOptions {
         allow_concurrent_open,
         confirmation,
+        mcp: false,
         on_reserved: wait_for_trade.then_some(&track),
     };
     let wait_signal = if wait_for_trade {
