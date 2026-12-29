@@ -368,7 +368,7 @@ fn history_row(account: &str, closed: &ClosedPosition) -> Value {
     })
 }
 
-pub(super) fn timestamp(value: &str) -> Option<DateTime<FixedOffset>> {
+fn timestamp(value: &str) -> Option<DateTime<FixedOffset>> {
     DateTime::parse_from_rfc3339(value).ok()
 }
 

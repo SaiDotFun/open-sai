@@ -175,9 +175,6 @@ impl SaiMcp {
         args: &Map<String, Value>,
         call_id: &str,
     ) -> Result<Value, SaiError> {
-        if tool.starts_with("paper_") {
-            return Ok(self.paper_tool(operation, args).await);
-        }
         let addr = args.get("addr").and_then(Value::as_str);
         let storage = Storage::new(&self.env.home);
         let endpoint = self.settings.endpoint();
@@ -511,6 +508,9 @@ impl SaiMcp {
         let operation = route
             .expect("checked arguments have a route")
             .internal(&mut args);
+        if name.starts_with("paper_") {
+            return self.paper_tool(operation, &args).await;
+        }
         Ok(self
             .run_tool(name, operation, &args, call_id)
             .await
@@ -839,6 +839,7 @@ mod tests {
             )
             .await
             .expect("paper dispatch must run without acquiring a live trade permit")
+            .expect("valid paper arguments")
         });
         assert!(
             result["error"]

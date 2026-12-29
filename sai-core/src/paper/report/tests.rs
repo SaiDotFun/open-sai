@@ -11,7 +11,41 @@ fn window_normalizes_offsets_and_includes_the_full_utc_day() {
         window.until.unwrap(),
         timestamp("2026-12-10T23:59:59.999999999Z").unwrap()
     );
-    assert!(Window::parse(Some("2026-12-11"), Some("2026-12-10")).is_err());
+    let loose = Window::parse(Some("2026-12-10 01:00:00 +0100"), None).unwrap();
+    assert_eq!(loose.since, window.since);
+}
+
+#[test]
+fn window_contains_both_boundaries() {
+    let window = Window::parse(Some("2026-12-10"), Some("2026-12-10T12:00:00Z")).unwrap();
+    for (ts, inside) in [
+        ("2026-12-09T23:59:59.999Z", false),
+        ("2026-12-10T00:00:00Z", true),
+        ("2026-12-10T07:00:00-05:00", true),
+        ("2026-12-10T12:00:00.001Z", false),
+        ("unreadable", false),
+    ] {
+        assert_eq!(window.contains(ts), inside, "{ts}");
+    }
+    assert!(Window::default().contains("unreadable"));
+}
+
+#[test]
+fn window_errors_name_the_bound_and_not_its_value() {
+    for (since, until, expected) in [
+        ("marked", "2026-12-10", WindowError::Since),
+        ("2026-12-10", "marked", WindowError::Until),
+        ("2026-12-11", "2026-12-10", WindowError::Order),
+    ] {
+        let error = Window::parse(Some(since), Some(until)).unwrap_err();
+        assert_eq!(error, expected);
+        assert!(!error.message("").contains("--"));
+        assert!(!error.message("").contains("marked"));
+    }
+    assert_eq!(
+        WindowError::Order.message("--"),
+        "--since must be at or before --until."
+    );
 }
 
 use crate::paper::{
