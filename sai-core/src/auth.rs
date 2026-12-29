@@ -250,3 +250,166 @@ fn installed(program: &str) -> bool {
             .any(|extension| candidate.with_extension(extension).is_file())
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::log::{EventContext, Surface};
+    use tokio::{
+        io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+        net::TcpListener,
+    };
+
+    const ADDR: &str = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const EVENTS: EventContext<'_> = EventContext::new(None, Surface::Cli, None);
+
+    async fn reply(listener: &TcpListener, data: Value) -> Value {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut reader = BufReader::new(&mut stream);
+        let mut len = 0;
+        loop {
+            let mut line = String::new();
+            assert_ne!(reader.read_line(&mut line).await.unwrap(), 0);
+            if line == "\r\n" {
+                break;
+            }
+            if let Some(size) = line.to_ascii_lowercase().strip_prefix("content-length: ") {
+                len = size.trim().parse().unwrap();
+            }
+        }
+        let mut bytes = vec![0; len];
+        reader.read_exact(&mut bytes).await.unwrap();
+        let body = json!({"data":data}).to_string();
+        stream
+            .write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
+        serde_json::from_slice::<Value>(&bytes).unwrap()["variables"].take()
+    }
+
+    #[tokio::test]
+    async fn session_challenge_binds_wallet_domain_and_nonce() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let endpoint = format!("http://{}/query", listener.local_addr().unwrap());
+        let keeper = Keeper::new(&endpoint, EVENTS);
+        let nonce = "ab".repeat(32);
+        let valid = json!({"evmAddress":ADDR,"nonce":nonce,"typedData":{
+            "primaryType":"UserTradingSession",
+            "domain":{"name":"Sai","version":"1","chainId":"0x1b58","salt":null,"verifyingContract":""},
+            "types":{"EIP712Domain":[{"name":"name"},{"name":"version"},{"name":"chainId"}]},
+            "message":{"account":ADDR.to_ascii_uppercase(),"challenge":format!("0x{}",nonce.to_ascii_uppercase())}
+        }});
+        for (path, value) in [
+            ("", Value::Null),
+            ("/evmAddress", json!("other")),
+            ("/nonce", json!("zz".repeat(32))),
+            ("/nonce", json!("ab".repeat(31))),
+            ("/nonce", json!("ab".repeat(33))),
+            ("/typedData/primaryType", json!("Permit")),
+            ("/typedData/domain/name", json!("Other")),
+            ("/typedData/domain/version", json!("2")),
+            ("/typedData/domain/chainId", json!("")),
+            ("/typedData/message/account", json!("other")),
+            ("/typedData/message/challenge", json!("cd".repeat(32))),
+            ("/typedData/message/challenge", json!(7)),
+            ("/typedData/message", Value::Null),
+        ] {
+            let mut challenge = valid.clone();
+            if !path.is_empty() {
+                *challenge.pointer_mut(path).unwrap() = value;
+            }
+            let (vars, result) = timeout(Duration::from_secs(2), async {
+                tokio::join!(
+                    reply(
+                        &listener,
+                        json!({"createUserIntentAuthChallenge":challenge})
+                    ),
+                    fetch_challenge(&keeper, ADDR)
+                )
+            })
+            .await
+            .unwrap();
+            assert_eq!(vars, json!({"address":ADDR}));
+            if path.is_empty() {
+                let (typed, returned) = result.unwrap();
+                assert_eq!(returned, nonce);
+                assert_eq!(
+                    typed["domain"],
+                    json!({"name":"Sai","version":"1","chainId":"0x1b58"})
+                );
+            } else {
+                assert_eq!(result.unwrap_err().code, Code::KeeperError, "{path}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn session_exchange_checks_account_and_expiry_before_returning() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let endpoint = format!("http://{}/query", listener.local_addr().unwrap());
+        let keeper = Keeper::new(&endpoint, EVENTS);
+        let expiry = "2099-01-01T00:00:00Z";
+        for (addr, expires, valid) in [
+            (ADDR, expiry, true),
+            ("other", expiry, false),
+            (ADDR, "bad", false),
+        ] {
+            let data = json!({"createUserIntentSession":{"evmAddress":addr,"expiresAt":expires,"token":"fixture-token"}});
+            let (vars, result) = timeout(Duration::from_secs(2), async {
+                tokio::join!(
+                    reply(&listener, data),
+                    exchange(&keeper, ADDR, "nonce", "fixture-signature", "wallet")
+                )
+            })
+            .await
+            .unwrap();
+            assert_eq!(
+                vars,
+                json!({"signature":"fixture-signature","challenge":"nonce"})
+            );
+            if valid {
+                let session = result.unwrap();
+                assert_eq!(session.key_name(), Some("wallet"));
+                assert!(
+                    !serde_json::to_string(&session.summary())
+                        .unwrap()
+                        .contains("fixture-token")
+                );
+            } else {
+                assert_eq!(result.err().unwrap().code, Code::KeeperError);
+            }
+        }
+    }
+
+    #[test]
+    fn imported_claims_require_a_trading_session_and_future_expiry() {
+        use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        for (purpose, exp, code) in [
+            ("user_intent", 4070908800_i64, None),
+            ("other", 4070908800, Some(Code::InvalidRequest)),
+            ("user_intent", 1, Some(Code::SessionExpired)),
+        ] {
+            let claims = json!({"sub":ADDR,"purpose":purpose,"exp":exp});
+            let token = format!("fixture.{}.end", URL_SAFE_NO_PAD.encode(claims.to_string()));
+            let result = import_session(token.clone().into(), "https://keeper.invalid/query");
+            if let Some(code) = code {
+                assert_eq!(result.err().unwrap().code, code);
+            } else {
+                let session = result.unwrap();
+                assert_eq!(session.addr(), ADDR);
+                assert!(session.is_imported());
+                assert!(
+                    !serde_json::to_string(&session.summary())
+                        .unwrap()
+                        .contains(&token)
+                );
+            }
+        }
+    }
+}
