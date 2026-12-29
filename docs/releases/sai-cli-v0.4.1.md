@@ -17,6 +17,10 @@ that file.
   curl -fsSL https://raw.githubusercontent.com/SaiDotFun/open-sai/main/scripts/install.py | python3 -
   ```
 
+- On Windows, if `sai update` says that Sai 0.4.1 requires a native binary, you
+  still have the Python CLI. Follow
+  [these steps](https://github.com/SaiDotFun/open-sai#upgrading-from-the-python-cli)
+  once to move to the native one. Releases no longer include the Python CLI.
 - For a manually extracted Windows copy, download and verify
   `sai-0.4.1-x86_64-pc-windows-msvc.zip`, then replace `sai.exe`. See
   [Install or Update](https://github.com/SaiDotFun/open-sai#install-or-update).
@@ -33,3 +37,13 @@ that file.
   copies outside your home directory alone. The error now names the reason
   and the next step.
   [#333](https://github.com/SaiDotFun/open-sai/issues/333)
+
+## Other Fixes
+
+- `sai account overview` no longer shows a dollar profit or loss for a position
+  when the collateral price has no timestamp. It marks the position's risk as
+  `partial` and says why.
+- Account, watch, and intent commands, and the matching MCP tools, now reject an
+  invalid address before they contact Keeper.
+- When `sai mcp install` can't find a usable `sai`, it now links to install steps
+  that work. The old message suggested a `uv` command for the Python CLI.
