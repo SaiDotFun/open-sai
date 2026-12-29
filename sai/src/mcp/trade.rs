@@ -194,6 +194,7 @@ impl<'a> Action<'a> {
 impl SaiMcp {
     pub(super) async fn trade(
         &self,
+        tool: &str,
         action: Action<'_>,
         args: &Map<String, Value>,
         call_id: &str,
@@ -202,7 +203,7 @@ impl SaiMcp {
         let endpoint = self.settings.endpoint().to_owned();
         let lcd = self.settings.lcd_endpoint().to_owned();
         let writer = self.writer.clone();
-        let name = action.name.to_owned();
+        let (tool, name) = (tool.to_owned(), action.name.to_owned());
         let args = args.clone();
         let call_id = call_id.to_owned();
         let runtime = tokio::runtime::Handle::current();
@@ -210,7 +211,7 @@ impl SaiMcp {
         // Trades hold their slot across network reads and writes.
         Self::blocking_work(&self.trade_slots, move || {
             let events = EventContext::new(writer.as_deref(), Surface::Mcp, Some("mcp serve"))
-                .with_tool(&name, &call_id);
+                .with_tool(&tool, &call_id);
             let log_storage = |event: StorageEvent<'_>| {
                 crate::local::storage_event_with_endpoint(events, event, Some(&endpoint))
             };

@@ -140,27 +140,6 @@ impl StoredSession {
     }
 }
 
-pub(super) fn auth_status(
-    storage: &Storage<'_>,
-    home: &Path,
-    endpoint: &str,
-    addr: Option<&str>,
-) -> Result<Value, SaiError> {
-    let stored = StoredSession::load(storage, endpoint, addr);
-    if let Some(error) = stored.refusal() {
-        return Err(error);
-    }
-    let StoredSession::Present { session, .. } = stored else {
-        return Err(SaiError::internal());
-    };
-    log::remember([session.token().to_owned()]);
-    let redact = log::session_field_redactor(home);
-    let mut report = Value::Object(auth_summary(&session, &redact)?);
-    let expiry = session::session_expiry(&session)?;
-    add_expiry_notice(&mut report, storage, &session, expiry, Utc::now(), &redact);
-    Ok(report)
-}
-
 pub(super) fn auth_list(
     storage: &Storage<'_>,
     home: &Path,
