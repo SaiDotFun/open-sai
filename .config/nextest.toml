@@ -1,0 +1,3 @@
+[profile.ci]
+fail-fast = false
+slow-timeout = { period = "1s", terminate-after = 5, grace-period = "0s" }
