@@ -1,7 +1,8 @@
 # Sai Native Shim
 
-The `sai-cli` wheel in this directory gives `uv tool` and `uvx` a Python
-entry point for the native Sai CLI. The shim uses its own package version to
+On Linux and macOS, the `sai-cli` wheel gives `uv tool` and `uvx` a launcher
+for the native Sai CLI. Windows uses the [native ZIP](../README.md#install-or-update).
+The shim uses its own package version to
 select the `sai-cli/vVERSION` tag and the archive for the current platform.
 It checks `SHA256SUMS` before extracting the binary. The verified executable
 lives at `$SAI_HOME/bin/shim/VERSION/TARGET/ARCHIVE_SHA256/sai` and runs

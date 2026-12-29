@@ -39,16 +39,17 @@ Compare the result with the entry for the same archive in `SHA256SUMS`.
 Once it matches, extract `sai` or `sai.exe` into a directory on your
 `PATH`, such as `~/.local/bin`. Verify the binary with `sai --version`.
 
-On Linux and macOS, run `sai update` to install later releases. The binary
-must be in your home directory. If you
-extracted 0.4.0 or earlier yourself, run the installer below once instead. It
-replaces a copy in `~/.local/bin`. If your copy is elsewhere, put
-`~/.local/bin` first on your `PATH` before you run it. On Windows, download, verify, and replace
-`sai.exe` with the newer release.
+On Linux and macOS, `sai update` in 0.4.1 or later can replace a downloaded
+or self-built binary with the official release. Put `sai` on your `PATH`
+under your home directory. You must own the file and its directory.
+On Windows, replace a manually extracted `sai.exe` with the verified copy
+from the new ZIP.
 
-On Linux or macOS, the installer can do the download and checks for you. It
-installs to `~/.local/bin` and needs Python 3.10 or later. If a `sai` binary
-is already there, the installer replaces it and keeps a copy.
+The [installer](scripts/install.py) selects the native build by default and
+requires Python 3.10 or later. On Linux and macOS, it installs to
+`~/.local/bin` and keeps a backup when replacing a downloaded binary.
+Use it once if you extracted 0.4.0 or earlier. If your old copy is elsewhere,
+put `~/.local/bin` first on your `PATH` before running the installer.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/SaiDotFun/open-sai/main/scripts/install.py | python3 -
@@ -59,17 +60,25 @@ version checks, background updates, and checkout builds.
 
 ### Upgrading From the Python CLI
 
-If uv owns the launcher, run `sai update` from a release that supports
-migration to native Sai. On Windows x86-64, the managed installer can also
-replace a uv-owned launcher.
-To switch to the standalone native installer, first remove the old tool with
-`uv tool uninstall sai-cli`, then run the installer above. It won't replace
-a launcher that belongs to uv or another tool.
+If you installed an official release with uv, try `sai update`. On Linux and
+macOS, uv keeps the launcher and the `sai-cli` package runs the matching
+native binary. On Windows x86-64, migration replaces the uv launcher with
+a managed `sai.exe` at the same path.
 
-Both paths keep your Sai profile and its settings and accounts. Reopen
-your terminal and check `sai --version`. Reconnect your MCP client and
-[repair its registration](docs/cli.md#mcp-server) if it still points to
-the old executable.
+If your version can't migrate, use the [installer](scripts/install.py).
+On Linux and macOS, run `uv tool uninstall sai-cli` first to free the launcher
+path, then run the command above. On Windows x86-64, keep the uv tool installed and
+make sure `uv` is on your `PATH`. Run the installer from PowerShell with
+Python 3.10 or later.
+
+```powershell
+Invoke-WebRequest https://raw.githubusercontent.com/SaiDotFun/open-sai/main/scripts/install.py -OutFile install.py
+py -3 install.py
+```
+
+Your Sai profile, settings, and accounts stay in place. Reopen your terminal,
+check `sai --version`, and reconnect your MCP client. If it still points to
+the old executable, [repair its registration](docs/cli.md#mcp-server).
 
 ## Paper Trading
 
