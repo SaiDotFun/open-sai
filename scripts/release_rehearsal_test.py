@@ -10,6 +10,7 @@ import tempfile
 import time
 import unittest
 from contextlib import suppress
+from http.client import HTTPConnection
 from pathlib import Path
 from unittest.mock import patch
 
@@ -19,6 +20,25 @@ LOCK_DESCENDANT = (
     "import fcntl, os, sys, time; file = open(sys.argv[1], 'w'); "
     "fcntl.flock(file, fcntl.LOCK_EX); print('locked', os.getpid(), flush=True); time.sleep(30)"
 )
+
+
+class ReplayTest(unittest.TestCase):
+    def test_root_probe_before_release(self) -> None:
+        replay = REHEARSAL["Replay"](SCRIPT, "1.0.0")
+        release = f"/repos/{REHEARSAL['REPO']}/releases?page=1"
+        with REHEARSAL["keeper_server"](replay.handler()) as base:
+            for path, agent, status in [
+                ("/", "probe", 404),
+                ("/", "sai-cli native shim", 404),
+                (release, "sai-cli", 200),
+            ]:
+                client = HTTPConnection(base.removeprefix("http://"), timeout=3)
+                try:
+                    client.request("GET", path, headers={"User-Agent": agent})
+                    self.assertEqual(client.getresponse().status, status)
+                finally:
+                    client.close()
+        self.assertEqual(replay.get_requests, ["/", release])
 
 
 class LauncherTest(unittest.TestCase):

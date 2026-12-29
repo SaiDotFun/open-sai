@@ -595,6 +595,8 @@ def test_native_shim_rejects_invalid_release_or_cache(
 
     class Redirect(handler):
         def do_GET(self) -> None:
+            if self.path == "/":
+                return super().do_GET()
             replay.get_requests.append(self.path)
             self.send_response(302)
             self.send_header(

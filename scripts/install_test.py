@@ -18,6 +18,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from email import message_from_bytes
 from functools import cache
+from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
@@ -103,7 +104,9 @@ class Replay:
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:
                 path = unquote(self.path.split("?", 1)[0])
-                if path != "/":
+                if self.path != "/" or self.headers.get("User-Agent", "").startswith(
+                    ("sai-cli", "python-httpx/")
+                ):
                     replay.requests.append(path)
                 if location := replay.redirects.get(path):
                     self.send_response(302)
@@ -156,6 +159,17 @@ class Replay:
                 if path.startswith(folder)
             ],
         }
+
+
+def test_replay_keeps_unexpected_installer_requests(replay: Replay) -> None:
+    for path, agent in [("/", "probe"), ("/", "sai-cli"), ("/missing", "probe")]:
+        client = HTTPConnection("127.0.0.1", replay.server.server_port, timeout=3)
+        try:
+            client.request("GET", path, headers={"User-Agent": agent})
+            assert client.getresponse().status == 404
+        finally:
+            client.close()
+    assert replay.requests == ["/", "/missing"]
 
 
 @pytest.fixture

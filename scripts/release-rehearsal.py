@@ -316,8 +316,8 @@ class Replay:
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:
-                if self.path.startswith(
-                    (f"/repos/{REPO}/releases", f"/{REPO}/releases/")
+                if self.path != "/" or self.headers.get("User-Agent", "").startswith(
+                    ("sai-cli", "python-httpx/")
                 ):
                     replay.get_requests.append(self.path)
                 if self.path.startswith(f"/repos/{REPO}/releases?"):
