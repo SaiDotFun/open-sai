@@ -63,13 +63,13 @@ fn request(stream: &TcpStream) -> Option<(String, bool)> {
         .split('?')
         .next()?
         .to_owned();
-    let mut updater = false;
+    let mut updater = !line.starts_with("GET / HTTP/");
     for header in lines {
         let header = header.ok()?;
         if header.is_empty() {
             return Some((path, updater));
         }
-        updater |= header.eq_ignore_ascii_case("user-agent: sai-cli");
+        updater |= crate::loopback::client_header(&header);
     }
     None
 }
@@ -197,12 +197,12 @@ fn root_requests_are_attributed_to_the_updater() {
     use std::io::Read;
 
     let server = Server::start();
-    for agent in ["unrelated", "sai-cli"] {
+    for agent in ["unrelated", "sai-cli", "python-httpx/0.28.1", "sai-cli/1.0"] {
         let mut client = TcpStream::connect(server.addr).unwrap();
         write!(client, "GET / HTTP/1.1\r\nUser-Agent: {agent}\r\n\r\n").unwrap();
         client.read_to_end(&mut Vec::new()).unwrap();
     }
-    assert_eq!(server.reads(), ["/"]);
+    assert_eq!(server.reads(), ["/", "/", "/"]);
 }
 
 #[test]

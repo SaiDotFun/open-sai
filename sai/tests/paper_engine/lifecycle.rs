@@ -53,7 +53,7 @@ async fn paper_binary_trades_and_reports_from_a_recorded_tape() {
                 let run_id = &init["runId"];
                 assert_eq!(init["capitalUsd"], 10000.0);
                 let mut engine = command(&["engine", "run"]).spawn().unwrap();
-                let mut socket = keeper::subscribe(ws.accept().await.unwrap().0).await;
+                let mut socket = keeper::subscribe(crate::loopback::accept_async(&ws).await).await;
                 let feed = async |index: usize, socket: &mut _| {
                     let write = &tape[index];
                     height.send_replace((write.block, "cataclysm-1"));
@@ -204,7 +204,7 @@ async fn serve_http(
     let markets = markets["markets"].take();
     let prices = keeper::payload(std::slice::from_ref(first));
     loop {
-        let (stream, _) = listener.accept().await.unwrap();
+        let stream = crate::loopback::accept_async(listener).await;
         let mut stream = BufReader::new(stream);
         let mut line = String::new();
         stream.read_line(&mut line).await.unwrap();

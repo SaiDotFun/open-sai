@@ -59,10 +59,15 @@ async fn engine_records_oracle_writes_and_journals_reconnects() {
         let _ = stopped.await;
     });
     let server = async {
-        send_markets(listener.accept().await.unwrap().0).await;
-        send_snapshot(listener.accept().await.unwrap().0, payload(&first), true).await;
+        send_markets(crate::loopback::accept_async(&listener).await).await;
         send_snapshot(
-            listener.accept().await.unwrap().0,
+            crate::loopback::accept_async(&listener).await,
+            payload(&first),
+            true,
+        )
+        .await;
+        send_snapshot(
+            crate::loopback::accept_async(&listener).await,
             payload(&[later, first[1].clone()]),
             false,
         )

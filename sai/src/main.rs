@@ -924,3 +924,7 @@ fn print_parse_error(
         home,
     )
 }
+
+#[cfg(test)]
+#[path = "../../sai-core/tests/support/loopback.rs"]
+mod loopback;

@@ -161,3 +161,6 @@ fn rejected_values() {
     assert!(!rows.is_empty());
     assert!(!json!(rows).to_string().contains(MARKER));
 }
+
+#[path = "../../sai-core/tests/support/loopback.rs"]
+mod loopback;

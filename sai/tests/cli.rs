@@ -1043,6 +1043,11 @@ async fn watch_keeps_a_terminal_failure_out_of_stdout() {
     for flags in [&[][..], &["--json"]] {
         let home = tempdir().unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        // A root probe can arrive just before the real WebSocket upgrade at /.
+        let mut probe = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        probe
+            .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .unwrap();
         let endpoint = format!("ws://{}", listener.local_addr().unwrap());
         let fixture = json!({"data": {"tokenPricesUsd": [{"price": "47660.65"}]}});
         let mut command = tokio::process::Command::from(sai(home.path()));
@@ -1051,7 +1056,7 @@ async fn watch_keeps_a_terminal_failure_out_of_stdout() {
             .args(["watch", "price", "3", "--ws-endpoint", &endpoint]);
         command.kill_on_drop(true);
         let server = async {
-            let (socket, _) = listener.accept().await.unwrap();
+            let socket = crate::loopback::accept_async(&listener).await;
             let mut ws = accept_async(socket).await.unwrap();
             assert!(ws.next().await.unwrap().unwrap().is_text());
             ws.send(Message::Text(r#"{"type":"connection_ack"}"#.into()))
@@ -1090,3 +1095,6 @@ async fn watch_keeps_a_terminal_failure_out_of_stdout() {
         assert_eq!(error["error"]["code"], "STREAM_ERROR");
     }
 }
+
+#[path = "../../sai-core/tests/support/loopback.rs"]
+mod loopback;

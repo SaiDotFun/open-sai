@@ -54,7 +54,7 @@ impl Market {
     }
 
     async fn serve(&self, listener: TcpListener) {
-        let (stream, _) = listener.accept().await.unwrap();
+        let stream = crate::loopback::accept_async(&listener).await;
         let mut ws = subscribe(stream).await;
         ws.send(Message::text(
             json!({"id":"1","type":"next","payload":self.payload}).to_string(),
@@ -63,7 +63,7 @@ impl Market {
         .unwrap();
         drop(ws);
         loop {
-            let (stream, _) = listener.accept().await.unwrap();
+            let stream = crate::loopback::accept_async(&listener).await;
             self.reply(stream).await;
         }
     }
@@ -326,12 +326,12 @@ async fn doctor_reconcile() {
     market.http[1]["response"]["data"]["userIntents"] = json!([{"intentKey":KEY,"evmAddress":USER,"execActor":"server","lifecycleStep":"exec_fail"}]);
     market.http[3]["response"]["data"]["oneClickTrading"]["enabled"] = json!(false);
     let server = async {
-        let (stream, _) = listener.accept().await.unwrap();
+        let stream = crate::loopback::accept_async(&listener).await;
         let db = storage.open_ledger().unwrap();
         db.execute("INSERT INTO intents(id,endpoint,account,kind,status,entity) VALUES('new',?,?,'CLOSE_POSITION','unknown','8')",[&endpoint,USER]).unwrap();
         drop(db);
         market.reply(stream).await;
-        let (stream, _) = listener.accept().await.unwrap();
+        let stream = crate::loopback::accept_async(&listener).await;
         market.reply(stream).await;
     };
     let socket = tokio::net::TcpSocket::new_v4().unwrap();
@@ -461,7 +461,7 @@ async fn balance_stream_errors() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("ws://{}/query", listener.local_addr().unwrap());
         let server = async {
-            let mut ws = subscribe(listener.accept().await.unwrap().0).await;
+            let mut ws = subscribe(crate::loopback::accept_async(&listener).await).await;
             ws.send(Message::text(message)).await.unwrap();
         };
         let subscription = Subscription::Balances(USER.into());
@@ -544,7 +544,7 @@ async fn invalid_addresses_stop_before_keeper() {
     };
     tokio::select! {
     biased;
-    _=listener.accept()=>panic!("invalid address reached Keeper"),
+    _=crate::loopback::accept_async(&listener)=>panic!("invalid address reached Keeper"),
     _=checks=>{},
     _=tokio::time::sleep(std::time::Duration::from_secs(4))=>panic!("invalid input blocked")
     }
@@ -632,7 +632,7 @@ async fn mcp_rejects_invalid_read_addresses() {
     };
     tokio::select! {
     biased;
-    _=listener.accept()=>panic!("invalid address reached Keeper"),
+    _=crate::loopback::accept_async(&listener)=>panic!("invalid address reached Keeper"),
     _=checks=>{},
     _=tokio::time::sleep(std::time::Duration::from_secs(4))=>panic!("MCP stalled")
     }

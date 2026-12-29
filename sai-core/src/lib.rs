@@ -17,3 +17,7 @@ pub mod storage;
 pub mod trade;
 pub mod usdc;
 pub mod wait;
+
+#[cfg(test)]
+#[path = "../tests/support/loopback.rs"]
+mod loopback;

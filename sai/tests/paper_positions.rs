@@ -694,8 +694,8 @@ fn serve_keeper(
         let deadline = Instant::now() + Duration::from_secs(15);
         for _ in 0..requests {
             let mut socket = loop {
-                match listener.accept() {
-                    Ok((socket, _)) => break socket,
+                match crate::loopback::accept(&listener) {
+                    Ok(socket) => break socket,
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                         assert!(Instant::now() < deadline, "Keeper request did not arrive");
                         thread::sleep(Duration::from_millis(5));
@@ -885,3 +885,6 @@ fn journal() -> TempDir {
     append(&PaperPaths::new(home.path()), &events).unwrap();
     home
 }
+
+#[path = "../../sai-core/tests/support/loopback.rs"]
+mod loopback;

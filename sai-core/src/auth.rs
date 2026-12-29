@@ -264,7 +264,7 @@ mod tests {
     const EVENTS: EventContext<'_> = EventContext::new(None, Surface::Cli, None);
 
     async fn reply(listener: &TcpListener, data: Value) -> Value {
-        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut stream = crate::loopback::accept_async(listener).await;
         let mut reader = BufReader::new(&mut stream);
         let mut len = 0;
         loop {
