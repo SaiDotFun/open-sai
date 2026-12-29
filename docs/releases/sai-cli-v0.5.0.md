@@ -10,6 +10,7 @@ allow `mcp__sai__*` and deny `mcp__sai__trade_leverage`. After this update your
 agent can change leverage through `trade_adjust`. Add the new deny rule before
 you restart your MCP client:
 
+- **All live trading.** Deny `mcp__sai__trade_*`.
 - **Take-profit, stop-loss, leverage, or margin.** Deny
   `mcp__sai__trade_adjust`.
 - **Cancels.** Deny `mcp__sai__trade_cancel`. A deny rule on `trade_close` no
@@ -26,10 +27,15 @@ In Claude Code 2.1.352 or later, a deny rule in a settings file can block one
 action, such as `mcp__sai__trade_adjust(action:leverage)`. Don't use this for a
 default `view`, because the rule doesn't match when the agent leaves `view` out.
 
-Allow rules on retired names stop matching too, so your client asks again. An
+**Ask rules and hooks stop matching too.** Suppose you allow `mcp__sai__*` but
+ask before `mcp__sai__trade_leverage`. After this update your agent can change
+leverage without asking. Move each ask rule and hook matcher to the new name.
+
+Allow rules on retired names also stop matching, so your client asks again. An
 allow rule on `trade_close` covers full and partial closes, but not cancels.
 
-In Codex, make the same changes to `disabled_tools`. An `enabled_tools` list
+In Codex, make the same changes to `disabled_tools` and to any `approval_mode`
+set for one tool. An `enabled_tools` list
 hides the new tools until you add them.
 
 ## Upgrade
@@ -39,8 +45,8 @@ hides the new tools until you add them.
   [Install or Update](https://github.com/SaiDotFun/open-sai#install-or-update).
 - If you installed the Sai skill, run `sai skill install --force`. The old copy
   names the old tools. This also replaces any edits you made to it.
-- CLI commands keep their names. Only `sai paper fills` changes, as described
-  [below](#other-changes).
+- CLI commands keep their names. `sai trade close` and `sai paper fills` change,
+  as described [below](#other-changes).
 
 ## The 16 Tools
 
@@ -99,10 +105,17 @@ names the replacement. These names keep working: `mcp_info`, `auth_list`,
 
 ## Other Changes
 
+- `sai trade close ID` and `trade_close` refuse an order that hasn't filled.
+  Before, a full close could cancel it. Use `sai trade cancel ID` or
+  `trade_cancel` instead.
+- Paper trades open again on markets without their own leverage cap, such as BTC
+  and ETH. Previews for those markets show fees and a liquidation price again.
+  [#346](https://github.com/SaiDotFun/open-sai/pull/346)
 - Every MCP tool takes money, prices, leverage, and slippage as decimal strings,
   such as `"100"`. This now includes `capital_usd` and `amount` in `paper_run`.
   Paper tools also accept a JSON number. Live tools refuse one, so Sai submits
-  exactly what you confirmed.
+  exactly what you confirmed. `trade_open` also refuses the text `"null"` for an
+  optional price. Leave the argument out instead.
 - `intent_status` and `intent_wait` are no longer marked read-only, so your
   client may ask before running them. Checking an intent updates this machine's
   record of it, and that can lift the block on new trades. In Codex, the
