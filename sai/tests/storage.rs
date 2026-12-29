@@ -35,6 +35,72 @@ fn assert_exit(home: &Path, args: &[&str], code: i32) -> Output {
 }
 
 #[test]
+fn auth_status_reads_v2_and_use_migrates_the_complete_account() {
+    use aes_gcm::{
+        Aes256Gcm, KeyInit,
+        aead::{Aead, Payload},
+    };
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use serde_json::json;
+    use sha2::{Digest, Sha256};
+
+    let home = tempdir().unwrap();
+    let trader = home.path().join("trader");
+    fs::create_dir(&trader).unwrap();
+    let legacy = trader.join("session.json");
+    let current = trader.join("sessions.json");
+
+    // Encode the old single-account format independently of the v3 writer.
+    let account = json!({
+        "token": "synthetic-v2-fixture",
+        "evmAddress": ADDR,
+        "expiresAt": "2099-01-01T00:00:00+0000",
+        "endpoint": ENDPOINT,
+        "extra": {"labels": ["preserve", "me"], "count": 7}
+    });
+    let key = Sha256::digest(b"sai-cli keyring-backend test; not a secret");
+    let cipher = Aes256Gcm::new_from_slice(&key).unwrap();
+    let nonce = uuid::Uuid::new_v4();
+    let nonce = aes_gcm::Nonce::from_slice(&nonce.as_bytes()[..12]);
+    let ciphertext = cipher
+        .encrypt(
+            nonce,
+            Payload {
+                msg: &serde_json::to_vec(&account).unwrap(),
+                aad: b"sai-session-v2-test",
+            },
+        )
+        .unwrap();
+    let envelope = json!({
+        "version": 2, "backend": "test",
+        "nonce": STANDARD.encode(nonce), "ciphertext": STANDARD.encode(ciphertext)
+    });
+    let file = sai_core::files::private_tempfile(&trader, ".v2-").unwrap();
+    serde_json::to_writer(file.as_file(), &envelope).unwrap();
+    drop(file.persist(&legacy).unwrap());
+    let original = fs::read(&legacy).unwrap();
+
+    let status = ["--json", "--endpoint", ENDPOINT, "auth", "status"];
+    let before = assert_exit(home.path(), &status, 0);
+    let summary: Value = serde_json::from_slice(&before.stdout).unwrap();
+    assert_eq!(summary["addr"], ADDR);
+    assert_eq!(summary["endpoint"], ENDPOINT);
+    assert_eq!(fs::read(&legacy).unwrap(), original);
+    assert!(!current.exists());
+
+    assert_exit(home.path(), &["--json", "auth", "use", ADDR], 0);
+    assert!(!legacy.exists());
+    let migrated: Value = serde_json::from_slice(&fs::read(&current).unwrap()).unwrap();
+    assert_eq!(migrated["version"], 3);
+    let active = Storage::new(home.path()).load_session(None).unwrap();
+    assert_eq!(
+        Session::serialize(&active, serde_json::value::Serializer).unwrap(),
+        account
+    );
+    assert_eq!(assert_exit(home.path(), &status, 0).stdout, before.stdout);
+}
+
+#[test]
 fn missing_home_status_and_list_have_no_side_effects() {
     let root = tempdir().unwrap();
     let home = root.path().join("absent");
