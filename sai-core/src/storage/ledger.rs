@@ -7,7 +7,7 @@ use chrono::{NaiveDateTime, Utc};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior::Immediate, params};
 use serde::Serialize;
 
-use super::{Storage, StorageError, StorageEvent, endpoint_origin};
+use super::{Storage, StorageError, StorageEvent, account_key, endpoint_origin};
 
 const OPEN_TRADE: &str = "OPEN_TRADE";
 
@@ -128,7 +128,7 @@ fn check_open_pending(
         .query_map(
             params![
                 endpoint,
-                account.to_lowercase(),
+                account_key(account),
                 OPEN_TRADE,
                 allow_concurrent_open
             ],
@@ -267,7 +267,7 @@ impl Storage<'_> {
     ) -> Result<(), StorageError> {
         let mut connection = self.open_ledger()?;
         let transaction = connection.transaction_with_behavior(Immediate)?;
-        let addr = account.to_lowercase();
+        let addr = account_key(account);
         let concurrent_open = kind == OPEN_TRADE && allow_concurrent_open;
         if kind == OPEN_TRADE {
             check_open_pending(&transaction, endpoint, account, concurrent_open, self)?;
@@ -344,7 +344,7 @@ impl Storage<'_> {
         }
         let mut connection = self.open_ledger()?;
         let transaction = connection.transaction_with_behavior(Immediate)?;
-        let addr = account.to_lowercase();
+        let addr = account_key(account);
         let current: Option<(String, String, Option<String>)> = transaction
             .query_row(
                 "SELECT kind, status, keeper_status FROM intents WHERE id=?1 AND endpoint=?2 AND account=?3",
@@ -412,7 +412,7 @@ impl Storage<'_> {
         let now = now.unwrap_or_else(unix_time);
         let mut connection = self.open_ledger()?;
         let transaction = connection.transaction_with_behavior(Immediate)?;
-        let addr = account.to_lowercase();
+        let addr = account_key(account);
         let current: Option<(String, Option<f64>, String)> = transaction
             .query_row(
                 "SELECT COALESCE(keeper_status, status), created_at, kind FROM intents
@@ -472,7 +472,7 @@ impl Storage<'_> {
              WHERE endpoint=?1 AND account=?2 AND {status} IN ('unknown', 'accepted', 'pending')
              ORDER BY rowid DESC"
         ))?;
-        let rows = statement.query_map(params![endpoint, account.to_lowercase()], |row| {
+        let rows = statement.query_map(params![endpoint, account_key(account)], |row| {
             Ok(UnresolvedIntent {
                 key: row.get(0)?,
                 kind: row.get(1)?,
@@ -495,7 +495,7 @@ impl Storage<'_> {
             "SELECT id, kind, COALESCE(keeper_status, status) FROM intents
              WHERE endpoint=?1 AND account=?2 ORDER BY rowid DESC",
         )?;
-        let rows = statement.query_map(params![endpoint, account.to_lowercase()], |row| {
+        let rows = statement.query_map(params![endpoint, account_key(account)], |row| {
             Ok(IntentRow {
                 key: row.get(0)?,
                 kind: row.get(1)?,
