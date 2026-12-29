@@ -345,7 +345,13 @@ fn competing_launcher() {
 
 #[test]
 fn interactive_notice() {
-    use std::{io::Read, os::fd::FromRawFd};
+    use std::{
+        io::Read,
+        os::{
+            fd::{AsRawFd, FromRawFd},
+            unix::{net::UnixStream, process::CommandExt},
+        },
+    };
     let i = Install::managed();
     put(
         i.profile.join("update.json"),
@@ -355,7 +361,26 @@ fn interactive_notice() {
     lock.set_permissions(fs::Permissions::from_mode(0o600))
         .unwrap();
     lock.lock().unwrap();
-    let interactive = |flags: &[&str]| {
+    // Run the foreground command from the retained binary. The public launcher
+    // reports each detached worker's arguments and exit status on fd 3.
+    let binary = i.public.canonicalize().unwrap();
+    let selected = format!("{OLD}-{}/sai", "c".repeat(64));
+    let wrapper = i.root.join(&selected);
+    private(wrapper.parent().unwrap());
+    fs::write(
+        &wrapper,
+        r#"#!/bin/sh
+echo "$@" >&3
+"$BINARY" "$@" --api-base "$BASE" --web-base "$BASE" >&3 2>&1
+echo "exit $?" >&3
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+    let selector = i.root.join("current");
+    fs::remove_file(&selector).unwrap();
+    symlink(selected, selector).unwrap();
+    let interactive = |flags: &[&str], expected: &str| {
         let (mut master, mut slave) = (-1, -1);
         // openpty returns two owned descriptors on success. Nonblocking reads also
         // handle a quiet command while another child still has the slave open.
@@ -373,18 +398,42 @@ fn interactive_notice() {
             assert_eq!(libc::fcntl(master, libc::F_SETFL, libc::O_NONBLOCK), 0);
             (File::from_raw_fd(master), File::from_raw_fd(slave))
         };
-        let result = run(
-            i.command(&i.public)
-                .env_remove("CI")
-                .env("SAI_LOG", "true")
-                .env("HTTPS_PROXY", i.server.base())
-                .args(flags)
-                .args(["auth", "list"])
-                .stdin(slave.try_clone().unwrap())
-                .stderr(slave.try_clone().unwrap()),
-            0,
-        );
+        let (mut reader, writer) = UnixStream::pair().unwrap();
+        reader
+            .set_read_timeout(Some(Duration::from_secs(4)))
+            .unwrap();
+        let fd = writer.as_raw_fd();
+        let mut cmd = i.command(&binary);
+        cmd.env_remove("CI")
+            .env("BINARY", &binary)
+            .env("BASE", i.server.base())
+            .args(flags)
+            .args(["auth", "list"])
+            .stdin(slave.try_clone().unwrap())
+            .stderr(slave.try_clone().unwrap());
+        // Only the child should inherit the writer. dup2 and fcntl are
+        // async-signal-safe and the parent keeps writer alive through spawn.
+        unsafe {
+            cmd.pre_exec(move || {
+                if libc::dup2(fd, 3) < 0 || libc::fcntl(3, libc::F_SETFD, 0) < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let result = run(&mut cmd, 0);
         assert_eq!(result, json!({"accounts":[]}));
+        drop(writer);
+        let mut worker = String::new();
+        // EOF also proves that a quiet invocation didn't launch a worker.
+        reader.read_to_string(&mut worker).unwrap_or_else(|err| {
+            panic!(
+                "worker did not finish: {err}, output={worker:?}, state={}, requests={:?}",
+                i.state(),
+                i.server.reads()
+            )
+        });
+        assert_eq!(worker, expected);
         let mut buf = [0; 4096];
         match master.read(&mut buf) {
             Ok(n) => String::from_utf8_lossy(&buf[..n]).into_owned(),
@@ -393,26 +442,17 @@ fn interactive_notice() {
         }
     };
     let before = i.state();
-    assert!(interactive(&["--json"]).is_empty());
+    assert!(interactive(&["--json"], "").is_empty());
     assert_eq!(i.state(), before);
-    assert!(interactive(&[]).contains(&format!("sai {NEW} is available")));
-    let deadline = std::time::Instant::now() + Duration::from_secs(4);
-    while !fs::read_dir(i.profile.join("logs"))
-        .unwrap()
-        .flatten()
-        .any(|e| fs::read_to_string(e.path()).is_ok_and(|log| log.contains(r#""status":"busy""#)))
-    {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "no background lock attempt"
-        );
-        std::thread::yield_now();
-    }
+    assert!(
+        interactive(&[], "update --background\nexit 0\n")
+            .contains(&format!("sai {NEW} is available"))
+    );
     let state = i.state();
     assert_eq!(state["notified"], format!("available:{NEW}"));
     assert!(state["scheduledAt"].is_number());
     assert!(state.get("startedAt").is_none());
-    assert!(interactive(&[]).is_empty());
+    assert!(interactive(&[], "").is_empty());
     assert_eq!(state, i.state());
     assert!(i.server.reads().is_empty());
 }
