@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Implemented
 
 ## Context
 
@@ -20,7 +20,7 @@ executable. [SaiDotFun/open-sai#246](https://github.com/SaiDotFun/open-sai/pull/
 
 ## Consequences
 
-The Rust CLI is where new commands and fixes land. Releases still carry the
-frozen Python CLI during the transition. Its removal from the repo and
-release artifacts is tracked in
+The CLI and MCP server share one Rust implementation. Releases include
+the [uv launcher](../../shim/README.md) for Linux and macOS. They no longer
+include a separate Python CLI. Windows uses the [native ZIP](05-native-windows-zip.md).
 [SaiDotFun/open-sai#292](https://github.com/SaiDotFun/open-sai/issues/292).

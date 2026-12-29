@@ -20,9 +20,15 @@ The Linux builds use glibc 2.35 on x86-64 and ARM64. macOS builds target
 macOS 11 on Intel and Apple silicon. Hosted smoke tests run on macOS 15.
 Windows builds and smoke tests target x86-64.
 
-Release-input pull requests also stage the candidate. Fork PRs skip checks
-that require the organization secret. Run the manual workflow from an
-upstream branch to rehearse those checks.
+Pull requests that change the shim, release notes, packaging scripts, or
+release workflows also stage a candidate. Every version bump changes
+`shim/pyproject.toml`. The Release workflow calls Native Distribution once
+for all five archives. You can also run Native Distribution manually to
+check just the archives and shim.
+
+Fork PRs use GitHub-hosted runners and skip checks that require the
+organization secret. Run Release manually from an upstream branch to
+rehearse those checks.
 
 ## Tag and Publish
 
@@ -44,8 +50,11 @@ matching its version. Existing uv installs can migrate through `sai update`.
 
 The installer workflows exercise native startup, launcher ownership,
 interrupted updates, and rollback with local release assets. The native
-distribution workflow also verifies the upgrade from a historical uv
-installation and checks that the profile stays readable.
+distribution workflow also checks that an upgrade from the v0.1.1 uv
+installation preserves the profile on Linux and Apple silicon. Intel
+macOS runs the native and shim checks but skips this replay because a
+historical dependency lacks a compatible wheel. The Windows installer
+rehearsal upgrades a v0.4.0 uv installation.
 
 To smoke-test the shim and MCP startup locally on Linux or macOS, use the
 staged native archive for your host and build the loopback rehearsal wheel.

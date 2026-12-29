@@ -1,26 +1,11 @@
 name: Native Distribution
 
 on:
-  pull_request:
-    paths: &distribution-paths
-      - '.github/workflows/native-dist.yml'
-      - '.cargo/**'
-      - 'Cargo.lock'
-      - 'Cargo.toml'
-      - 'rust-toolchain.toml'
-      - 'sai/**'
-      - 'sai-core/**'
-      - 'shim/**'
-      - 'scripts/native-dist.py'
-      - 'scripts/release-rehearsal.py'
-      - 'scripts/native_dist_test.py'
-      - 'scripts/install.py'
-      - 'scripts/rehearsal_release_source.py'
-  push:
-    branches: [main]
-    paths: *distribution-paths
   workflow_dispatch:
   workflow_call:
+
+env:
+  CARGO_INCREMENTAL: "0"
 
 permissions:
   contents: read
@@ -41,6 +26,7 @@ jobs:
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           python-version: '3.11'
+          enable-cache: false
       - run: uv build shim --out-dir dist/native-shim --no-create-gitignore
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -75,6 +61,7 @@ jobs:
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           python-version: '3.11'
+          enable-cache: false
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: native-part-shim
@@ -87,25 +74,27 @@ jobs:
           cargo build --locked --release --bin sai --target "$TARGET"
           uv run --no-project python scripts/native-dist.py archive \
             "target/$TARGET/release/sai" dist/native --target "$TARGET"
+      # The historical Python CLI needs cryptography wheels unavailable on Intel macOS.
       - name: Check out the published migration baseline
+        if: &migration matrix.target != 'x86_64-apple-darwin'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: 9ee5a356fd41a22697483e467652d367035909bd # sai-cli/v0.1.1
           path: .native-python-reference
           persist-credentials: false
       - name: Download the published migration wheel
+        if: *migration
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           baseline_dir="$RUNNER_TEMP/sai-baseline"
+          echo "SAI_NATIVE_BASELINE=$baseline_dir" >> "$GITHUB_ENV"
           mkdir -p "$baseline_dir"
           gh release download sai-cli/v0.1.1 --repo SaiDotFun/open-sai \
             --dir "$baseline_dir" --pattern 'sai_cli-0.1.1-py3-none-any.whl' --pattern SHA256SUMS
           cp .native-python-reference/scripts/install.py "$baseline_dir/install.py"
           git -C .native-python-reference rev-parse HEAD > "$baseline_dir/commit"
       - name: Smoke the archive through uv and loopback release assets
-        env:
-          SAI_NATIVE_BASELINE: ${{ runner.temp }}/sai-baseline
         run: |
           uv run --no-project python scripts/native-dist.py rehearsal-wheel dist/rehearsal-shim
           archives=(dist/native/sai-*.tar.gz)
@@ -133,6 +122,7 @@ jobs:
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           python-version: '3.11'
+          enable-cache: false
       - name: Build and package native Sai
         shell: pwsh
         run: |
@@ -234,6 +224,7 @@ jobs:
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           python-version: '3.11'
+          enable-cache: false
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           pattern: native-part-*
