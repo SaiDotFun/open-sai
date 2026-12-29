@@ -657,7 +657,7 @@ fn position_changed(
             let message = if cli {
                 message
             } else {
-                "The position, quote, or route changed during confirmation, so nothing was submitted. Show the user the latest preview, get their confirmation again, then retry with its previewDigest."
+                "The position, quote, or route changed during confirmation, so nothing was submitted. Show the user the latest preview, get their confirmation again, then submit the same trade with its previewDigest."
             };
             replacement_preview(message, &latest.preview, addr)
         }

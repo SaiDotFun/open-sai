@@ -126,7 +126,7 @@ impl<'a> Action<'a> {
                     .await?
                     .id(
                         symbol,
-                        "Unknown market symbol in market_id. Call market_list for market IDs.",
+                        "Unknown market symbol in market_id. Call market_read for market IDs.",
                     )?
                     .to_string(),
             ),
@@ -194,6 +194,7 @@ impl<'a> Action<'a> {
 impl SaiMcp {
     pub(super) async fn trade(
         &self,
+        tool: &str,
         action: Action<'_>,
         args: &Map<String, Value>,
         call_id: &str,
@@ -202,7 +203,7 @@ impl SaiMcp {
         let endpoint = self.settings.endpoint().to_owned();
         let lcd = self.settings.lcd_endpoint().to_owned();
         let writer = self.writer.clone();
-        let name = action.name.to_owned();
+        let (tool, name) = (tool.to_owned(), action.name.to_owned());
         let args = args.clone();
         let call_id = call_id.to_owned();
         let runtime = tokio::runtime::Handle::current();
@@ -210,7 +211,7 @@ impl SaiMcp {
         // Trades hold their slot across network reads and writes.
         Self::blocking_work(&self.trade_slots, move || {
             let events = EventContext::new(writer.as_deref(), Surface::Mcp, Some("mcp serve"))
-                .with_tool(&name, &call_id);
+                .with_tool(&tool, &call_id);
             let log_storage = |event: StorageEvent<'_>| {
                 crate::local::storage_event_with_endpoint(events, event, Some(&endpoint))
             };
@@ -236,6 +237,13 @@ pub(super) fn failure(home: &Path, error: SaiError) -> Value {
             "code": error.code,
         });
     }
+    let mut message = error.message;
+    // The CLI shares the core text, so name the MCP tools here.
+    if message.ends_with("Open position not found") {
+        message.push_str(
+            ". To cancel an unfilled order, call preview with action=cancel, then trade_cancel.",
+        );
+    }
     let mut details = error.details.map(|details| *details).unwrap_or_default();
     let preview = details.shift_remove("preview");
     let reason = preview.as_ref().and_then(|preview| {
@@ -244,7 +252,7 @@ pub(super) fn failure(home: &Path, error: SaiError) -> Value {
             .then(|| execution["reason"].as_str())
             .flatten()
     });
-    let mut result = json!({"error": reason.unwrap_or(&error.message), "code": error.code});
+    let mut result = json!({"error": reason.unwrap_or(&message), "code": error.code});
     if let (Some(key), Some(addr)) = (
         error.intent_key.as_deref(),
         details.get("addr").and_then(Value::as_str),
@@ -279,17 +287,24 @@ pub(super) fn failure(home: &Path, error: SaiError) -> Value {
                 .as_ref()
                 .filter(|preview| preview["previewDigest"].is_string())
             {
+                let reference = if preview["referencePrice"].is_string() {
+                    " and reference_price set to its referencePrice"
+                } else {
+                    ""
+                };
                 result["preview"] = preview.clone();
                 result["quoteStatus"] = json!("available");
                 result["recovery"] = json!({
                     "action": "confirm_preview",
-                    "message": "Show the replacement preview and get confirmation before retrying.",
+                    "message": format!(
+                        "Show the user this preview and get their confirmation. Then call the same trade tool with the same arguments, but with preview_digest set to this preview's previewDigest{reference}."
+                    ),
                 });
             } else {
                 result["quoteStatus"] = json!("unavailable");
                 result["recovery"] = json!({
                     "action": "request_preview",
-                    "message": "Check the reported cause. If the trade is still possible, call the matching preview tool and get confirmation before retrying."
+                    "message": "Check the reported cause. If the trade is still possible, call preview with the matching action (open, close, cancel, tpsl, leverage, or margin) and the same trade arguments. Show the user the result and get their confirmation. Then call the same trade tool with the new previewDigest."
                 });
                 if let Some(preview) = preview {
                     result["preview"] = preview;

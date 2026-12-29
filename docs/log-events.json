@@ -262,6 +262,7 @@
         "arguments": "object"
       },
       "optional": {
+        "operation": "string",
         "unknownArguments": "integer",
         "unknownArgumentMetadata": "object[]"
       }
@@ -280,6 +281,7 @@
         "durationMs": "integer"
       },
       "optional": {
+        "operation": "string",
         "code": "string",
         "error": "string",
         "errorType": "string",

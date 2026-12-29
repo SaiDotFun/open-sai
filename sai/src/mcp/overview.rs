@@ -30,7 +30,7 @@ impl SaiMcp {
         Self::blocking_work(&self.overview_slots, move || {
             // Overview also reads the local ledger, which can wait on SQLite.
             let events = EventContext::new(writer.as_deref(), Surface::Mcp, Some("mcp serve"))
-                .with_tool("account_overview", &call_id);
+                .with_tool("account_read", &call_id);
             let value = runtime
                 .block_on(overview::read(
                     &settings,

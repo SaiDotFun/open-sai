@@ -95,7 +95,12 @@ impl LogsCommand {
                 }
             }
             Self::Run { id, before } => {
-                let report = query::run(&env.home, &id, before.as_deref())?;
+                let report = query::run(
+                    &env.home,
+                    &id,
+                    before.as_deref(),
+                    mcp::ServeArgs::is_operation,
+                )?;
                 if json_output {
                     return local::emit(&report, true);
                 }
@@ -136,6 +141,7 @@ impl LogsCommand {
                     account,
                     offline,
                     before.as_deref(),
+                    mcp::ServeArgs::is_operation,
                 )))?;
                 if json_output {
                     return local::emit(&report, true);

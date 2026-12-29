@@ -468,7 +468,7 @@ fn require_open(position: &Value) -> Result<(), SaiError> {
     }
 }
 
-fn require_contract_open(raw: &Value) -> Result<(), SaiError> {
+pub(super) fn require_contract_open(raw: &Value) -> Result<(), SaiError> {
     if raw["is_open"].as_bool() == Some(true) && raw["trade_type"] == "trade" {
         Ok(())
     } else {

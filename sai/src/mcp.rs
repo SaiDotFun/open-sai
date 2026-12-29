@@ -2,6 +2,7 @@ mod install;
 mod logs;
 mod overview;
 mod paper;
+mod routes;
 mod session;
 mod stdio;
 mod trade;
@@ -40,6 +41,7 @@ use serde_json::{Map, Value, json};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
+use self::routes::Route;
 use crate::reads::output;
 
 pub(crate) use install::launcher_path;
@@ -50,36 +52,12 @@ pub(crate) use install::launcher_path;
 const MCP_WAIT_DEFAULT: Duration = Duration::from_secs(10);
 const MCP_WAIT_LIMIT: Duration = Duration::from_secs(55);
 const INSTRUCTIONS: &str = include_str!("mcp/instructions.txt");
-// Wire metadata captured from Python main at 1c671b231b0fc968a44ec8dd520e67ea28e25b7f.
-// The native server describes a longer intent_wait limit and replaces
-// Python's `{result: string}` output schema with each tool's result object.
 static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
-    let mut tools: Vec<Map<String, Value>> =
-        serde_json::from_str(include_str!("mcp/tools.json")).expect("valid Python tool inventory");
-    let mut schemas: Map<String, Value> =
-        serde_json::from_str(include_str!("mcp/output_schemas.json"))
-            .expect("valid output schemas");
-    for tool in &mut tools {
-        let name = tool["name"].as_str().expect("tool name");
-        let schema = schemas
-            .remove(name)
-            .expect("an output schema for each tool");
-        assert!(tool.insert("outputSchema".into(), schema).is_none());
-    }
-    assert!(schemas.is_empty(), "an output schema for an unknown tool");
-    let mut tools: Vec<_> = tools
-        .into_iter()
-        .map(|tool| serde_json::from_value(Value::Object(tool)).expect("valid MCP tool"))
-        .collect();
-    tools.extend(paper::tools(&tools));
-    tools
+    serde_json::from_str(include_str!("mcp/tools.json")).expect("valid tool definitions")
 });
 
 pub(crate) fn argument_schema(name: &str) -> Option<&'static Map<String, Value>> {
-    let tool = TOOLS.iter().find(|tool| tool.name == name)?;
-    tool.input_schema
-        .get("properties")
-        .and_then(Value::as_object)
+    routes::logged_arguments(name)
 }
 
 #[derive(Args)]
@@ -192,22 +170,20 @@ impl SaiMcp {
 
     async fn run_tool(
         &self,
-        name: &str,
+        tool: &str,
+        operation: &str,
         args: &Map<String, Value>,
         call_id: &str,
     ) -> Result<Value, SaiError> {
-        if name.starts_with("paper_") {
-            return Ok(self.paper_tool(name, args).await);
-        }
         let addr = args.get("addr").and_then(Value::as_str);
         let storage = Storage::new(&self.env.home);
         let endpoint = self.settings.endpoint();
-        let events = self.events().with_tool(name, call_id);
-        if let Some(action) = trade::Action::named(name) {
-            return self.trade(action, args, call_id).await;
+        let events = self.events().with_tool(tool, call_id);
+        if let Some(action) = trade::Action::named(operation) {
+            return self.trade(tool, action, args, call_id).await;
         }
         let keeper = Keeper::new(endpoint, events);
-        let query = match name {
+        let query = match operation {
             "market_list" => keeper::MARKETS,
             "market_prices" => keeper::PRICES,
             "mcp_info" => return self.info(&storage).await,
@@ -218,18 +194,14 @@ impl SaiMcp {
             }
             "logs_intent" => return self.logs_intent(args).await,
             "account_overview" => {
+                let addr = addr.filter(|addr| !addr.is_empty());
                 return self.account_overview(addr, call_id).await;
             }
-            "auth_list" | "auth_status" | "auth_use" => {
-                return self.auth(name, addr, call_id).await;
+            "auth_list" | "auth_use" => {
+                return self.auth(operation, addr, call_id).await;
             }
             _ => {
-                let Some(read) = AccountRead::named(name) else {
-                    return Ok(json!({
-                        "error": format!("Tool {name} is not implemented in the Rust Sai server"),
-                        "code": "NOT_IMPLEMENTED",
-                    }));
-                };
+                let read = AccountRead::named(operation).ok_or_else(SaiError::internal)?;
                 // Agents often send an empty optional field, which means the active account.
                 let addr = addr.filter(|addr| !addr.is_empty());
                 if let Some(addr) = addr {
@@ -300,7 +272,6 @@ impl SaiMcp {
             let log_storage = |event: StorageEvent<'_>| crate::local::storage_event(events, event);
             let storage = Storage::new(&home).with_event_sink(&log_storage);
             match name.as_str() {
-                "auth_status" => session::auth_status(&storage, &home, &endpoint, addr.as_deref()),
                 "auth_use" => session::auth_use(
                     &storage,
                     &home,
@@ -503,13 +474,14 @@ impl SaiMcp {
     async fn checked_call(
         &self,
         name: &str,
-        tool: Option<&Tool>,
-        mut args: Map<String, Value>,
+        tool: Option<&'static Tool>,
+        route: Option<&Route>,
+        args: Map<String, Value>,
         call_id: &str,
         events: EventContext<'_>,
     ) -> Result<Value, String> {
         let Some(tool) = tool else {
-            log_call(events, None, &args, |_| false);
+            log_call(events, None, None, &args, |_| false);
             return Err(format!("Unknown tool: {name}"));
         };
         // FastMCP checks the session even for missing or malformed trade arguments.
@@ -521,23 +493,29 @@ impl SaiMcp {
                 addr,
             );
             if let Some(error) = state.refusal() {
-                log_call(events, Some(tool), &args, |_| false);
+                log_call(events, Some(tool), route, &args, |_| false);
                 return Ok(self.error(error));
             }
         }
-        let checked = validation::arguments(tool, &args);
-        log_call(events, Some(tool), &args, |name| {
+        let checked = validation::arguments(tool, route, &args);
+        log_call(events, Some(tool), route, &args, |name| {
             checked
                 .as_ref()
                 .err()
                 .is_none_or(|error| !error.field(name))
         });
-        args.extend(checked.map_err(|error| error.message(tool))?);
+        let mut args = checked.map_err(|error| error.message)?;
+        let operation = route
+            .expect("checked arguments have a route")
+            .internal(&mut args);
+        if name.starts_with("paper_") {
+            return self.paper_tool(operation, &args).await;
+        }
         Ok(self
-            .run_tool(name, &args, call_id)
+            .run_tool(name, operation, &args, call_id)
             .await
             .unwrap_or_else(|error| {
-                if trade::Action::named(name).is_some() {
+                if trade::Action::named(operation).is_some() {
                     trade::failure(&self.env.home, error)
                 } else {
                     self.error(error)
@@ -604,24 +582,37 @@ impl ServerHandler for SaiMcp {
         let name = request.name.as_ref();
         let args = request.arguments.unwrap_or_default();
         let tool = TOOLS.iter().find(|tool| tool.name == name);
+        let route = tool.and_then(|tool| routes::select(tool, &args));
         let started = Instant::now();
         let call_id = Uuid::new_v4().simple().to_string();
         let is_paper = tool.is_some_and(|tool| tool.name.starts_with("paper_"));
-        let events = if is_paper {
+        let renamed = routes::renamed(name, &args);
+        let is_renamed = renamed.is_some();
+        let events = if is_paper || is_renamed {
             self.events().without_token_refresh()
         } else {
             self.events()
         }
         .with_tool(
-            if tool.is_some() { name } else { "unknown" },
+            if tool.is_some() || is_renamed {
+                name
+            } else {
+                "unknown"
+            },
             &call_id[..12],
         );
         let duration =
             || json!((started.elapsed().as_secs_f64() * 1_000.0).round_ties_even() as u64).into();
-        let call = tokio::select! {
-            biased;
-            _ = context.ct.cancelled() => return Err(stdio::cancelled()),
-            result = self.checked_call(name, tool, args, &call_id[..12], events) => result,
+        let call = if let Some(renamed) = renamed {
+            // Answer before anything reads the session, ledger, or journal.
+            log_call(events, None, None, &args, |_| false);
+            Ok(renamed)
+        } else {
+            tokio::select! {
+                biased;
+                _ = context.ct.cancelled() => return Err(stdio::cancelled()),
+                result = self.checked_call(name, tool, route, args, &call_id[..12], events) => result,
+            }
         };
         let result = match call {
             Ok(value) => {
@@ -637,6 +628,7 @@ impl ServerHandler for SaiMcp {
                     "mcp.tool_result",
                     level,
                     [
+                        ("operation", operation_field(route)),
                         ("ok", json!(error.is_none()).into()),
                         ("durationMs", duration()),
                         ("code", value["code"].clone().into()),
@@ -656,7 +648,9 @@ impl ServerHandler for SaiMcp {
                         ),
                     ],
                 );
-                tool_result(value)
+                let mut result = tool_result(value);
+                result.is_error = Some(is_renamed);
+                result
             }
             Err(message) => {
                 let message = if is_paper {
@@ -669,6 +663,7 @@ impl ServerHandler for SaiMcp {
                     "mcp.tool_result",
                     Level::Error,
                     [
+                        ("operation", operation_field(route)),
                         ("ok", json!(false).into()),
                         ("durationMs", duration()),
                         ("code", json!(Code::InvalidRequest).into()),
@@ -690,18 +685,17 @@ impl ServerHandler for SaiMcp {
 
 fn log_call(
     events: EventContext<'_>,
-    tool: Option<&Tool>,
+    tool: Option<&'static Tool>,
+    route: Option<&Route>,
     args: &Map<String, Value>,
     validated: impl Fn(&str) -> bool,
 ) {
     if events.writer.is_none() {
         return;
     }
-    let properties = tool.map(|tool| {
-        tool.input_schema["properties"]
-            .as_object()
-            .expect("tool properties")
-    });
+    let properties = tool.map(routes::properties);
+    // Reading a trail or switching accounts must not log what was asked for.
+    let private = route.is_some_and(|route| matches!(route.operation, "auth_use" | "logs_intent"));
     let mut known = Vec::new();
     let mut unknown = 0;
     let mut unknown_metadata = Vec::new();
@@ -711,8 +705,7 @@ fn log_call(
             if unknown_metadata.len() < 64 {
                 unknown_metadata.push(argument_metadata(value));
             }
-        } else if tool.is_some_and(|tool| !matches!(tool.name.as_ref(), "auth_use" | "logs_intent"))
-        {
+        } else if !private {
             let field = match value {
                 Value::String(_) if validated(key) => Field::redacted_argument(),
                 Value::Number(_) | Value::Bool(_) | Value::Null if validated(key) => {
@@ -727,6 +720,7 @@ fn log_call(
         "mcp.tool_call",
         Level::Info,
         [
+            ("operation", operation_field(route)),
             ("arguments", Field::Object(known)),
             (
                 "unknownArguments",
@@ -738,6 +732,13 @@ fn log_call(
             (unknown > 0).then_some(("unknownArgumentMetadata", Field::Array(unknown_metadata))),
         ),
     );
+}
+
+/// Log which action ran, so that log queries do not depend on tool names.
+fn operation_field(route: Option<&Route>) -> Field {
+    route.map_or(Field::Scalar(Value::Null), |route| {
+        Field::Text(route.operation.into())
+    })
 }
 
 fn wait_result(mut account: Map<String, Value>, receipt: wait::ResultReceipt) -> Value {
@@ -838,6 +839,7 @@ mod tests {
             )
             .await
             .expect("paper dispatch must run without acquiring a live trade permit")
+            .expect("valid paper arguments")
         });
         assert!(
             result["error"]

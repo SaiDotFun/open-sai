@@ -66,8 +66,8 @@ overflow can drop events before they reach disk.
 | `keeper.request` | [`sai-core/src/keeper.rs`](../sai-core/src/keeper.rs) | `info`, `warn` | `operation` (string), `endpoint` (string), `authenticated` (boolean), `durationMs` (integer), `status` (string) | `addr` (string), `intentKey` (string), `endpointId` (string), `code` (string), `error` (string), `httpStatus` (integer), `keeperErrors` (object[]), `keeperErrorCount` (integer) |
 | `log.dropped` | [`sai-core/src/log.rs`](../sai-core/src/log.rs) | `warn` | `count` (integer) | None |
 | `mcp.server_start` | [`sai/src/mcp.rs`](../sai/src/mcp.rs) | `info` | `keeper` (string), `websocket` (string), `lcd` (string) | None |
-| `mcp.tool_call` | [`sai/src/mcp.rs`](../sai/src/mcp.rs) | `info` | `tool` (string), `callId` (string), `arguments` (object) | `unknownArguments` (integer), `unknownArgumentMetadata` (object[]) |
-| `mcp.tool_result` | [`sai/src/mcp.rs`](../sai/src/mcp.rs) | `info`, `warn`, `error` | `tool` (string), `callId` (string), `ok` (boolean), `durationMs` (integer) | `code` (string), `error` (string), `errorType` (string), `account` (string) |
+| `mcp.tool_call` | [`sai/src/mcp.rs`](../sai/src/mcp.rs) | `info` | `tool` (string), `callId` (string), `arguments` (object) | `operation` (string), `unknownArguments` (integer), `unknownArgumentMetadata` (object[]) |
+| `mcp.tool_result` | [`sai/src/mcp.rs`](../sai/src/mcp.rs) | `info`, `warn`, `error` | `tool` (string), `callId` (string), `ok` (boolean), `durationMs` (integer) | `operation` (string), `code` (string), `error` (string), `errorType` (string), `account` (string) |
 | `session.active` | [`sai/src/local.rs`](../sai/src/local.rs) | `info` | `addr` (string) | None |
 | `session.expired` | [`sai/src/local.rs`](../sai/src/local.rs) | `warn` | `addr` (string), `expiresAt` (string), `code` (string) | `endpointId` (string) |
 | `session.removed` | [`sai/src/local.rs`](../sai/src/local.rs) | `info`, `warn` | None | `addr` (string), `connectedAccounts` (integer), `code` (string), `reason` (string) |

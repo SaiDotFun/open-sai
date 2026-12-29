@@ -130,11 +130,11 @@ async fn mcp(selection: Selection) {
     let p = accounts(selection).await;
     let case = fixture("mcp-trade-open-confirmation");
     let mut m = Mcp::start(&p).await;
-    let mut args = case["actions"][0]["mcp"][2]["request"]["params"]["arguments"].clone();
+    let mut args = previewed(&case);
     if selection == Selection::Explicit {
         args["addr"] = json!(ADDR);
     }
-    m.call(2, "preview_open", args.clone()).await;
+    m.preview(2, "open", args.clone()).await;
     let doc = p.reads(&case, m.answer(2)).await;
     assert_eq!(doc["addr"], ADDR);
     args["preview_digest"] = doc["previewDigest"].clone();

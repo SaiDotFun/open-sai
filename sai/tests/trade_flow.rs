@@ -18,6 +18,8 @@ mod cli_confirmation;
 mod final_position;
 #[path = "trade_flow/root_requests.rs"]
 mod root_requests;
+#[path = "trade_flow/tool_list.rs"]
+mod tool_list;
 
 const ADDR: &str = "0x1111111111111111111111111111111111111111";
 const OTHER: &str = "0x2222222222222222222222222222222222222222";
@@ -594,6 +596,20 @@ impl Mcp {
     async fn call(&mut self, id: u32, name: &str, args: Value) {
         self.send(json!({"jsonrpc":"2.0","method":"tools/call","id":id,"params":{"name":name,"arguments":args}})).await;
     }
+    async fn preview(&mut self, id: u32, action: &str, mut args: Value) {
+        args["action"] = json!(action);
+        self.call(id, "preview", args).await;
+    }
+    async fn submit(&mut self, id: u32, action: &str, mut args: Value) {
+        let tool = match action {
+            "open" | "close" | "cancel" => format!("trade_{action}"),
+            _ => {
+                args["action"] = json!(action);
+                "trade_adjust".into()
+            }
+        };
+        self.call(id, &tool, args).await;
+    }
     async fn read(&mut self) -> Value {
         let line = timeout(LIMIT, self.lines.next_line())
             .await
@@ -701,6 +717,13 @@ fn fixture(name: &str) -> Value {
     serde_json::from_slice(&std::fs::read(format!("tests/golden/{name}.json")).unwrap()).unwrap()
 }
 
+/// The arguments of a fixture's preview, without the action.
+fn previewed(case: &Value) -> Value {
+    let mut args = case["actions"][0]["mcp"][2]["request"]["params"]["arguments"].clone();
+    args.as_object_mut().unwrap().remove("action");
+    args
+}
+
 impl Request {
     async fn replay(self, case: &Value) {
         let response = case["http"]
@@ -764,7 +787,7 @@ async fn confirm(name: &str) {
     .await;
     let doc = p.reads(&case, m.answer(2)).await;
     assert!(doc["previewDigest"].is_string(), "{doc}");
-    let mut args = preview["arguments"].clone();
+    let mut args = trade["arguments"].clone();
     args["preview_digest"] = doc["previewDigest"].clone();
     if !doc["referencePrice"].is_null() {
         args["reference_price"] = doc["referencePrice"].clone();
@@ -999,8 +1022,8 @@ async fn mcp_validation_hides_values_and_logs_only_metadata() {
     let mut m = Mcp::start(&p).await;
     m.call(
         2,
-        "preview_close",
-        json!({"trade_id":"marked-value","addr":ADDR,"marked-field":{"nested":["marked-private"]}}),
+        "preview",
+        json!({"action":"close","trade_id":"marked-value","addr":ADDR,"marked-field":{"nested":["marked-private"]}}),
     )
     .await;
     let msg = m.read().await;
@@ -1057,7 +1080,7 @@ async fn mcp_validation_hides_values_and_logs_only_metadata() {
             assert!(!logs.contains("marked-") && !logs.contains("fixture-token"));
             for line in logs.lines() {
                 let event: Value = serde_json::from_str(line).unwrap();
-                if event["event"] == "mcp.tool_call" && event["tool"] == "preview_close" {
+                if event["event"] == "mcp.tool_call" && event["tool"] == "preview" {
                     calls.push(event);
                 }
             }
@@ -1066,8 +1089,9 @@ async fn mcp_validation_hides_values_and_logs_only_metadata() {
     assert_eq!(calls.len(), 1);
     assert_eq!(
         calls[0]["arguments"],
-        json!({"trade_id":{"type":"string","length":12},"addr":"[redacted]"})
+        json!({"action":"[redacted]","trade_id":{"type":"string","length":12},"addr":"[redacted]"})
     );
+    assert_eq!(calls[0]["operation"], "preview_close");
     assert_eq!(
         calls[0]["unknownArgumentMetadata"],
         json!([{"type":"object","length":1}])
@@ -1081,8 +1105,8 @@ async fn mcp_switch_survives_legacy_cleanup_failure_and_rejects_old_preview() {
     p.save(ADDR, "fixture-token");
     let case = fixture("mcp-trade-open-confirmation");
     let mut m = Mcp::start(&p).await;
-    let mut args = case["actions"][0]["mcp"][2]["request"]["params"]["arguments"].clone();
-    m.call(2, "preview_open", args.clone()).await;
+    let mut args = previewed(&case);
+    m.preview(2, "open", args.clone()).await;
     let preview = p.reads(&case, m.answer(2)).await;
     assert_eq!(preview["addr"], ADDR);
     std::fs::create_dir(p.home.path().join("trader/session.json")).unwrap();
@@ -1287,8 +1311,8 @@ async fn mcp_open_refuses_corrupt_ledger_without_overwriting_it() {
     p.save(ADDR, "fixture-token");
     let case = fixture("mcp-trade-open-confirmation");
     let mut m = Mcp::start(&p).await;
-    let mut args = case["actions"][0]["mcp"][2]["request"]["params"]["arguments"].clone();
-    m.call(2, "preview_open", args.clone()).await;
+    let mut args = previewed(&case);
+    m.preview(2, "open", args.clone()).await;
     let preview = p.reads(&case, m.answer(2)).await;
     let path = p.home.path().join("trader/intents.sqlite3");
     std::fs::write(&path, b"corrupt ledger fixture").unwrap();
@@ -1370,9 +1394,9 @@ async fn check_changed_preview(changes: [(&str, &str, &str, Value); 2]) {
             case["http"] = leverage["http"].clone();
             case["wire"] = leverage["wire"].clone();
         }
-        let mut args = case["actions"][0]["mcp"][2]["request"]["params"]["arguments"].clone();
+        let mut args = previewed(&case);
         let id = 2 + i as u32 * 2;
-        m.call(id, &format!("preview_{action}"), args.clone()).await;
+        m.preview(id, action, args.clone()).await;
         let preview = p.reads(&case, m.answer(id)).await;
         assert!(preview["previewDigest"].is_string());
         args["preview_digest"] = preview["previewDigest"].clone();
@@ -1387,7 +1411,7 @@ async fn check_changed_preview(changes: [(&str, &str, &str, Value); 2]) {
                 );
             }
         }
-        m.call(id + 1, &format!("trade_{action}"), args).await;
+        m.submit(id + 1, action, args).await;
         let refusal = p.reads(&case, m.answer(id + 1)).await;
         assert!(
             matches!(
@@ -1448,8 +1472,8 @@ async fn market_open_refuses_moved_price_then_submits_fresh_confirmation() {
     p.save(ADDR, "fixture-token");
     let mut case = fixture("mcp-trade-open-confirmation");
     let mut m = Mcp::start(&p).await;
-    let mut args = case["actions"][0]["mcp"][2]["request"]["params"]["arguments"].clone();
-    m.call(2, "preview_open", args.clone()).await;
+    let mut args = previewed(&case);
+    m.preview(2, "open", args.clone()).await;
     let preview = p.reads(&case, m.answer(2)).await;
     args["preview_digest"] = preview["previewDigest"].clone();
     args["reference_price"] = preview["referencePrice"].clone();
@@ -1550,10 +1574,10 @@ async fn mcp_wait_saturation_keeps_auth_and_short_requests_available() {
             .await;
         held.push(p.request().await);
     }
-    m.call(10, "auth_status", json!({"addr":"fixture-mcp-addr"}))
+    m.call(10, "auth_use", json!({"addr":"fixture-mcp-addr"}))
         .await;
     let rejected = m.answer(10).await;
-    assert_eq!(rejected["code"], "SESSION_UNAVAILABLE");
+    assert_eq!(rejected["code"], "INVALID_REQUEST");
     assert!(!rejected.to_string().contains("fixture-mcp-addr"));
     m.call(11, "intent_wait", json!({"key":"K","timeout":1}))
         .await;
@@ -1630,14 +1654,14 @@ async fn signed_out_mcp_open_is_informational_and_has_no_digest() {
     let p = Profile::new().await;
     let mut m = Mcp::start(&p).await;
     let case = fixture("mcp-trade-open-confirmation");
-    let args = case["actions"][0]["mcp"][2]["request"]["params"]["arguments"].clone();
-    m.call(2, "preview_open", args).await;
+    let args = previewed(&case);
+    m.preview(2, "open", args).await;
     let doc = p.reads(&case, m.answer(2)).await;
     assert_eq!(doc["confirmationStatus"], "informational");
     assert!(doc["addr"].is_null() && doc.get("previewDigest").is_none());
-    m.call(
+    m.preview(
         3,
-        "preview_margin",
+        "margin",
         json!({"trade_id":7,"direction":"add","amount":"1"}),
     )
     .await;
@@ -1767,7 +1791,7 @@ async fn mcp_recovers_after_invalid_or_oversized_frames() {
     let mut m = Mcp::start(&p).await;
     m.send(json!({"jsonrpc":"2.0","id":2,"method":"fixture/unknown"}))
         .await;
-    m.call(3, "market_list", json!([])).await;
+    m.call(3, "market_read", json!([])).await;
     for id in [2, 3] {
         let msg = m.read().await;
         assert_eq!(msg["id"], id);
@@ -1893,10 +1917,10 @@ async fn trade_wait_keeps_key_across_progress_and_broken_output_pipes() {
 async fn mcp_rejects_overflow_but_admits_cancellation() {
     let p = Profile::new().await;
     let mut m = Mcp::start(&p).await;
-    m.call(2, "market_list", json!({})).await;
+    m.call(2, "market_read", json!({})).await;
     let held = p.request().await;
     for id in 3..66 {
-        m.call(id, "market_list", json!({})).await;
+        m.call(id, "market_read", json!({})).await;
     }
     m.send(json!({"jsonrpc":"2.0","method":"ping","id":66}))
         .await;
@@ -1965,11 +1989,9 @@ async fn trade_and_preview_omit_unconnected_address() {
     for (i, tool) in [
         "trade_open",
         "trade_close",
-        "trade_leverage",
-        "trade_tpsl",
-        "trade_partial_close",
-        "trade_margin",
-        "preview_open",
+        "trade_cancel",
+        "trade_adjust",
+        "preview",
     ]
     .iter()
     .enumerate()
@@ -2016,7 +2038,7 @@ async fn mcp_symbol_resolution_and_unmatched_market() {
     let case = fixture("trade-open-market-symbol");
     let mut m = Mcp::start(&p).await;
     for (id, symbol) in [(2, "bTc"), (3, "ZZZZ")] {
-        m.call(id,"preview_open",json!({"market_id":symbol,"side":"long","order_type":"market","amount":"20","leverage":"2","slippage":"1"})).await;
+        m.preview(id, "open", json!({"market_id":symbol,"side":"long","order_type":"market","amount":"20","leverage":"2","slippage":"1"})).await;
         let doc = p.reads(&case, m.answer(id)).await;
         if id == 2 {
             assert_eq!(

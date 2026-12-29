@@ -593,26 +593,22 @@ async fn mcp_rejects_invalid_read_addresses() {
             .unwrap();
         let mut id = 1;
         let url = format!("https://example.invalid/?key={MARKER}");
-        for name in [
-            "account_overview",
-            "account_positions",
-            "account_balances",
-            "account_history",
-            "intent_local",
-            "intent_status",
+        for (name, view) in [
+            ("account_read", "overview"),
+            ("account_read", "positions"),
+            ("account_read", "balances"),
+            ("account_read", "history"),
+            ("intent_status", "local"),
+            ("intent_status", "status"),
         ] {
-            // An empty address means the active account, except for the overview.
-            let empty = match name {
-                "account_overview" => "INVALID_REQUEST",
-                _ => "SESSION_UNAVAILABLE",
-            };
             for (addr, expected) in [
-                (json!(""), empty),
+                // An empty address means the active account.
+                (json!(""), "SESSION_UNAVAILABLE"),
                 (json!(url), "INVALID_REQUEST"),
                 (Value::Null, "SESSION_UNAVAILABLE"),
             ] {
                 id += 1;
-                let request = json!({"jsonrpc":"2.0","method":"tools/call","id":id,"params":{"name":name,"arguments":{"addr":addr}}});
+                let request = json!({"jsonrpc":"2.0","method":"tools/call","id":id,"params":{"name":name,"arguments":{"view":view,"addr":addr}}});
                 input
                     .write_all(format!("{request}\n").as_bytes())
                     .await
@@ -623,7 +619,7 @@ async fn mcp_rejects_invalid_read_addresses() {
                 assert_eq!(reply["id"], id);
                 assert_eq!(
                     reply["result"]["structuredContent"]["code"], expected,
-                    "{name} {line}"
+                    "{name} {view} {line}"
                 );
             }
         }

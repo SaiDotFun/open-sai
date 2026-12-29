@@ -16,10 +16,10 @@ use crate::{
     storage::{Session, StorageError},
 };
 
-const NEEDS_DIGEST: &str = "preview_digest is required: call the matching preview_* tool, show the user the preview, get confirmation, then pass its previewDigest";
-const NEEDS_REFERENCE: &str = "reference_price is required for a market order: pass the referencePrice from the preview_open result the user confirmed";
+const NEEDS_DIGEST: &str = "preview_digest is required: preview the same trade, show the user the preview, get their confirmation, then pass its previewDigest";
+const NEEDS_REFERENCE: &str = "reference_price is required for a market order: pass the referencePrice from the preview the user confirmed";
 const MARKET_ONLY_REFERENCE: &str = "reference_price applies only to market orders";
-const MISMATCH: &str = "The trade no longer matches the preview the user confirmed, so nothing was submitted. Show the user this new preview, get their confirmation again, then retry with its previewDigest.";
+const MISMATCH: &str = "The trade no longer matches the preview the user confirmed, so nothing was submitted. Show the user this new preview, get their confirmation again, then submit the same trade with its previewDigest.";
 
 /// Preview confirmation supplied by a caller that requires an explicit digest.
 pub struct Confirmation<'a> {
@@ -204,7 +204,7 @@ impl<'a> Confirmation<'a> {
                     account,
                     Code::PriceMoved,
                     format!(
-                        "The market price moved {moved}% from the confirmed referencePrice, more than the {slippage}% slippage, so nothing was submitted. Show the user this new preview, get their confirmation again, then retry with its previewDigest and referencePrice."
+                        "The market price moved {moved}% from the confirmed referencePrice, more than the {slippage}% slippage, so nothing was submitted. Show the user this new preview, get their confirmation again, then submit the same trade with its previewDigest and referencePrice."
                     ),
                     self.is_mcp(),
                 ));

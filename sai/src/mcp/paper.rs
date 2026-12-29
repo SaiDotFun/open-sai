@@ -1,7 +1,4 @@
-use std::borrow::Cow;
-
 use clap::ValueEnum;
-use rmcp::model::Tool;
 use sai_core::{
     errors::{Code, SaiError},
     log,
@@ -26,222 +23,16 @@ use crate::paper::{
     },
 };
 
-pub(super) fn tools(live: &[Tool]) -> Vec<Tool> {
-    let mut tools = Vec::new();
-    for (name, description) in [
-        (
-            "trade_open",
-            "Place a paper market, limit, or stop order using the current Keeper price.",
-        ),
-        (
-            "trade_close",
-            "Close a paper position or cancel an entry order.",
-        ),
-        (
-            "trade_partial_close",
-            "Close a whole percentage of a paper position.",
-        ),
-        ("trade_cancel", "Cancel a paper entry order by its ID."),
-        (
-            "trade_tpsl",
-            "Set or clear a paper position's take-profit and stop-loss.",
-        ),
-        (
-            "trade_leverage",
-            "Set the target leverage of a paper position.",
-        ),
-        ("trade_margin", "Add or remove margin on a paper position."),
-        (
-            "intent_status",
-            "Read paper intent outcomes from the journal.",
-        ),
-        (
-            "intent_wait",
-            "Wait for a paper intent outcome. Defaults to 10 seconds, with a 55-second limit.",
-        ),
-        (
-            "account_overview",
-            "Show paper funds, positions, pending orders, and prices.",
-        ),
-        (
-            "account_positions",
-            "List paper positions and pending orders.",
-        ),
-        ("account_balances", "Show paper cash, margin, and equity."),
-        (
-            "account_history",
-            "List closed paper positions in the current run.",
-        ),
-    ] {
-        let template = if name == "trade_cancel" {
-            "trade_close"
-        } else {
-            name
-        };
-        let live = live
-            .iter()
-            .find(|tool| tool.name == template)
-            .expect("live tool schema");
-        let mut properties = live.input_schema["properties"].as_object().unwrap().clone();
-        let mut required = live
-            .input_schema
-            .get("required")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        if name.starts_with("trade_") {
-            properties.shift_remove("preview_digest");
-            properties.shift_remove("allow_concurrent_open");
-            required.retain(|field| field != "preview_digest");
-            properties.insert(
-                "reason".into(),
-                json!({
-                    "anyOf": [{"type": "string"}, {"type": "null"}],
-                    "description": "Reason to record in the paper journal."
-                }),
-            );
-            if let Some(id) = properties.get_mut("trade_id") {
-                *id = json!({
-                    "anyOf": [{"type": "string"}, {"type": "integer"}],
-                    "description": "Paper position ID or entry order ID."
-                });
-            }
-            if let Some(price) = properties.get_mut("reference_price") {
-                price["description"] = json!(
-                    "Compatibility field. Paper takes its reference price from Keeper at placement."
-                );
-            }
-        }
-        if name == "trade_cancel" {
-            properties.shift_remove("cancel_order");
-        }
-        tools.push(tool(name, description, properties, required));
-    }
-
-    let start = json!({
-        "capital_usd": {"type": "number", "description": "Starting capital in USD. Defaults to the paper setting."},
-        "relay_delay_blocks": {"type": "integer", "description": "Execution delay in oracle blocks. Defaults to the paper setting."}
-    });
-    let cash = json!({"amount": {"type": "number", "description": "Amount in USD."}});
-    let window = json!({
-        "since": {"type": "string", "description": "Inclusive start, as an RFC 3339 timestamp or UTC date."},
-        "until": {"type": "string", "description": "Inclusive end, as an RFC 3339 timestamp or UTC date."}
-    });
-    let mut pnl = window.clone();
-    pnl["by"] = json!({"type": "string", "enum": ["market", "day", "position"]});
-    for (name, description, properties, required) in [
-        ("init", "Start a paper run.", start.clone(), vec![]),
-        (
-            "fund",
-            "Add cash to the current paper run.",
-            cash.clone(),
-            vec![json!("amount")],
-        ),
-        (
-            "withdraw",
-            "Withdraw available cash from the current paper run.",
-            cash,
-            vec![json!("amount")],
-        ),
-        (
-            "reset",
-            "Settle the current paper run and start another.",
-            start,
-            vec![],
-        ),
-        ("runs", "List the account's paper runs.", json!({}), vec![]),
-        (
-            "orders",
-            "List paper entry orders and armed triggers.",
-            json!({
-                "all": {"type": "boolean", "description": "Include completed and cancelled entry orders."}
-            }),
-            vec![],
-        ),
-        (
-            "fills",
-            "List paper fills and non-fills.",
-            json!({
-                "since": {"type": "string", "description": "Inclusive start as an RFC 3339 timestamp."},
-                "market": {"type": "string", "description": "Market symbol or ID."}
-            }),
-            vec![],
-        ),
-        ("pnl", "Show paper profit and loss.", pnl, vec![]),
-        (
-            "stats",
-            "Show paper trading statistics.",
-            window.clone(),
-            vec![],
-        ),
-        (
-            "verify",
-            "Check paper cash, orders, and positions against the journal.",
-            window,
-            vec![],
-        ),
-        (
-            "journal",
-            "Read paper journal events. Select a run or include every run.",
-            json!({
-                "run": {"type": "string", "description": "Historical run ID."},
-                "all_runs": {"type": "boolean", "description": "Include every run for the account."}
-            }),
-            vec![],
-        ),
-    ] {
-        tools.push(tool(
-            name,
-            description,
-            properties.as_object().unwrap().clone(),
-            required,
-        ));
-    }
-    tools
-}
-
-fn tool(
-    name: &str,
-    description: &'static str,
-    mut properties: Map<String, Value>,
-    required: Vec<Value>,
-) -> Tool {
-    properties.insert("addr".into(), json!({
-        "anyOf": [{"type": "string"}, {"type": "null"}],
-        "description": "Select a connected account or local. Defaults to the active account, then local if signed out."
-    }));
-    let name = format!("paper_{name}");
-    let input = json!({
-        "type": "object", "properties": properties, "required": required,
-        "additionalProperties": false
-    });
-    let output = json!({
-        "type": "object",
-        "properties": {
-            "mode": {"const": "paper"},
-            "account": {"type": ["string", "null"]},
-            "runId": {"type": ["string", "null"]},
-            "error": {"type": ["string", "object"]},
-            "code": {"type": "string"}
-        },
-        "required": ["mode", "account", "runId"],
-        "additionalProperties": true
-    });
-    Tool::new_with_raw(
-        name,
-        Some(Cow::Borrowed(description)),
-        input.as_object().unwrap().clone(),
-    )
-    .with_raw_output_schema(output.as_object().unwrap().clone().into())
-}
-
 impl SaiMcp {
-    pub(super) async fn paper_tool(&self, name: &str, args: &Map<String, Value>) -> Value {
+    /// Run a paper operation. `Err` is a problem with the arguments, found
+    /// before anything reads the journal or calls Keeper.
+    pub(super) async fn paper_tool(
+        &self,
+        name: &str,
+        args: &Map<String, Value>,
+    ) -> Result<Value, String> {
         let addr = args.get("addr").and_then(Value::as_str);
-        let command = match command(name, args) {
-            Ok(command) => command,
-            Err(error) => return failure(error, None),
-        };
+        let command = command(name, args).map_err(|error| error.message)?;
         let addr = addr.map(str::to_owned);
         let slots = match &command {
             PaperCommand::Intent(IntentCommand::Wait { .. }) => &self.wait_slots,
@@ -250,7 +41,7 @@ impl SaiMcp {
         };
         let home = self.env.home.clone();
         let settings = self.settings.clone();
-        Self::blocking_work(slots, move || {
+        let result = Self::blocking_work(slots, move || {
             let ctx =
                 PaperCtx::from_settings(&home, settings, addr.as_deref(), &command, Origin::Mcp);
             Ok(match ctx {
@@ -266,8 +57,8 @@ impl SaiMcp {
                 Err(error) => failure(error, None),
             })
         })
-        .await
-        .unwrap_or_else(|error| failure(error, None))
+        .await;
+        Ok(result.unwrap_or_else(|error| failure(error, None)))
     }
 
     pub(super) async fn paper_info(&self) -> Value {
@@ -293,9 +84,26 @@ impl SaiMcp {
     }
 }
 
+/// CLI wording in shared error text, and what to call it here.
+const CLI_WORDING: [(&str, &str); 7] = [
+    ("`sai paper init`", "paper_run action=init"),
+    ("`sai paper reset`", "paper_run action=reset"),
+    ("Run sai paper init", "Call paper_run action=init"),
+    ("Run sai market list", "Call market_read view=markets"),
+    ("or local for --as", "or local for addr"),
+    ("The address passed to --as", "The addr"),
+    (
+        "Pass --as ADDR or --as local",
+        "Pass addr, or use addr=local",
+    ),
+];
+
 fn failure(error: SaiError, ctx: Option<&PaperCtx>) -> Value {
+    let message = CLI_WORDING
+        .iter()
+        .fold(error.message, |text, (cli, mcp)| text.replace(cli, mcp));
     let mut value = json!({
-        "error": log::redact_known(&error.message),
+        "error": log::redact_known(&message),
         "code": error.code,
         "mode": "paper",
         "account": null,
@@ -343,9 +151,14 @@ fn command(name: &str, args: &Map<String, Value>) -> Result<PaperCommand, SaiErr
     let amount = || AmountArgs {
         amount: number("amount").expect("validated amount"),
     };
-    let window = || WindowArgs {
-        since: text("since"),
-        until: text("until"),
+    let window = || {
+        let window = WindowArgs {
+            since: text("since"),
+            until: text("until"),
+        };
+        // The command parses this again. Its errors name CLI flags.
+        window.parse_as("")?;
+        Ok::<_, SaiError>(window)
     };
     let addr = || text("addr");
     Ok(match name {
@@ -423,22 +236,21 @@ fn command(name: &str, args: &Map<String, Value>) -> Result<PaperCommand, SaiErr
         "paper_account_history" => PaperCommand::Account(AccountCommand::History { addr: addr() }),
         "paper_orders" => PaperCommand::Orders(OrdersArgs { all: flag("all") }),
         "paper_fills" => PaperCommand::Fills(FillsArgs {
-            since: text("since")
-                .map(|since| since.parse())
-                .transpose()
-                .map_err(|_| SaiError::usage("Expected an RFC 3339 timestamp for since."))?,
+            window: window()?,
             market: text("market"),
         }),
         "paper_pnl" => PaperCommand::Pnl(PnlArgs {
             by: choice(args, "by"),
-            window: window(),
+            window: window()?,
         }),
-        "paper_stats" => PaperCommand::Stats(window()),
-        "paper_verify" => PaperCommand::Verify(window()),
+        "paper_stats" => PaperCommand::Stats(window()?),
+        "paper_verify" => PaperCommand::Verify(window()?),
         "paper_journal" => {
             let (all_runs, run) = (flag("all_runs"), text("run"));
             if all_runs && run.is_some() {
-                return Err(SaiError::usage("Select either all_runs or run."));
+                return Err(SaiError::usage(
+                    "paper_read view=journal takes run or all_runs, not both.",
+                ));
             }
             PaperCommand::Journal(JournalArgs { all_runs, run })
         }
@@ -448,4 +260,96 @@ fn command(name: &str, args: &Map<String, Value>) -> Result<PaperCommand, SaiErr
 
 fn choice<T: ValueEnum>(args: &Map<String, Value>, key: &str) -> Option<T> {
     T::from_str(args.get(key)?.as_str()?, false).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mcp::{TOOLS, routes};
+
+    /// Convert a public call the way the server does.
+    fn public(tool: &str, args: Value) -> PaperCommand {
+        let tool = TOOLS.iter().find(|listed| listed.name == tool).unwrap();
+        let args = args.as_object().unwrap();
+        let route = routes::select(tool, args).unwrap();
+        let mut args = validation::arguments(tool, Some(route), args)
+            .unwrap_or_else(|error| panic!("{}", error.message));
+        let operation = route.internal(&mut args);
+        command(operation, &args).unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    #[test]
+    fn numbers_and_strings_are_the_same_amount() {
+        for amount in [json!("100"), json!(100)] {
+            let open = public(
+                "paper_trade",
+                json!({
+                    "action": "open", "market_id": "BTC", "side": "long",
+                    "order_type": "market", "amount": amount, "leverage": "2", "slippage": "1",
+                }),
+            );
+            let PaperCommand::Trade(TradeCommand::Open(open)) = open else {
+                panic!("expected an open");
+            };
+            assert_eq!(open.amount, "100");
+
+            let margin = public(
+                "paper_trade",
+                json!({
+                    "action": "margin", "trade_id": "p", "direction": "add", "amount": amount,
+                }),
+            );
+            let PaperCommand::Trade(TradeCommand::Margin(margin)) = margin else {
+                panic!("expected a margin change");
+            };
+            assert_eq!(margin.amount, "100");
+
+            for action in ["fund", "withdraw"] {
+                let cash = public("paper_run", json!({"action": action, "amount": amount}));
+                let (PaperCommand::Fund(cash) | PaperCommand::Withdraw(cash)) = cash else {
+                    panic!("expected a cash change");
+                };
+                assert_eq!(cash.amount, 100.0);
+            }
+            for action in ["init", "reset"] {
+                let start = public(
+                    "paper_run",
+                    json!({"action": action, "capital_usd": amount}),
+                );
+                let (PaperCommand::Init(start) | PaperCommand::Reset(start)) = start else {
+                    panic!("expected a new run");
+                };
+                assert_eq!(start.capital_usd, Some(100.0));
+            }
+        }
+    }
+
+    #[test]
+    fn argument_errors_use_tool_names_and_hide_values() {
+        let window = |name| {
+            format!(
+                "{name} must be an RFC 3339 timestamp or a UTC date, such as 2026-12-10T08:30:00Z or 2026-12-10."
+            )
+        };
+        let mut cases = vec![(
+            "paper_journal",
+            json!({"run": "marked", "all_runs": true}),
+            "paper_read view=journal takes run or all_runs, not both.".to_owned(),
+        )];
+        for operation in ["paper_fills", "paper_pnl", "paper_stats", "paper_verify"] {
+            cases.extend([
+                (operation, json!({"since": "marked"}), window("since")),
+                (operation, json!({"until": "marked"}), window("until")),
+                (
+                    operation,
+                    json!({"since": "2026-12-11", "until": "2026-12-10"}),
+                    "since must be at or before until.".to_owned(),
+                ),
+            ]);
+        }
+        for (operation, args, expected) in cases {
+            let error = command(operation, args.as_object().unwrap()).err().unwrap();
+            assert_eq!(error.message, expected, "{operation} {args}");
+        }
+    }
 }

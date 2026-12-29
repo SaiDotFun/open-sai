@@ -31,8 +31,14 @@ pub(crate) struct WindowArgs {
 }
 
 impl WindowArgs {
-    fn parse(&self) -> Result<Window, SaiError> {
-        Window::parse(self.since.as_deref(), self.until.as_deref()).map_err(invalid)
+    pub(crate) fn parse(&self) -> Result<Window, SaiError> {
+        self.parse_as("--")
+    }
+
+    /// Parse the bounds. Errors put `prefix` before their names.
+    pub(crate) fn parse_as(&self, prefix: &str) -> Result<Window, SaiError> {
+        Window::parse(self.since.as_deref(), self.until.as_deref())
+            .map_err(|error| invalid(error.message(prefix)))
     }
 }
 

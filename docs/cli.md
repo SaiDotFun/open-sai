@@ -189,10 +189,20 @@ intend to replace, `sai mcp uninstall claude --scope user` removes only
 the user registration, and `sai mcp install claude` registers it again.
 
 The tool `mcp_info` reports the selected account, endpoints, logging status,
-and `paper` context. From Sai CLI 0.4.0, the server advertises 24 `paper_*`
-tools. Start a run with `paper_init` and submit with `paper_trade_open`.
-If the outcome is pending, pass the returned `intentKey` as `key` to
-`paper_intent_wait`.
+and `paper` context. From Sai CLI 0.5.0, the server has 16 tools:
+
+- **Setup.** `mcp_info`, `auth_list`, and `auth_use`.
+- **Reads.** `market_read` and `account_read`. Pick what to read with `view`.
+- **Live trades.** Call `preview` with an `action`, then submit with
+  `trade_open`, `trade_close`, `trade_cancel`, or `trade_adjust`.
+- **Intents.** `intent_status` and `intent_wait`.
+- **Paper trading.** `paper_run`, `paper_trade`, `paper_read`, and
+  `paper_intent_wait`.
+
+The [0.5.0 release notes](releases/sai-cli-v0.5.0.md) map the older names to
+these tools. To paper trade, start a run with `paper_run` and `action=init`,
+then submit with `paper_trade` and `action=open`. If the outcome is pending,
+pass the returned `intentKey` as `key` to `paper_intent_wait`.
 Both `intent_wait` and `paper_intent_wait` default to 10 seconds and cap
 each call at 55 seconds. The CLI and MCP use the same journal when they
 share a Sai home.
@@ -246,7 +256,8 @@ different networks. In a fresh signed-out profile the account is `local`.
 Use `--as local` to select it explicitly.
 
 Use `sai paper account overview`, `sai paper orders`, and `sai paper fills`
-to inspect the run. Use `sai paper stats` for performance and
+to inspect the run. The `--since` and `--until` flags on `fills` take an
+RFC 3339 time or a UTC date. Use `sai paper stats` for performance and
 `sai paper verify` to check the journal. Use `sai paper engine stop` to
 stop the local engine. To record prices in the foreground while the engine
 runs, use `sai paper tape record` in a separate Sai profile.
@@ -274,7 +285,7 @@ Keeper's current record. Use `--offline` for the local trail or `--addr`
 when Sai cannot select the account. The read leaves the ledger alone.
 The command `logs run` takes a process `runId` or an MCP `callId`. When a
 report includes `nextBefore`, pass it to `--before` for the next page. Use
-the tool `logs_intent` for the same intent trail in MCP.
+the tool `intent_status` with `view=log` for the same intent trail in MCP.
 
 See the [native event registry](log-events.md) for event fields and the
 distinction between diagnostic logs and the paper journal.
