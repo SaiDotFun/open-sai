@@ -349,7 +349,7 @@ async fn hold_response(
     headers_sent: oneshot::Sender<()>,
     send_body: oneshot::Receiver<()>,
 ) {
-    let (stream, _) = listener.accept().await.unwrap();
+    let stream = crate::loopback::accept_async(listener).await;
     let mut stream = BufReader::new(stream);
     let mut line = String::new();
     stream.read_line(&mut line).await.unwrap();
@@ -371,4 +371,42 @@ async fn hold_response(
     if send_body.await.is_ok() {
         stream.write_all(body).await.unwrap();
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn background_returns_busy_while_the_launcher_is_locked() {
+    use crate::update::{UpdateCommand, install::Install};
+    use sai_core::log::EventContext;
+
+    let temp = TempDir::new().unwrap();
+    let bin = temp.path();
+    let install = Install::Standalone(Standalone {
+        root: bin.join(ROOT),
+        launcher: bin.join("sai"),
+    });
+    let _held = state::try_lock(&bin.join(".sai-update.lock"))
+        .unwrap()
+        .unwrap();
+    let command = UpdateCommand {
+        background: true,
+        check: false,
+        recover: false,
+        source: false,
+        to: None,
+        api_base: String::new(),
+        web_base: String::new(),
+    };
+    // The CLI deliberately exits zero for every background outcome.
+    let start = time::Instant::now();
+    let outcome = command
+        .update(
+            &install,
+            Releases::new("", ""),
+            bin,
+            || true,
+            EventContext::quiet(),
+        )
+        .await;
+    assert_eq!(outcome.status, "busy", "{}", outcome.message);
+    assert_eq!(start.elapsed(), Duration::ZERO);
 }

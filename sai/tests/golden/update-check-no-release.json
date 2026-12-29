@@ -1,0 +1,60 @@
+{
+  "http": [
+    {
+      "method": "GET",
+      "path": "<SCOPE>/repos/SaiDotFun/open-sai/releases?per_page=100&page=1",
+      "headers": {},
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "[{\"tag_name\": \"docs/v99.0.0\"}]"
+    }
+  ],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "update",
+        "--check",
+        "--api-base",
+        "http://<HTTP><SCOPE>",
+        "--web-base",
+        "http://<HTTP><SCOPE>"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"installed\":\"<VERSION>\",\"latest\":null,\"latestTag\":null,\"wheelUrl\":null,\"sha256sumsUrl\":null,\"updateAvailable\":false,\"install\":{\"kind\":\"other\",\"prefix\":\"<BIN-DIR>\",\"url\":null,\"commit\":null,\"requested\":null},\"update\":null}\n",
+        "stderr": "",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    },
+    {
+      "path": "sai/update.json",
+      "mode": 384,
+      "text": "{\"schema\": 1, \"latest\": \"sai-cli/v0.88.0\", \"result\": {\"status\": \"failed\", \"to\": \"0.88.0\", \"rolledBack\": true}, \"notified\": \"failed:0.88.0\"}"
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [
+    "releases"
+  ],
+  "case": "update-check-no-release",
+  "scenario": "update-no-release",
+  "keeperPath": "/query"
+}

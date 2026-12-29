@@ -1,0 +1,36 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "intent",
+        "local",
+        "0x1111111111111111111111111111111111111111"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "[]\n",
+        "stderr": "",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "intent-local-empty",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

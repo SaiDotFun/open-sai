@@ -1,0 +1,36 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--text",
+        "mcp",
+        "install",
+        "--scope"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "",
+        "stderr": "Error: Option '--scope' requires an argument.\n",
+        "exit": 2
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "mcp-install-missing-scope",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

@@ -1,0 +1,35 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--text",
+        "trade",
+        "partial-close"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "",
+        "stderr": "Usage: sai trade partial-close [OPTIONS] TRADE_ID\n\n  Reduce an open USDC position by a whole percentage.\n\nOptions:\n  --percent INTEGER      [1<=x<=99; required]\n  --lcd-endpoint TEXT    Nibiru REST endpoint for exact contract state.\n                         Defaults to the lcd.endpoint setting.\n  --dry-run\n  --preview-digest TEXT  Submit only if the trade matches this dry-run digest.\n  --wait                 Wait up to 60 seconds for the intent outcome.\n  --help                 Show this message and exit.\n",
+        "exit": 2
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "bare-help-trade-partial-close",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

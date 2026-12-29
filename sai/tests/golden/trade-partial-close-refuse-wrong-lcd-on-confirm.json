@@ -1,0 +1,186 @@
+{
+  "http": [
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {},
+      "request": {
+        "query": "query { oneClickTrading { enabled chainId contractAddress } }",
+        "variables": {}
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"data\": {\"oneClickTrading\": {\"enabled\": true, \"chainId\": \"cataclysm-1\", \"contractAddress\": \"nibi1syntheticfixture\"}}}"
+    },
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {},
+      "request": {
+        "query": "query($trader:String!, $id:Int!) { perp { trade(trader:$trader,id:$id) { id trader isOpen tradeType collateralAmount leverage perpBorrowing { marketId collateralToken { id symbol } } } } }",
+        "variables": {
+          "trader": "0x1111111111111111111111111111111111111111",
+          "id": 7
+        }
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"data\": {\"perp\": {\"trade\": {\"id\": 7, \"trader\": \"nibi1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3kcnmmu\", \"isOpen\": true, \"isLong\": true, \"tradeType\": \"trade\", \"collateralAmount\": 10000000, \"leverage\": 2.0, \"openPrice\": 100.0, \"tp\": null, \"sl\": null, \"state\": {\"liquidationPrice\": 50.0, \"pnlCollateral\": 0.0, \"pnlPct\": 0.0, \"positionValue\": 10000000.0}, \"perpBorrowing\": {\"marketId\": 3, \"baseToken\": {\"symbol\": \"BTC\"}, \"collateralToken\": {\"id\": 1, \"symbol\": \"USDC\"}}}}}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmos/base/tendermint/v1beta1/node_info",
+      "headers": {},
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"default_node_info\": {\"network\": \"wrong-fixture-chain\"}}"
+    },
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {},
+      "request": {
+        "query": "query { oneClickTrading { enabled chainId contractAddress } }",
+        "variables": {}
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"data\": {\"oneClickTrading\": {\"enabled\": true, \"chainId\": \"cataclysm-1\", \"contractAddress\": \"nibi1syntheticfixture\"}}}"
+    },
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {},
+      "request": {
+        "query": "query($trader:String!, $id:Int!) { perp { trade(trader:$trader,id:$id) { id trader isOpen tradeType collateralAmount leverage perpBorrowing { marketId collateralToken { id symbol } } } } }",
+        "variables": {
+          "trader": "0x1111111111111111111111111111111111111111",
+          "id": 7
+        }
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"data\": {\"perp\": {\"trade\": {\"id\": 7, \"trader\": \"nibi1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3kcnmmu\", \"isOpen\": true, \"isLong\": true, \"tradeType\": \"trade\", \"collateralAmount\": 10000000, \"leverage\": 2.0, \"openPrice\": 100.0, \"tp\": null, \"sl\": null, \"state\": {\"liquidationPrice\": 50.0, \"pnlCollateral\": 0.0, \"pnlPct\": 0.0, \"positionValue\": 10000000.0}, \"perpBorrowing\": {\"marketId\": 3, \"baseToken\": {\"symbol\": \"BTC\"}, \"collateralToken\": {\"id\": 1, \"symbol\": \"USDC\"}}}}}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmos/base/tendermint/v1beta1/node_info",
+      "headers": {},
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"default_node_info\": {\"network\": \"wrong-fixture-chain\"}}"
+    }
+  ],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "trade",
+        "partial-close",
+        "7",
+        "--percent",
+        "50",
+        "--preview-digest",
+        "639610d6417d78b973fc2d64c56f2c15d6b17c0673cb02ea623ec85dfa7567e8"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"error\":{\"code\":\"PREVIEW_MISMATCH\",\"message\":\"Keeper trading route and LCD network do not match. Use an LCD on Keeper's chain and request a new preview.\",\"retryable\":true}}\n",
+        "stderr": "",
+        "exit": 4
+      }
+    }
+  ],
+  "seeds": [
+    {
+      "sessions": [
+        {
+          "token": "SYNTHETIC_NOT_A_REAL_TOKEN",
+          "evmAddress": "0x1111111111111111111111111111111111111111",
+          "expiresAt": "2099-01-01T01:00:00Z",
+          "endpoint": "http://<HTTP><SCOPE>/query"
+        }
+      ],
+      "ledger": false,
+      "accepted_blockers": false,
+      "disable_logs": false,
+      "malformed_expiry": null
+    }
+  ],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    },
+    {
+      "path": "sai/logs",
+      "mode": 448
+    },
+    {
+      "path": "sai/logs/.pruned",
+      "mode": 384,
+      "text": ""
+    },
+    {
+      "path": "sai/logs/cli-2026-12-11.jsonl",
+      "mode": 384,
+      "text": "{\"schema\":2,\"ts\":\"<CLOCK>\",\"level\":\"info\",\"event\":\"session.saved\",\"surface\":\"cli\",\"pid\":2628,\"version\":\"0.4.0\",\"runId\":\"cc9e57305863404fa1ef3e851d9f7b94\",\"seq\":1,\"addr\":\"0x1111111111111111111111111111111111111111\",\"expiresAt\":\"2099-01-01T01:00:00Z\",\"endpoint\":\"http://<HTTP>\",\"connectedAccounts\":1}\n"
+    },
+    {
+      "path": "sai/trader",
+      "mode": 448
+    },
+    {
+      "path": "sai/trader/sessions.lock",
+      "mode": 436,
+      "text": ""
+    }
+  ],
+  "initialSeeds": 1,
+  "wire": [
+    "oneClickTrading",
+    "trade",
+    "node_info",
+    "oneClickTrading",
+    "trade",
+    "node_info"
+  ],
+  "case": "trade-partial-close-refuse-wrong-lcd-on-confirm",
+  "scenario": "position-wrong-chain",
+  "keeperPath": "/query"
+}

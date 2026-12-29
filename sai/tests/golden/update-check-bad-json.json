@@ -1,0 +1,60 @@
+{
+  "http": [
+    {
+      "method": "GET",
+      "path": "<SCOPE>/repos/SaiDotFun/open-sai/releases?per_page=100&page=1",
+      "headers": {},
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"not\": \"a list\"}"
+    }
+  ],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "update",
+        "--check",
+        "--api-base",
+        "http://<HTTP><SCOPE>",
+        "--web-base",
+        "http://<HTTP><SCOPE>"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"update check failed: GitHub API answered with malformed JSON\",\"retryable\":false}}\n",
+        "stderr": "",
+        "exit": 1
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    },
+    {
+      "path": "sai/update.json",
+      "mode": 384,
+      "text": "{\"schema\": 1, \"latest\": \"sai-cli/v0.88.0\", \"result\": {\"status\": \"failed\", \"to\": \"0.88.0\", \"rolledBack\": true}, \"notified\": \"failed:0.88.0\"}"
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [
+    "releases"
+  ],
+  "case": "update-check-bad-json",
+  "scenario": "update-bad-json",
+  "keeperPath": "/query"
+}

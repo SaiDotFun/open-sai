@@ -1,0 +1,35 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "skill",
+        "source"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"name\": \"sai\", \"cliVersion\": \"<VERSION>\", \"path\": \"<HOME>/.cache/sai/skills/<SKILL-HASH>\", \"pages\": [<PAGES>], \"repositories\": {\"cli\": \"https://github.com/SaiDotFun/open-sai\", \"skill\": \"https://github.com/Unique-Divine/jiyuu\"}, \"source\": {\"repository\": \"https://github.com/Unique-Divine/jiyuu\", \"path\": \"ai-skills/sai\", \"ref\": \"<SKILL-REF>\", \"commit\": \"<SKILL-COMMIT>\"}, \"urls\": {\"pinned\": {\"folder\": \"https://github.com/Unique-Divine/jiyuu/tree/<SKILL-COMMIT>/ai-skills/sai\", \"pages\": {<PINNED-PAGES>}}, \"latest\": {\"folder\": \"https://github.com/Unique-Divine/jiyuu/tree/main/ai-skills/sai\", \"pages\": {<LATEST-PAGES>}}}, \"install\": {\"sai\": \"sai skill install\", \"npx\": \"npx skills add SaiDotFun/open-sai --skill sai\", \"defaultDir\": \"<HOME>/.agents/skills/sai\"}}\n",
+        "stderr": "",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "skill-source",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

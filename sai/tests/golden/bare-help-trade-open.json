@@ -1,0 +1,35 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--text",
+        "trade",
+        "open"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "",
+        "stderr": "Usage: sai trade open [OPTIONS]\n\n  Open a market, limit, or stop trade.\n\nOptions:\n  --market MARKET             Market ID or symbol, such as BTC.  [required]\n  --side [long|short]         [required]\n  --type [market|limit|stop]  [required]\n  --amount DECIMAL            USDC amount in USD.  [required]\n  --leverage DECIMAL          [required]\n  --price DECIMAL             Trigger for limit and stop orders. For market\n                              orders, pass the preview's reference price when\n                              submitting with --preview-digest.\n  --slippage TEXT             Maximum slippage percentage, greater than 0 and\n                              at most 100.  [required]\n  --take-profit DECIMAL\n  --stop-loss DECIMAL\n  --allow-concurrent-open     Allow another open while an earlier open is\n                              unknown or accepted. Any locally pending open on\n                              the same account and Keeper still blocks,\n                              including a late acknowledgement.\n  --dry-run\n  --preview-digest TEXT       Submit only if the trade matches this dry-run\n                              digest.\n  --wait                      Wait up to 60 seconds for the intent outcome.\n  --help                      Show this message and exit.\n",
+        "exit": 2
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "bare-help-trade-open",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

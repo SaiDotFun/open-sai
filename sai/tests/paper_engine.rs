@@ -228,8 +228,13 @@ async fn reset_settles_at_a_price_written_by_the_engine() {
     .unwrap();
     let snapshot = keeper::payload(std::slice::from_ref(&mark));
     let server = async {
-        keeper::send_markets(listener.accept().await.unwrap().0).await;
-        keeper::send_snapshot(listener.accept().await.unwrap().0, snapshot, false).await;
+        keeper::send_markets(crate::loopback::accept_async(&listener).await).await;
+        keeper::send_snapshot(
+            crate::loopback::accept_async(&listener).await,
+            snapshot,
+            false,
+        )
+        .await;
         std::future::pending::<()>().await;
     };
     let recorded = async {
@@ -373,3 +378,6 @@ async fn stop_signals_an_engine_blocked_on_the_journal_with_invalid_settings() {
     );
     drop(journal_lock);
 }
+
+#[path = "../../sai-core/tests/support/loopback.rs"]
+mod loopback;

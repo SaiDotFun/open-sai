@@ -1,0 +1,80 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "auth",
+        "use",
+        "0x1111111111111111111111111111111111111111"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"addr\": \"0x1111111111111111111111111111111111111111\", \"expiresAt\": \"2099-01-01T01:00:00Z\", \"endpoint\": \"http://<HTTP>\", \"active\": true}\n",
+        "stderr": "",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [
+    {
+      "sessions": [
+        {
+          "token": "SYNTHETIC_NOT_A_REAL_TOKEN",
+          "evmAddress": "0x1111111111111111111111111111111111111111",
+          "expiresAt": "2099-01-01T01:00:00Z",
+          "endpoint": "http://<HTTP><SCOPE>/query"
+        },
+        {
+          "token": "SYNTHETIC_NOT_A_REAL_TOKEN",
+          "evmAddress": "0x2222222222222222222222222222222222222222",
+          "expiresAt": "2099-01-01T01:00:00Z",
+          "endpoint": "http://<HTTP><SCOPE>/query"
+        }
+      ],
+      "ledger": false,
+      "accepted_blockers": false,
+      "disable_logs": false,
+      "malformed_expiry": null
+    }
+  ],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    },
+    {
+      "path": "sai/logs",
+      "mode": 448
+    },
+    {
+      "path": "sai/logs/.pruned",
+      "mode": 384,
+      "text": ""
+    },
+    {
+      "path": "sai/logs/cli-2026-12-11.jsonl",
+      "mode": 384,
+      "text": "{\"schema\":2,\"ts\":\"<CLOCK>\",\"level\":\"info\",\"event\":\"session.saved\",\"surface\":\"cli\",\"pid\":567,\"version\":\"0.4.0\",\"runId\":\"0b80e2ea1dd84665bbcb846b2b71d36b\",\"seq\":1,\"addr\":\"0x1111111111111111111111111111111111111111\",\"expiresAt\":\"2099-01-01T01:00:00Z\",\"endpoint\":\"http://<HTTP>\",\"connectedAccounts\":1}\n{\"schema\":2,\"ts\":\"<CLOCK>\",\"level\":\"info\",\"event\":\"session.saved\",\"surface\":\"cli\",\"pid\":567,\"version\":\"0.4.0\",\"runId\":\"0b80e2ea1dd84665bbcb846b2b71d36b\",\"seq\":2,\"addr\":\"0x2222222222222222222222222222222222222222\",\"expiresAt\":\"2099-01-01T01:00:00Z\",\"endpoint\":\"http://<HTTP>\",\"connectedAccounts\":2}\n"
+    },
+    {
+      "path": "sai/trader",
+      "mode": 448
+    },
+    {
+      "path": "sai/trader/sessions.lock",
+      "mode": 420,
+      "text": ""
+    }
+  ],
+  "initialSeeds": 1,
+  "wire": [],
+  "case": "auth-use",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

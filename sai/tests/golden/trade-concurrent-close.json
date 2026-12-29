@@ -1,0 +1,548 @@
+{
+  "http": [
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {},
+      "request": {
+        "query": "query($trader:String!, $id:Int!) { perp { trade(trader:$trader,id:$id) { id trader isOpen tradeType collateralAmount leverage perpBorrowing { marketId collateralToken { id symbol } } } } }",
+        "variables": {
+          "trader": "0x1111111111111111111111111111111111111111",
+          "id": 7
+        }
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"data\": {\"perp\": {\"trade\": {\"id\": 7, \"trader\": \"nibi1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3kcnmmu\", \"isOpen\": true, \"isLong\": true, \"tradeType\": \"trade\", \"collateralAmount\": 10000000, \"leverage\": 2.0, \"openPrice\": 100.0, \"tp\": null, \"sl\": null, \"state\": {\"liquidationPrice\": 50.0, \"pnlCollateral\": 0.0, \"pnlPct\": 0.0, \"positionValue\": 10000000.0}, \"perpBorrowing\": {\"marketId\": 3, \"baseToken\": {\"symbol\": \"BTC\"}, \"collateralToken\": {\"id\": 1, \"symbol\": \"USDC\"}}}}}}"
+    },
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {},
+      "request": {
+        "query": "query { oneClickTrading { enabled chainId contractAddress } }",
+        "variables": {}
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"data\": {\"oneClickTrading\": {\"enabled\": true, \"chainId\": \"cataclysm-1\", \"contractAddress\": \"nibi1syntheticfixture\"}}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmos/base/tendermint/v1beta1/node_info",
+      "headers": {},
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"default_node_info\": {\"network\": \"cataclysm-1\"}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmwasm/wasm/v1/contract/nibi1syntheticfixture/smart/eyJnZXRfdHJhZGVfcmF3Ijp7InRyYWRlciI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSIsImluZGV4Ijo3fX0%3D?_sai_query=<NONCE>",
+      "headers": {},
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ],
+        [
+          "grpc-metadata-x-cosmos-block-height",
+          "120"
+        ]
+      ],
+      "response": "{\"data\": {\"user\": \"nibi1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3kcnmmu\", \"user_trade_index\": \"UserTradeIndex(7)\", \"market_index\": \"MarketIndex(3)\", \"collateral_index\": \"TokenIndex(1)\", \"is_open\": true, \"trade_type\": \"trade\", \"collateral_amount\": \"10000000\", \"leverage\": \"2.0\", \"open_price\": \"100.0\", \"long\": true}}"
+    },
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {},
+      "request": {
+        "query": "query($market:Int!, $collateral:Int!) { perp { borrowing(marketId:$market,collateralId:$collateral) { marketId isOpen minLeverage maxLeverage collateralToken { id symbol } } } }",
+        "variables": {
+          "market": 3,
+          "collateral": 1
+        }
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"data\": {\"perp\": {\"borrowing\": {\"marketId\": 3, \"price\": 68669.9, \"isOpen\": true, \"visible\": true, \"minLeverage\": 1, \"maxLeverage\": 100, \"minPositionSizeUSD\": 1, \"openFeePct\": 0.0005, \"closeFeePct\": 0.0005, \"baseToken\": {\"id\": 3, \"symbol\": \"BTC\", \"name\": \"btc\"}, \"quoteToken\": {\"symbol\": null}, \"collateralToken\": {\"id\": 1, \"symbol\": \"USDC\"}}}}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmwasm/wasm/v1/contract/nibi1syntheticfixture/smart/eyJnZXRfZXhjaGFuZ2VfYmFsYW5jZSI6eyJ1c2VyIjoibmliaTF6eWczenlnM3p5ZzN6eWczenlnM3p5ZzN6eWczenlnM2tjbm1tdSIsImNvbGxhdGVyYWxfaW5kZXgiOiJUb2tlbkluZGV4KDEpIn19",
+      "headers": {},
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ],
+        [
+          "grpc-metadata-x-cosmos-block-height",
+          "120"
+        ]
+      ],
+      "response": "{\"data\": {\"available_to_trade\": \"10000000\", \"collateral_index\": \"TokenIndex(1)\"}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmwasm/wasm/v1/contract/nibi1syntheticfixture/smart/eyJnZXRfdHJhZGVfcmF3Ijp7InRyYWRlciI6Im5pYmkxenlnM3p5ZzN6eWczenlnM3p5ZzN6eWczenlnM3p5ZzNrY25tbXUiLCJpbmRleCI6N319?_sai_query=<NONCE>",
+      "headers": {},
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ],
+        [
+          "grpc-metadata-x-cosmos-block-height",
+          "120"
+        ]
+      ],
+      "response": "{\"data\": {\"user\": \"nibi1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3kcnmmu\", \"user_trade_index\": \"UserTradeIndex(7)\", \"market_index\": \"MarketIndex(3)\", \"collateral_index\": \"TokenIndex(1)\", \"is_open\": true, \"trade_type\": \"trade\", \"collateral_amount\": \"10000000\", \"leverage\": \"2.0\", \"open_price\": \"100.0\", \"long\": true}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmwasm/wasm/v1/contract/nibi1syntheticfixture/smart/eyJnZXRfbWFya2V0Ijp7ImluZGV4IjoiTWFya2V0SW5kZXgoMykifX0%3D?_sai_query=<NONCE>",
+      "headers": {
+        "x-cosmos-block-height": "120"
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ],
+        [
+          "grpc-metadata-x-cosmos-block-height",
+          "120"
+        ]
+      ],
+      "response": "{\"data\": {\"base\": \"TokenIndex(7)\", \"quote\": \"TokenIndex(0)\", \"fee_index\": \"FeeIndex(0)\", \"group_index\": \"GroupIndex(0)\"}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmwasm/wasm/v1/contract/nibi1syntheticfixture/smart/eyJnZXRfb3JhY2xlX2FkZHJlc3MiOnt9fQ%3D%3D?_sai_query=<NONCE>",
+      "headers": {
+        "x-cosmos-block-height": "120"
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ],
+        [
+          "grpc-metadata-x-cosmos-block-height",
+          "120"
+        ]
+      ],
+      "response": "{\"data\": \"nibi1fixtureoracle\"}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmwasm/wasm/v1/contract/nibi1fixtureoracle/smart/eyJnZXRfZXhjaGFuZ2VfcmF0ZSI6eyJiYXNlIjo3LCJxdW90ZSI6MH19?_sai_query=<NONCE>",
+      "headers": {
+        "x-cosmos-block-height": "120"
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ],
+        [
+          "grpc-metadata-x-cosmos-block-height",
+          "120"
+        ]
+      ],
+      "response": "{\"data\": {\"base_per_quote\": \"100\", \"base_last_update_time\": 1}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmwasm/wasm/v1/contract/nibi1syntheticfixture/smart/eyJtYXJrZXRfb3JkZXJfY29uZmlnIjp7fX0%3D?_sai_query=<NONCE>",
+      "headers": {
+        "x-cosmos-block-height": "120"
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ],
+        [
+          "grpc-metadata-x-cosmos-block-height",
+          "120"
+        ]
+      ],
+      "response": "{\"data\": {\"fill_at_next_oracle_price\": true}}"
+    },
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {
+        "Authorization": "Bearer SYNTHETIC_NOT_A_REAL_TOKEN"
+      },
+      "request": {
+        "query": "mutation($input:RecordUserIntentInput!) { recordUserIntent(input:$input) { intentKey kind lifecycleStep execActor evmAddress txHash errorCode errorMsg } }",
+        "variables": {
+          "input": {
+            "intentKey": "<INTENT>",
+            "intent": {
+              "intentSchemaVersion": "v0",
+              "tsIntentInit": "<CLOCK>",
+              "kind": "CLOSE_POSITION",
+              "target": {
+                "userTradeId": "7"
+              },
+              "body": {}
+            },
+            "lifecycle": {
+              "sequence": 1,
+              "lifecycleStep": "jwt_pass",
+              "tsLifecycleStep": "<CLOCK>"
+            }
+          }
+        }
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"data\": {\"recordUserIntent\": {\"intentKey\": \"<INTENT>\", \"kind\": \"CLOSE_POSITION\", \"lifecycleStep\": \"jwt_pass\", \"execActor\": \"server\", \"evmAddress\": \"0x1111111111111111111111111111111111111111\", \"txHash\": null, \"errorCode\": null, \"errorMsg\": null}}}"
+    },
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {},
+      "request": {
+        "query": "query($trader:String!, $id:Int!) { perp { trade(trader:$trader,id:$id) { id trader isOpen tradeType collateralAmount leverage perpBorrowing { marketId collateralToken { id symbol } } } } }",
+        "variables": {
+          "trader": "0x1111111111111111111111111111111111111111",
+          "id": 7
+        }
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"data\": {\"perp\": {\"trade\": {\"id\": 7, \"trader\": \"nibi1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3kcnmmu\", \"isOpen\": true, \"isLong\": true, \"tradeType\": \"trade\", \"collateralAmount\": 10000000, \"leverage\": 2.0, \"openPrice\": 100.0, \"tp\": null, \"sl\": null, \"state\": {\"liquidationPrice\": 50.0, \"pnlCollateral\": 0.0, \"pnlPct\": 0.0, \"positionValue\": 10000000.0}, \"perpBorrowing\": {\"marketId\": 3, \"baseToken\": {\"symbol\": \"BTC\"}, \"collateralToken\": {\"id\": 1, \"symbol\": \"USDC\"}}}}}}"
+    },
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {},
+      "request": {
+        "query": "query { oneClickTrading { enabled chainId contractAddress } }",
+        "variables": {}
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"data\": {\"oneClickTrading\": {\"enabled\": true, \"chainId\": \"cataclysm-1\", \"contractAddress\": \"nibi1syntheticfixture\"}}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmos/base/tendermint/v1beta1/node_info",
+      "headers": {},
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"default_node_info\": {\"network\": \"cataclysm-1\"}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmwasm/wasm/v1/contract/nibi1syntheticfixture/smart/eyJnZXRfdHJhZGVfcmF3Ijp7InRyYWRlciI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSIsImluZGV4Ijo3fX0%3D?_sai_query=<NONCE>",
+      "headers": {},
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ],
+        [
+          "grpc-metadata-x-cosmos-block-height",
+          "120"
+        ]
+      ],
+      "response": "{\"data\": {\"user\": \"nibi1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3kcnmmu\", \"user_trade_index\": \"UserTradeIndex(7)\", \"market_index\": \"MarketIndex(3)\", \"collateral_index\": \"TokenIndex(1)\", \"is_open\": true, \"trade_type\": \"trade\", \"collateral_amount\": \"10000000\", \"leverage\": \"2.0\", \"open_price\": \"100.0\", \"long\": true}}"
+    },
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {},
+      "request": {
+        "query": "query($market:Int!, $collateral:Int!) { perp { borrowing(marketId:$market,collateralId:$collateral) { marketId isOpen minLeverage maxLeverage collateralToken { id symbol } } } }",
+        "variables": {
+          "market": 3,
+          "collateral": 1
+        }
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"data\": {\"perp\": {\"borrowing\": {\"marketId\": 3, \"price\": 68669.9, \"isOpen\": true, \"visible\": true, \"minLeverage\": 1, \"maxLeverage\": 100, \"minPositionSizeUSD\": 1, \"openFeePct\": 0.0005, \"closeFeePct\": 0.0005, \"baseToken\": {\"id\": 3, \"symbol\": \"BTC\", \"name\": \"btc\"}, \"quoteToken\": {\"symbol\": null}, \"collateralToken\": {\"id\": 1, \"symbol\": \"USDC\"}}}}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmwasm/wasm/v1/contract/nibi1syntheticfixture/smart/eyJnZXRfZXhjaGFuZ2VfYmFsYW5jZSI6eyJ1c2VyIjoibmliaTF6eWczenlnM3p5ZzN6eWczenlnM3p5ZzN6eWczenlnM2tjbm1tdSIsImNvbGxhdGVyYWxfaW5kZXgiOiJUb2tlbkluZGV4KDEpIn19",
+      "headers": {},
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ],
+        [
+          "grpc-metadata-x-cosmos-block-height",
+          "120"
+        ]
+      ],
+      "response": "{\"data\": {\"available_to_trade\": \"10000000\", \"collateral_index\": \"TokenIndex(1)\"}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmwasm/wasm/v1/contract/nibi1syntheticfixture/smart/eyJnZXRfdHJhZGVfcmF3Ijp7InRyYWRlciI6Im5pYmkxenlnM3p5ZzN6eWczenlnM3p5ZzN6eWczenlnM3p5ZzNrY25tbXUiLCJpbmRleCI6N319?_sai_query=<NONCE>",
+      "headers": {},
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ],
+        [
+          "grpc-metadata-x-cosmos-block-height",
+          "120"
+        ]
+      ],
+      "response": "{\"data\": {\"user\": \"nibi1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3kcnmmu\", \"user_trade_index\": \"UserTradeIndex(7)\", \"market_index\": \"MarketIndex(3)\", \"collateral_index\": \"TokenIndex(1)\", \"is_open\": true, \"trade_type\": \"trade\", \"collateral_amount\": \"10000000\", \"leverage\": \"2.0\", \"open_price\": \"100.0\", \"long\": true}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmwasm/wasm/v1/contract/nibi1syntheticfixture/smart/eyJnZXRfbWFya2V0Ijp7ImluZGV4IjoiTWFya2V0SW5kZXgoMykifX0%3D?_sai_query=<NONCE>",
+      "headers": {
+        "x-cosmos-block-height": "120"
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ],
+        [
+          "grpc-metadata-x-cosmos-block-height",
+          "120"
+        ]
+      ],
+      "response": "{\"data\": {\"base\": \"TokenIndex(7)\", \"quote\": \"TokenIndex(0)\", \"fee_index\": \"FeeIndex(0)\", \"group_index\": \"GroupIndex(0)\"}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmwasm/wasm/v1/contract/nibi1syntheticfixture/smart/eyJnZXRfb3JhY2xlX2FkZHJlc3MiOnt9fQ%3D%3D?_sai_query=<NONCE>",
+      "headers": {
+        "x-cosmos-block-height": "120"
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ],
+        [
+          "grpc-metadata-x-cosmos-block-height",
+          "120"
+        ]
+      ],
+      "response": "{\"data\": \"nibi1fixtureoracle\"}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmwasm/wasm/v1/contract/nibi1fixtureoracle/smart/eyJnZXRfZXhjaGFuZ2VfcmF0ZSI6eyJiYXNlIjo3LCJxdW90ZSI6MH19?_sai_query=<NONCE>",
+      "headers": {
+        "x-cosmos-block-height": "120"
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ],
+        [
+          "grpc-metadata-x-cosmos-block-height",
+          "120"
+        ]
+      ],
+      "response": "{\"data\": {\"base_per_quote\": \"100\", \"base_last_update_time\": 1}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmwasm/wasm/v1/contract/nibi1syntheticfixture/smart/eyJtYXJrZXRfb3JkZXJfY29uZmlnIjp7fX0%3D?_sai_query=<NONCE>",
+      "headers": {
+        "x-cosmos-block-height": "120"
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ],
+        [
+          "grpc-metadata-x-cosmos-block-height",
+          "120"
+        ]
+      ],
+      "response": "{\"data\": {\"fill_at_next_oracle_price\": true}}"
+    }
+  ],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "trade",
+        "close",
+        "7"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"addr\": \"0x1111111111111111111111111111111111111111\", \"intentKey\": \"<INTENT>\", \"status\": \"accepted\", \"message\": \"Accepted by Keeper; execution is not yet confirmed\"}\n",
+        "stderr": "",
+        "exit": 0
+      }
+    },
+    {
+      "args": [
+        "--json",
+        "trade",
+        "close",
+        "7"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"error\":{\"code\":\"INVALID_REQUEST\",\"message\":\"Reconcile uncertain intent <INTENT> before submitting another trade\",\"retryable\":false,\"intentKey\":\"<INTENT>\",\"hint\":\"sai --endpoint \\\"${SAI_RECONCILE_ENDPOINT:?Set SAI_RECONCILE_ENDPOINT to the original Keeper URL}\\\" intent status 0x1111111111111111111111111111111111111111 --key <INTENT>\"}}\n",
+        "stderr": "",
+        "exit": 1
+      }
+    }
+  ],
+  "seeds": [
+    {
+      "sessions": [
+        {
+          "token": "SYNTHETIC_NOT_A_REAL_TOKEN",
+          "evmAddress": "0x1111111111111111111111111111111111111111",
+          "expiresAt": "2099-01-01T01:00:00Z",
+          "endpoint": "http://<HTTP><SCOPE>/query"
+        }
+      ],
+      "ledger": false,
+      "accepted_blockers": false,
+      "disable_logs": false,
+      "malformed_expiry": null
+    }
+  ],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    },
+    {
+      "path": "sai/logs",
+      "mode": 448
+    },
+    {
+      "path": "sai/logs/.pruned",
+      "mode": 384,
+      "text": ""
+    },
+    {
+      "path": "sai/logs/cli-2026-12-11.jsonl",
+      "mode": 384,
+      "text": "{\"schema\":2,\"ts\":\"<CLOCK>\",\"level\":\"info\",\"event\":\"session.saved\",\"surface\":\"cli\",\"pid\":9,\"version\":\"0.4.0\",\"runId\":\"589d4d63a0204a9d90aa6f06774bfa6d\",\"seq\":1,\"addr\":\"0x1111111111111111111111111111111111111111\",\"expiresAt\":\"2099-01-01T01:00:00Z\",\"endpoint\":\"http://<HTTP>\",\"connectedAccounts\":1}\n"
+    },
+    {
+      "path": "sai/trader",
+      "mode": 448
+    },
+    {
+      "path": "sai/trader/sessions.lock",
+      "mode": 436,
+      "text": ""
+    }
+  ],
+  "initialSeeds": 1,
+  "wire": [
+    "trade",
+    "oneClickTrading",
+    "node_info",
+    "get_trade_raw",
+    "borrowing",
+    "get_exchange_balance",
+    "get_trade_raw",
+    "get_market",
+    "get_oracle_address",
+    "get_exchange_rate",
+    "market_order_config",
+    "recordUserIntent",
+    "trade",
+    "oneClickTrading",
+    "node_info",
+    "get_trade_raw",
+    "borrowing",
+    "get_exchange_balance",
+    "get_trade_raw",
+    "get_market",
+    "get_oracle_address",
+    "get_exchange_rate",
+    "market_order_config"
+  ],
+  "case": "trade-concurrent-close",
+  "scenario": "concurrent-close",
+  "keeperPath": "/query"
+}

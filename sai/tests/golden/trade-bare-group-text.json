@@ -1,0 +1,33 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "trade"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "",
+        "stderr": "Usage: sai trade [OPTIONS] COMMAND [ARGS]...\nTry 'sai trade --help' for help.\n\nError: Usage: sai trade [OPTIONS] COMMAND [ARGS]...\n\n  Submit authenticated trading intents.\n\nOptions:\n  --help  Show this message and exit.\n\nCommands:\n  cancel         Cancel a pending order.\n  close          Close a position or cancel a pending order.\n  leverage       Set target leverage without changing TP or SL.\n  margin         Add or remove margin through a target-leverage intent.\n  open           Open a market, limit, or stop trade.\n  partial-close  Reduce an open USDC position by a whole percentage.\n  tpsl           Set or clear take-profit and stop-loss prices.\n",
+        "exit": 2
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "trade-bare-group-text",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

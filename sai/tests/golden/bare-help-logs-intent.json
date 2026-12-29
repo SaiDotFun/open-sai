@@ -1,0 +1,34 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "logs",
+        "intent"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"error\":{\"code\":\"INVALID_REQUEST\",\"message\":\"Missing argument 'KEY'.\",\"retryable\":false}}\n",
+        "stderr": "",
+        "exit": 2
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "bare-help-logs-intent",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

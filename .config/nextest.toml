@@ -1,0 +1,4 @@
+# Report a test as slow after 5 s and stop it after 30 s.
+[profile.ci]
+fail-fast = false
+slow-timeout = { period = "5s", terminate-after = 6, grace-period = "0s" }

@@ -1,0 +1,127 @@
+{
+  "http": [
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {},
+      "request": {
+        "query": "query { oneClickTrading { enabled chainId contractAddress } }",
+        "variables": {}
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"data\": {\"oneClickTrading\": {\"enabled\": true, \"chainId\": \"cataclysm-1\", \"contractAddress\": \"nibi1syntheticfixture\"}}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmos/base/tendermint/v1beta1/node_info",
+      "headers": {},
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"default_node_info\": {\"network\": \"cataclysm-1\"}}"
+    },
+    {
+      "method": "GET",
+      "path": "<SCOPE>/cosmwasm/wasm/v1/contract/nibi1syntheticfixture/smart/eyJnZXRfdHJhZGVfcmF3Ijp7InRyYWRlciI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSIsImluZGV4Ijo3fX0%3D?_sai_query=<NONCE>",
+      "headers": {},
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ],
+        [
+          "grpc-metadata-x-cosmos-block-height",
+          "120"
+        ]
+      ],
+      "response": "{\"data\": {\"user\": \"0x1111111111111111111111111111111111111111\", \"user_trade_index\": \"UserTradeIndex(7)\", \"market_index\": \"MarketIndex(3)\", \"collateral_index\": \"TokenIndex(1)\", \"is_open\": true, \"trade_type\": \"limit\", \"collateral_amount\": \"10000000\", \"leverage\": \"2.0\", \"open_price\": \"100.0\", \"long\": true}}"
+    }
+  ],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "trade",
+        "cancel",
+        "7",
+        "--dry-run"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"addr\": \"0x1111111111111111111111111111111111111111\", \"dryRun\": true, \"intent\": {\"kind\": \"CANCEL_PENDING_TRADE\", \"target\": {\"userTradeId\": \"7\"}, \"body\": {}}, \"estimates\": {\"fees\": {\"status\": \"unavailable\", \"reason\": \"A pending order can fill before cancellation executes. Perp may close a filled position at market.\"}, \"liquidationPrice\": {\"status\": \"unavailable\", \"reason\": \"A pending order can fill before cancellation executes. Perp may close a filled position at market.\"}, \"worstCaseFill\": {\"status\": \"unavailable\", \"reason\": \"A pending order can fill before cancellation executes. Perp may close a filled position at market.\"}}, \"positionRoute\": {\"chainId\": \"cataclysm-1\", \"contractAddress\": \"nibi1syntheticfixture\"}, \"previewDigest\": \"970926ba7b68ae38c4d0dc4608c3d06694050d684855b4abb43725a34eebb7a6\"}\n",
+        "stderr": "",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [
+    {
+      "sessions": [
+        {
+          "token": "SYNTHETIC_NOT_A_REAL_TOKEN",
+          "evmAddress": "0x1111111111111111111111111111111111111111",
+          "expiresAt": "2099-01-01T01:00:00Z",
+          "endpoint": "http://<HTTP><SCOPE>/query"
+        }
+      ],
+      "ledger": false,
+      "accepted_blockers": false,
+      "disable_logs": false,
+      "malformed_expiry": null
+    }
+  ],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    },
+    {
+      "path": "sai/logs",
+      "mode": 448
+    },
+    {
+      "path": "sai/logs/.pruned",
+      "mode": 384,
+      "text": ""
+    },
+    {
+      "path": "sai/logs/cli-2026-12-11.jsonl",
+      "mode": 384,
+      "text": "{\"schema\":2,\"ts\":\"<CLOCK>\",\"level\":\"info\",\"event\":\"session.saved\",\"surface\":\"cli\",\"pid\":1963,\"version\":\"0.4.0\",\"runId\":\"167912e9c0c14a5399b9386cb97a2942\",\"seq\":1,\"addr\":\"0x1111111111111111111111111111111111111111\",\"expiresAt\":\"2099-01-01T01:00:00Z\",\"endpoint\":\"http://<HTTP>\",\"connectedAccounts\":1}\n"
+    },
+    {
+      "path": "sai/trader",
+      "mode": 448
+    },
+    {
+      "path": "sai/trader/sessions.lock",
+      "mode": 436,
+      "text": ""
+    }
+  ],
+  "initialSeeds": 1,
+  "wire": [
+    "oneClickTrading",
+    "node_info",
+    "get_trade_raw"
+  ],
+  "case": "trade-cancel-alias",
+  "scenario": "pending-order",
+  "keeperPath": "/query"
+}

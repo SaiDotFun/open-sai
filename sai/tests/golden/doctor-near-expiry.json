@@ -1,0 +1,61 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "doctor",
+        "--offline",
+        "--no-fix"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"schemaVersion\":1,\"generatedAt\":\"<CLOCK>\",\"sai\":{\"version\":\"<VERSION>\",\"install\":{\"kind\":\"installed\",\"path\":\"<BIN-DIR>\"}},\"overall\":\"warn\",\"checks\":[{\"id\":\"config\",\"status\":\"pass\",\"summary\":\"Config file settings are valid\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"install\",\"status\":\"pass\",\"summary\":\"sai <VERSION> installed\",\"fix\":null,\"changes\":[],\"details\":{\"version\":\"<VERSION>\",\"provenance\":{\"kind\":\"installed\",\"path\":\"<BIN-DIR>\"},\"onPath\":[],\"kind\":\"native\"},\"durationMs\":<DURATION>},{\"id\":\"version\",\"status\":\"pass\",\"summary\":\"sai <VERSION>; no release check is recorded yet\",\"fix\":null,\"changes\":[],\"details\":{\"installed\":\"<VERSION>\",\"latest\":null,\"checkedAt\":null,\"lastUpdate\":null},\"durationMs\":<DURATION>},{\"id\":\"home\",\"status\":\"pass\",\"summary\":\"<HOME>/sai and <HOME>/sai/trader are private\",\"fix\":null,\"changes\":[],\"details\":{\"path\":\"<HOME>/sai/trader\",\"saiHome\":\"<HOME>/sai\",\"looseModes\":[]},\"durationMs\":<DURATION>},{\"id\":\"logs\",\"status\":\"pass\",\"summary\":\"No logs yet at <HOME>/sai/logs\",\"fix\":null,\"changes\":[],\"details\":{\"path\":\"<HOME>/sai/logs\",\"enabled\":true,\"keepDays\":14,\"files\":0},\"durationMs\":<DURATION>},{\"id\":\"session\",\"status\":\"warn\",\"summary\":\"Sai session for 0x1111111111111111111111111111111111111111 expires in 50 h. Reuse the Keeper endpoint at http://<HTTP> used to sign in.\",\"fix\":\"sai --endpoint \\\"${SAI_RECONCILE_ENDPOINT:?Set SAI_RECONCILE_ENDPOINT to the original Keeper URL}\\\" auth renew 0x1111111111111111111111111111111111111111\",\"changes\":[],\"details\":{\"addr\":\"0x1111111111111111111111111111111111111111\",\"expiresAt\":\"<NEAR-EXPIRY>\",\"endpoint\":\"http://<HTTP>\",\"endpointMatches\":true},\"durationMs\":<DURATION>},{\"id\":\"intents\",\"status\":\"pass\",\"summary\":\"No intent ledger yet\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"keeper\",\"status\":\"skipped\",\"summary\":\"Skipped with --offline\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"websocket\",\"status\":\"skipped\",\"summary\":\"Skipped with --offline\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"lcd\",\"status\":\"skipped\",\"summary\":\"Skipped with --offline\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>}]}\n",
+        "stderr": "",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [
+    {
+      "sessions": [
+        {
+          "token": "SYNTHETIC_NOT_A_REAL_TOKEN",
+          "evmAddress": "0x1111111111111111111111111111111111111111",
+          "expiresAt": "<NEAR-EXPIRY>",
+          "endpoint": "http://<HTTP><SCOPE>/query",
+          "keyName": "fixture-key"
+        }
+      ],
+      "ledger": false,
+      "accepted_blockers": false,
+      "disable_logs": true,
+      "malformed_expiry": null
+    }
+  ],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    },
+    {
+      "path": "sai/trader",
+      "mode": 448
+    },
+    {
+      "path": "sai/trader/sessions.lock",
+      "mode": 436,
+      "text": ""
+    }
+  ],
+  "initialSeeds": 1,
+  "wire": [],
+  "case": "doctor-near-expiry",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

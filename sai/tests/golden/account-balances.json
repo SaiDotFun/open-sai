@@ -1,0 +1,58 @@
+{
+  "http": [],
+  "ws": [
+    {
+      "path": "<SCOPE>/query",
+      "steps": [
+        {
+          "receive": "{\"type\":\"connection_init\"}"
+        },
+        {
+          "send": "{\"type\": \"connection_ack\"}"
+        },
+        {
+          "receive": "{\"id\":\"1\",\"type\":\"subscribe\",\"payload\":{\"query\":\"subscription($user:String!) { userBalances(where:{user:$user}) { amount usd_value lastUpdatedBlock token_info { name symbol decimals type } } }\",\"variables\":{\"user\":\"0x1111111111111111111111111111111111111111\"}}}"
+        },
+        {
+          "send": "{\"id\": \"1\", \"type\": \"next\", \"payload\": {\"data\": {\"userBalances\": [{\"amount\": \"12500000\", \"usd_value\": 12.5, \"token_info\": {\"name\": \"USDC on Sai\", \"symbol\": \"USDC\", \"decimals\": 6, \"type\": \"sai\"}}, {\"amount\": \"1500000\", \"usd_value\": 1.5, \"token_info\": {\"name\": \"USDC Credits on Sai\", \"symbol\": \"USDC\", \"decimals\": 6, \"type\": \"sai\"}}]}}}"
+        }
+      ],
+      "protocol": "graphql-transport-ws"
+    }
+  ],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "account",
+        "balances",
+        "0x1111111111111111111111111111111111111111"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"data\": {\"userBalances\": [{\"amount\": \"12500000\", \"usd_value\": 12.5, \"token_info\": {\"name\": \"USDC on Sai\", \"symbol\": \"USDC\", \"decimals\": 6, \"type\": \"sai\"}, \"sourceBlock\": null, \"sourceAt\": null, \"sourceAgeSeconds\": null, \"stale\": null}, {\"amount\": \"1500000\", \"usd_value\": 1.5, \"token_info\": {\"name\": \"USDC Credits on Sai\", \"symbol\": \"USDC\", \"decimals\": 6, \"type\": \"sai\"}, \"sourceBlock\": null, \"sourceAt\": null, \"sourceAgeSeconds\": null, \"stale\": null}]}}\n",
+        "stderr": "Connected; waiting for current snapshot\n",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [
+    "ws:init",
+    "ws:userBalances"
+  ],
+  "case": "account-balances",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

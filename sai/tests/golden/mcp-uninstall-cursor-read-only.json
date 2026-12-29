@@ -1,0 +1,81 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "mcp",
+        "uninstall",
+        "cursor",
+        "--scope",
+        "user"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>",
+        "CODEX_HOME": "<HOME>/.codex"
+      },
+      "output": {
+        "stdout": "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"cursor (user): failed: The client config is read-only\",\"retryable\":false,\"hint\":\"sai mcp list\",\"details\":{\"results\":[{\"client\":\"cursor\",\"action\":\"failed\",\"scope\":\"user\",\"command\":[\"<PATH-SAI>\",\"<argument hidden 1 of 2>\",\"<argument hidden 2 of 2>\"],\"path\":\"<HOME>/.cursor/mcp.json\",\"error\":\"The client config is read-only\",\"changed\":false}],\"reconnectNeeded\":false}}}\n",
+        "stderr": "",
+        "exit": 1
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": ".claude.json",
+      "mode": 416,
+      "text": "{\"mcpServers\": {\"sai\": {\"command\": \"<HOME>/bin/sai\", \"args\": [\"mcp\", \"serve\"], \"env\": {\"SAI_HOME\": \"<HOME>/sai\", \"FIXTURE_CREDENTIAL\": \"private-fixture-value-must-stay-in-client-config\"}}, \"other-server\": {\"url\": \"https://fixture.invalid/mcp\", \"headers\": {\"Authorization\": \"private-fixture-value-must-stay-in-client-config\"}}}}"
+    },
+    {
+      "path": ".codex",
+      "mode": 509
+    },
+    {
+      "path": ".codex/config.toml",
+      "mode": 416,
+      "text": "# Preserve the Codex comment\nunrelated.dotted = \"root value\"\n\n[mcp_servers.sai]\ncommand = \"<HOME>/bin/sai\" # Preserve the launcher comment\nargs = [\"mcp\", \"serve\"]\ndisabled_tools = [\"trade_open\"]\n\n[mcp_servers.sai.env]\nSAI_HOME = \"<HOME>/sai\"\nFIXTURE_CREDENTIAL = \"private-fixture-value-must-stay-in-client-config\"\n\n# Other server\n[mcp_servers.other-server]\nurl = \"https://fixture.invalid/mcp\"\nheaders = { Authorization = \"private-fixture-value-must-stay-in-client-config\" }\n"
+    },
+    {
+      "path": ".cursor",
+      "mode": 509
+    },
+    {
+      "path": ".cursor/mcp.json",
+      "mode": 292,
+      "text": "{\"mcpServers\": {\"sai\": {\"command\": \"<HOME>/bin/sai\", \"args\": [\"mcp\", \"serve\"], \"env\": {\"SAI_HOME\": \"<HOME>/sai\", \"FIXTURE_CREDENTIAL\": \"private-fixture-value-must-stay-in-client-config\"}}, \"other-server\": {\"url\": \"https://fixture.invalid/mcp\", \"headers\": {\"Authorization\": \"private-fixture-value-must-stay-in-client-config\"}}}}"
+    },
+    {
+      "path": "bin",
+      "mode": 509
+    },
+    {
+      "path": "bin/claude",
+      "mode": 493,
+      "client": true
+    },
+    {
+      "path": "bin/codex",
+      "mode": 493,
+      "client": true
+    },
+    {
+      "path": "bin/sai",
+      "mode": 493,
+      "client": true
+    },
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "mcp-uninstall-cursor-read-only",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

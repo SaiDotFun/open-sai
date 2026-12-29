@@ -11,6 +11,7 @@ use std::{
 use flate2::read::MultiGzDecoder;
 use semver::Version;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
 use crate::update::{
@@ -23,6 +24,8 @@ use super::{Change, Result, io as io_error, remove_record};
 const ROOT: &str = ".sai-native";
 const SELECTOR: &str = "current";
 const RECORD: &str = "pending.json";
+/// Marks a copy that came from the user rather than a verified release.
+const UNVERIFIED: &str = "unverified";
 const LAUNCHER_STAGE: &str = ".launcher-switch/sai";
 const MAX_BINARY: usize = 96 << 20;
 const MAX_TAR: usize = MAX_BINARY + (1 << 20);
@@ -121,6 +124,23 @@ fn dir_version(name: &str) -> Option<Version> {
         .flatten()
 }
 
+fn trusted_root(root: &Path) -> bool {
+    root.symlink_metadata().is_ok_and(|info| {
+        info.is_dir()
+            && info.uid() == rustix::process::geteuid().as_raw()
+            && info.permissions().mode() & 0o022 == 0
+    })
+}
+
+/// Atomically replace `path` with a symlink, staged in `root` on the same filesystem.
+fn replace_with_link(root: &Path, target: &Path, path: &Path) -> Result<()> {
+    let stage = TempDir::new_in(root).map_err(io_error)?;
+    let link = stage.path().join("link");
+    symlink(target, &link).map_err(io_error)?;
+    fs::rename(&link, path).map_err(io_error)?;
+    state::sync_dir(path.parent().expect("link has a parent")).map_err(io_error)
+}
+
 impl Standalone {
     pub(super) fn discover(exe: &Path) -> Option<Self> {
         if exe.file_name()? != "sai" {
@@ -129,12 +149,7 @@ impl Standalone {
         let version_dir = exe.parent()?;
         dir_version(version_dir.file_name()?.to_str()?)?;
         let root = version_dir.parent()?;
-        let info = root.symlink_metadata().ok()?;
-        if root.file_name()? != ROOT
-            || !info.is_dir()
-            || info.uid() != rustix::process::geteuid().as_raw()
-            || info.permissions().mode() & 0o022 != 0
-        {
+        if root.file_name()? != ROOT || !trusted_root(root) {
             return None;
         }
         let launcher = root.parent()?.join("sai");
@@ -142,6 +157,103 @@ impl Standalone {
             root: root.to_owned(),
             launcher,
         })
+    }
+
+    /// The managed install that now owns `launcher`, if there is one.
+    pub(super) fn at(launcher: &Path) -> Option<Self> {
+        Self::discover(&launcher.canonicalize().ok()?)
+            .filter(|install| install.launcher == launcher && install.owner().is_ok())
+    }
+
+    /// Move an unmanaged binary into the managed layout, keeping it for rollback.
+    /// The public path runs that same binary throughout.
+    pub(super) async fn adopt(
+        launcher: &Path,
+        installed: &Version,
+        verified: bool,
+    ) -> Result<Self> {
+        let install = Self {
+            root: launcher.with_file_name(ROOT),
+            launcher: launcher.to_owned(),
+        };
+        let result = install.adopt_launcher(installed, verified).await;
+        // This removes the directory only if it is empty.
+        let _ = fs::remove_dir(&install.root);
+        result.map(|()| install)
+    }
+
+    async fn adopt_launcher(&self, installed: &Version, verified: bool) -> Result<()> {
+        let original = launcher_entry(&self.launcher)
+            .map_err(io_error)?
+            .filter(|entry| entry.2.is_none())
+            .ok_or("the Sai launcher changed during the update")?;
+        state::private_dir(&self.root).map_err(io_error)?;
+        let leftover = || {
+            format!(
+                "{} is left over from another install. Move it away and run `sai update` again",
+                self.root.display()
+            )
+        };
+        if !trusted_root(&self.root)
+            || self.root.join(RECORD).symlink_metadata().is_ok()
+            || self.selected_directory().is_err()
+        {
+            return Err(leftover());
+        }
+        let stage = TempDir::new_in(&self.root).map_err(io_error)?;
+        let copy = stage.path().join("sai");
+        fs::copy(&self.launcher, &copy).map_err(io_error)?;
+        fs::set_permissions(&copy, fs::Permissions::from_mode(0o700)).map_err(io_error)?;
+        File::open(&copy)
+            .and_then(|file| file.sync_all())
+            .map_err(io_error)?;
+        let directory = format!("{installed}-{}", file_hash(&copy)?);
+        self.publish(stage, &directory)?;
+        // Publishing can reuse an existing copy, so try the one that will run.
+        let binary = self.target(&directory).ok_or_else(leftover)?;
+        let home = TempDir::new().map_err(io_error)?;
+        smoke::verify(&binary, home.path(), installed, None)
+            .await
+            .map_err(|error| format!("the copy at {} does not run: {error}", binary.display()))?;
+        if !verified {
+            File::create(binary.with_file_name(UNVERIFIED))
+                .and_then(|file| file.sync_all())
+                .map_err(io_error)?;
+            state::sync_dir(&self.root.join(&directory)).map_err(io_error)?;
+        }
+        // Select the copy first, so the public link never points at nothing.
+        let selected = Path::new(&directory).join("sai");
+        replace_with_link(&self.root, &selected, &self.root.join(SELECTOR))?;
+        self.require_launcher(&original)?;
+        let selector = Path::new(ROOT).join(SELECTOR);
+        replace_with_link(&self.root, &selector, &self.launcher)
+    }
+
+    /// The user's own copy, if a failed or interrupted update left it selected.
+    pub(super) fn unverified_copy(&self) -> Option<PathBuf> {
+        let directory = self.root.join(self.selected_directory().ok()??);
+        directory
+            .join(UNVERIFIED)
+            .exists()
+            .then(|| directory.join("sai"))
+    }
+
+    /// Whether `binary` is the official release of `version`.
+    pub(super) async fn is_release(
+        binary: &Path,
+        releases: &Releases,
+        version: &Version,
+    ) -> Result<bool> {
+        let name = release::archive_name(version)
+            .ok_or_else(|| "no native archive is available for this platform".to_owned())?;
+        let (archive, _) = releases
+            .verified(version, &name)
+            .await
+            .map_err(|err| err.0)?;
+        let scratch = TempDir::new().map_err(io_error)?;
+        let official = scratch.path().join("sai");
+        unpack(&archive, &official)?;
+        Ok(file_hash(binary)? == file_hash(&official)?)
     }
 
     pub(super) fn root(&self) -> &Path {
@@ -583,16 +695,9 @@ impl Standalone {
 }
 
 fn file_hash(path: &Path) -> Result<String> {
-    let mut data = Vec::new();
-    File::open(path)
-        .map_err(io_error)?
-        .take(MAX_BINARY as u64 + 1)
-        .read_to_end(&mut data)
-        .map_err(io_error)?;
-    if data.len() > MAX_BINARY {
-        return Err("the existing binary is too large".into());
-    }
-    Ok(release::sha256(&data))
+    let mut hash = Sha256::new();
+    io::copy(&mut File::open(path).map_err(io_error)?, &mut hash).map_err(io_error)?;
+    Ok(format!("{:x}", hash.finalize()))
 }
 
 fn unpack(compressed: &[u8], binary: &Path) -> Result<()> {

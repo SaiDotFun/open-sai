@@ -391,10 +391,8 @@ fn review_7_matches_live_base_unit_encoding_and_discriminators() {
         ],
     );
     let (endpoint, keeper) = keeper_with_price(6, 100.0);
-    let fixture: Value = serde_json::from_str(include_str!(
-        "../../cli/sai_cli/tests/fixtures/synthetic_protocol.json"
-    ))
-    .unwrap();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/synthetic_protocol.json")).unwrap();
     let live_trade = &fixture["account_positions_response"]["data"]["perp"]["trades"][0];
     assert!(live_trade["collateralAmount"].is_u64());
     let positions = read(&home, &["account", "positions", ACCOUNT], Some(&endpoint));
@@ -696,8 +694,8 @@ fn serve_keeper(
         let deadline = Instant::now() + Duration::from_secs(15);
         for _ in 0..requests {
             let mut socket = loop {
-                match listener.accept() {
-                    Ok((socket, _)) => break socket,
+                match crate::loopback::accept(&listener) {
+                    Ok(socket) => break socket,
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                         assert!(Instant::now() < deadline, "Keeper request did not arrive");
                         thread::sleep(Duration::from_millis(5));
@@ -887,3 +885,6 @@ fn journal() -> TempDir {
     append(&PaperPaths::new(home.path()), &events).unwrap();
     home
 }
+
+#[path = "../../sai-core/tests/support/loopback.rs"]
+mod loopback;

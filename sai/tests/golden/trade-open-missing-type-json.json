@@ -1,0 +1,39 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "trade",
+        "open",
+        "--market",
+        "1",
+        "--side",
+        "long"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"error\":{\"code\":\"INVALID_REQUEST\",\"message\":\"Missing option '--type'. Choose from:\\n\\tmarket,\\n\\tlimit,\\n\\tstop\",\"retryable\":false}}\n",
+        "stderr": "",
+        "exit": 2
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "trade-open-missing-type-json",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

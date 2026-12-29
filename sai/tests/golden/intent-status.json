@@ -1,0 +1,124 @@
+{
+  "http": [
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {},
+      "request": {
+        "query": "query($user:String!, $key:String) { userIntents(where:{user:$user, intentKey:$key}, limit:50) { intentKey kind lifecycleStep execActor evmAddress nibiAddress txHash execBlock execBlockTs errorCode errorMsg } }",
+        "variables": {
+          "user": "0x1111111111111111111111111111111111111111",
+          "key": "parity-close-7"
+        }
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"data\": {\"userIntents\": [{\"intentKey\": \"parity-close-7\", \"kind\": \"CLOSE_POSITION\", \"lifecycleStep\": \"exec_pass\", \"execActor\": \"server\", \"evmAddress\": \"0x1111111111111111111111111111111111111111\", \"txHash\": \"ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB\", \"execBlock\": 123, \"execBlockTs\": \"2099-01-01T00:00:10Z\", \"errorCode\": null, \"errorMsg\": null, \"nibiAddress\": null}]}}"
+    },
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {},
+      "request": {
+        "query": "query($trader:String!, $limit:Int!, $offset:Int!) {\n  perp {\n    tradeHistory(where:{trader:$trader}, order_by:sequence, order_desc:true,\n                 limit:$limit, offset:$offset) {\n      id intentKey tradeChangeType txHash evmTxHash block { block block_ts }\n      marketOrder { orderReqBlock orderReqTxHash orderExecBlock sequence execPrice collateralAmount }\n      openingFeeUsd closingFeeUsd borrowingFeeUsd\n      trade {\n        id trader tradeType isOpen isLong collateralAmount openCollateralAmount\n        leverage openPrice closePrice tp sl openBlock { block } closeBlock { block }\n        perpBorrowing { marketId collateralToken { symbol } }\n      }\n    }\n  }\n}",
+        "variables": {
+          "trader": "0x1111111111111111111111111111111111111111",
+          "limit": 25,
+          "offset": 0
+        }
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"data\": {\"perp\": {\"tradeHistory\": [{\"id\": 7, \"intentKey\": \"parity-close-7\", \"txHash\": \"ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB\", \"trade\": {\"id\": 7, \"trader\": \"0x1111111111111111111111111111111111111111\"}}]}}}"
+    }
+  ],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "intent",
+        "status",
+        "0x1111111111111111111111111111111111111111",
+        "--key",
+        "parity-close-7"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"userIntents\": [{\"evmAddress\": \"0x1111111111111111111111111111111111111111\", \"kind\": \"CLOSE_POSITION\", \"lifecycleStep\": \"exec_pass\", \"execActor\": \"server\", \"execBlock\": 123, \"execBlockTs\": \"2099-01-01T00:00:10Z\", \"txHash\": \"abababababababababababababababababababababababababababababababab\"}], \"matchedTradeHistory\": [{\"id\": 7, \"txHash\": \"abababababababababababababababababababababababababababababababab\", \"trade\": {\"id\": 7, \"trader\": \"0x1111111111111111111111111111111111111111\"}}]}\n",
+        "stderr": "",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [
+    {
+      "sessions": [],
+      "ledger": true,
+      "accepted_blockers": false,
+      "disable_logs": false,
+      "malformed_expiry": null
+    }
+  ],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    },
+    {
+      "path": "sai/logs",
+      "mode": 448
+    },
+    {
+      "path": "sai/logs/.endpoint-key",
+      "mode": 384,
+      "bytes": "fS+kCJ2ioldffcC7MzWxQOCYeYuWsVQMmCu1Sr8Qhgk="
+    },
+    {
+      "path": "sai/logs/.endpoint-key.lock",
+      "mode": 384,
+      "text": ""
+    },
+    {
+      "path": "sai/logs/.pruned",
+      "mode": 384,
+      "text": ""
+    },
+    {
+      "path": "sai/logs/cli-2026-12-11.jsonl",
+      "mode": 384,
+      "text": "{\"schema\":2,\"ts\":\"<CLOCK>\",\"level\":\"info\",\"event\":\"intent.reserved\",\"surface\":\"cli\",\"pid\":193,\"version\":\"0.4.0\",\"runId\":\"99bd642988cd4064a9d3703e093ebabf\",\"seq\":1,\"intentKey\":\"parity-close-7\",\"kind\":\"CLOSE_POSITION\",\"status\":\"unknown\",\"addr\":\"0x1111111111111111111111111111111111111111\",\"tradeId\":\"7\",\"endpoint\":\"http://<HTTP>\",\"endpointId\":\"h1_af94de705f480519a7d015d7f973accf823be6193825bf9c0a392799708a1df3\"}\n"
+    },
+    {
+      "path": "sai/trader",
+      "mode": 448
+    },
+    {
+      "path": "sai/trader/intents.sqlite3",
+      "mode": 384,
+      "sql": "BEGIN TRANSACTION;\nCREATE TABLE intents (id TEXT PRIMARY KEY, endpoint TEXT NOT NULL, account TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, entity TEXT NOT NULL DEFAULT '', created_at REAL, keeper_status TEXT);\nINSERT INTO \"intents\" VALUES('parity-close-7','http://<HTTP><SCOPE>/query','0x1111111111111111111111111111111111111111','CLOSE_POSITION','unknown','7',946684800.0,NULL);\nCOMMIT;\nPRAGMA user_version=1;"
+    }
+  ],
+  "initialSeeds": 1,
+  "wire": [
+    "userIntents",
+    "intentTradeHistory"
+  ],
+  "case": "intent-status",
+  "scenario": "intent-status-valid-hash",
+  "keeperPath": "/query"
+}

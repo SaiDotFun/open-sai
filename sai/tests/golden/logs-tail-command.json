@@ -1,0 +1,56 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "config",
+        "list"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"path\": \"<HOME>/sai/config.toml\", \"settings\": {\"keeper.endpoint\": {\"value\": \"http://<HTTP>\", \"source\": \"env\", \"env\": \"SAI_ENDPOINT\", \"default\": \"https://sai-keeper.nibiru.fi\"}, \"keeper.ws_endpoint\": {\"value\": \"ws://<WS>\", \"source\": \"env\", \"env\": \"SAI_WS_ENDPOINT\", \"default\": null}, \"lcd.endpoint\": {\"value\": \"http://<HTTP>\", \"source\": \"env\", \"env\": \"SAI_LCD_ENDPOINT\", \"default\": \"https://lcd.nibiru.fi\"}, \"update.auto\": {\"value\": true, \"source\": \"default\", \"env\": \"SAI_UPDATE_AUTO\", \"default\": true}, \"logs.enabled\": {\"value\": true, \"source\": \"default\", \"env\": \"SAI_LOG\", \"default\": true}, \"logs.keep_days\": {\"value\": 14, \"source\": \"default\", \"env\": \"SAI_LOG_KEEP_DAYS\", \"default\": 14}}}\n",
+        "stderr": "",
+        "exit": 0
+      }
+    },
+    {
+      "args": [
+        "--json",
+        "logs",
+        "tail",
+        "-n",
+        "2",
+        "--event",
+        "command"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"ts\":\"<CLOCK>\",\"level\":\"info\",\"event\":\"command.start\",\"surface\":\"cli\",\"pid\":\"<pid 1>\",\"version\":\"<VERSION>\",\"runId\":\"<runId 1>\",\"seq\":1,\"schema\":2,\"commandId\":\"<commandId 1>\",\"command\":\"config list\",\"argv\":[\"--json\",\"config\",\"list\"]}\n{\"ts\":\"<CLOCK>\",\"level\":\"info\",\"event\":\"command.end\",\"surface\":\"cli\",\"pid\":\"<pid 1>\",\"version\":\"<VERSION>\",\"runId\":\"<runId 1>\",\"seq\":2,\"schema\":2,\"commandId\":\"<commandId 1>\",\"command\":\"config list\",\"durationMs\":<DURATION>,\"exitCode\":0}\n",
+        "stderr": "",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "logs-tail-command",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

@@ -1,0 +1,78 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "mcp",
+        "uninstall"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>",
+        "CODEX_HOME": "<HOME>/.codex"
+      },
+      "output": {
+        "stdout": "{\"error\":{\"code\":\"INVALID_REQUEST\",\"message\":\"Name clients to remove, or pass --all. Sai is registered with: claude (user), codex (user), cursor (project, user).\",\"retryable\":false}}\n",
+        "stderr": "",
+        "exit": 2
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": ".claude.json",
+      "mode": 416,
+      "text": "{\"mcpServers\": {\"sai\": {\"command\": \"<HOME>/bin/sai\", \"args\": [\"mcp\", \"serve\"], \"env\": {\"SAI_HOME\": \"<HOME>/sai\"}}, \"other-server\": {\"url\": \"https://fixture.invalid/mcp\", \"headers\": {\"Authorization\": \"private-fixture-value-must-stay-in-client-config\"}}}}"
+    },
+    {
+      "path": ".codex",
+      "mode": 509
+    },
+    {
+      "path": ".codex/config.toml",
+      "mode": 416,
+      "text": "# Preserve the Codex comment\nunrelated.dotted = \"root value\"\n\n[mcp_servers.sai]\ncommand = \"<HOME>/bin/sai\" # Preserve the launcher comment\nargs = [\"mcp\", \"serve\"]\n\n[mcp_servers.sai.env]\nSAI_HOME = \"<HOME>/sai\"\n\n# Other server\n[mcp_servers.other-server]\nurl = \"https://fixture.invalid/mcp\"\nheaders = { Authorization = \"private-fixture-value-must-stay-in-client-config\" }\n"
+    },
+    {
+      "path": ".cursor",
+      "mode": 509
+    },
+    {
+      "path": ".cursor/mcp.json",
+      "mode": 416,
+      "text": "{\"mcpServers\": {\"sai\": {\"command\": \"<HOME>/bin/sai\", \"args\": [\"mcp\", \"serve\"], \"env\": {\"SAI_HOME\": \"<HOME>/sai\"}}, \"other-server\": {\"url\": \"https://fixture.invalid/mcp\", \"headers\": {\"Authorization\": \"private-fixture-value-must-stay-in-client-config\"}}}}"
+    },
+    {
+      "path": "bin",
+      "mode": 509
+    },
+    {
+      "path": "bin/claude",
+      "mode": 493,
+      "client": true
+    },
+    {
+      "path": "bin/codex",
+      "mode": 493,
+      "client": true
+    },
+    {
+      "path": "bin/sai",
+      "mode": 493,
+      "client": true
+    },
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "mcp-uninstall-no-client",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

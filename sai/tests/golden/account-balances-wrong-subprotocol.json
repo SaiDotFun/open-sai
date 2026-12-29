@@ -1,0 +1,42 @@
+{
+  "http": [],
+  "ws": [
+    {
+      "path": "<SCOPE>/query",
+      "steps": [],
+      "protocol": "wrong-protocol"
+    }
+  ],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "account",
+        "balances",
+        "0x1111111111111111111111111111111111111111"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"error\":{\"code\":\"STREAM_ERROR\",\"message\":\"Could not read balance snapshot\",\"retryable\":false}}\n",
+        "stderr": "",
+        "exit": 1
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "account-balances-wrong-subprotocol",
+  "scenario": "ws-wrong-subprotocol",
+  "keeperPath": "/query"
+}

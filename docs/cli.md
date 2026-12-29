@@ -53,20 +53,39 @@ sai update --check
 sai --text update --check
 ```
 
-The check reports the installed and latest versions for any installation.
-Run `sai update` to upgrade an installer-managed native binary. A manual
-update can also check and repair supported MCP registrations. Reconnect
-affected clients after repair.
+The check reports the installed version and looks for a release with a
+checksum for your platform.
 
-On a managed install, eligible interactive commands can schedule a
-background update. Use the setting `update.auto` or `SAI_UPDATE_AUTO=0` to
-disable automatic installation. Explicit `--json` suppresses scheduling,
-and paper commands skip it. A command that defaults to JSON can still
-schedule an update when stdin and stderr are terminals.
+On Linux and macOS, `sai update` replaces an installer-managed binary and,
+from 0.4.1, a downloaded or self-built copy. For a copy you placed yourself,
+you must own both the file and its directory under your home directory.
+On Windows, use `sai update` for an installer-managed `sai.exe`.
+A manual update can also check and repair supported MCP registrations.
+Reconnect affected clients after repair.
 
-For an extracted archive, verify and replace the executable yourself. For a
-checkout build, pull the changes you want and rebuild. Mutating `update`
-operations on these unmanaged binaries exit 3. See
+On Linux and macOS, the first update moves a binary you placed yourself
+into `.sai-native` in the same directory. The `sai` path becomes a link to the
+selected version. If startup fails, the link returns to the old version.
+`sai update` also replaces your own build of the latest version.
+
+Eligible interactive commands can schedule a background update on these
+installs. Use the setting `update.auto` or `SAI_UPDATE_AUTO=0` to disable
+automatic installation. Explicit `--json` suppresses scheduling, and paper
+commands skip it. A command that defaults to JSON can still schedule an
+update when stdin and stderr are terminals. A background update never
+replaces a binary that isn't an official release.
+
+`sai update` won't replace the copies below. When a newer release is
+available, it reports an error that says what to do instead.
+
+- **Package manager.** Update `sai` with the tool that installed it.
+- **Another user's file, or a copy outside your home directory.** Put
+  `~/.local/bin` first on your `PATH` and run the installer for your own copy.
+- **Not on `PATH`.** Move the binary to a directory on your `PATH` first.
+- **Windows ZIP.** Download, verify, and replace `sai.exe` yourself.
+
+On Linux and macOS, an extracted copy of 0.4.0 or earlier needs the
+[installer](../README.md#install-or-update) for the first update. See
 [Upgrading From the Python CLI](../README.md#upgrading-from-the-python-cli)
 if your launcher came from a Python installation.
 
@@ -142,7 +161,7 @@ while the overview exits 0 with the other sections.
 
 The client launches `sai mcp serve` over stdio. Register with Claude Code,
 Codex, or Cursor and reconnect the client. You can inspect changes before
-writing client settings.
+writing client settings. The Claude Code preview requires `claude` on `PATH`.
 
 ```sh
 sai mcp install claude --dry-run
@@ -279,13 +298,14 @@ error codes, and wait results.
 ```sh
 sai skill show
 sai skill source
-sai skill show --page cli --ref main
+sai skill show --page cli
 ```
 
 The command `skill show` prints bundled Markdown. The command
 `skill source` returns JSON with the source commit and pinned and latest
-URLs. It materializes the bundled files in the user cache. For a remote
-page, `--ref` takes a branch, tag, or commit, and `--page` takes the path
+URLs. It materializes the bundled files in the user cache.
+To fetch a page from GitHub, run `sai skill show --page cli --ref main`.
+The flag `--ref` takes a branch, tag, or commit, and `--page` takes the path
 within the skill, such as `workflows/paper-trading`. See the
 [skill's CLI reference](https://uniquedivine.com/ai-skills/sai/cli) for
 `skill install` and destination options.

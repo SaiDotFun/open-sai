@@ -1,0 +1,35 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "doctor",
+        "--offline"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"schemaVersion\":1,\"generatedAt\":\"<CLOCK>\",\"sai\":{\"version\":\"<VERSION>\",\"install\":{\"kind\":\"installed\",\"path\":\"<BIN-DIR>\"}},\"overall\":\"warn\",\"checks\":[{\"id\":\"config\",\"status\":\"pass\",\"summary\":\"Config file settings are valid\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"install\",\"status\":\"pass\",\"summary\":\"sai <VERSION> installed\",\"fix\":null,\"changes\":[],\"details\":{\"version\":\"<VERSION>\",\"provenance\":{\"kind\":\"installed\",\"path\":\"<BIN-DIR>\"},\"onPath\":[],\"kind\":\"native\"},\"durationMs\":<DURATION>},{\"id\":\"version\",\"status\":\"pass\",\"summary\":\"sai <VERSION>; no release check is recorded yet\",\"fix\":null,\"changes\":[],\"details\":{\"installed\":\"<VERSION>\",\"latest\":null,\"checkedAt\":null,\"lastUpdate\":null},\"durationMs\":<DURATION>},{\"id\":\"home\",\"status\":\"fixed\",\"summary\":\"Made 1 path in <HOME>/sai private\",\"fix\":null,\"changes\":[\"created <HOME>/sai/trader with mode 700\"],\"details\":{\"path\":\"<HOME>/sai/trader\",\"saiHome\":\"<HOME>/sai\",\"looseModes\":[]},\"durationMs\":<DURATION>},{\"id\":\"logs\",\"status\":\"pass\",\"summary\":\"<HOME>/sai/logs is private\",\"fix\":null,\"changes\":[],\"details\":{\"path\":\"<HOME>/sai/logs\",\"enabled\":true,\"keepDays\":14,\"files\":1,\"looseModes\":[]},\"durationMs\":<DURATION>},{\"id\":\"session\",\"status\":\"warn\",\"summary\":\"Signed out; MCP trading tools are unavailable\",\"fix\":\"sai auth login NAME, or sai auth import\",\"changes\":[],\"details\":{\"signedIn\":false},\"durationMs\":<DURATION>},{\"id\":\"intents\",\"status\":\"pass\",\"summary\":\"No intent ledger yet\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"keeper\",\"status\":\"skipped\",\"summary\":\"Skipped with --offline\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"websocket\",\"status\":\"skipped\",\"summary\":\"Skipped with --offline\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>},{\"id\":\"lcd\",\"status\":\"skipped\",\"summary\":\"Skipped with --offline\",\"fix\":null,\"changes\":[],\"details\":{},\"durationMs\":<DURATION>}]}\n",
+        "stderr": "",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "doctor-fix",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

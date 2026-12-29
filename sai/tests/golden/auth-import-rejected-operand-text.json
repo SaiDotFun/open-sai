@@ -1,0 +1,40 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "auth",
+        "import",
+        "synthetic-import-credential-marker"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "",
+        "stderr": "Usage: sai auth import [OPTIONS]\nTry 'sai auth import --help' for help.\n\nError: Unexpected arguments to auth import.\n",
+        "exit": 2
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    },
+    {
+      "path": "sai/config.toml",
+      "mode": 384,
+      "text": "[logs]\nenabled = false\n"
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "auth-import-rejected-operand-text",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

@@ -1,0 +1,79 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "mcp",
+        "uninstall",
+        "--all"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>",
+        "CODEX_HOME": "<HOME>/.codex"
+      },
+      "output": {
+        "stdout": "{\"results\": [{\"client\": \"claude\", \"action\": \"removed\", \"scope\": \"user\", \"name\": \"sai-mcp\", \"command\": [\"<PATH-SAI>\", \"<argument hidden 1 of 2>\", \"<argument hidden 2 of 2>\"], \"argv\": [[\"<HOME>/bin/claude\", \"mcp\", \"remove\", \"--scope\", \"user\", \"sai-mcp\"]]}, {\"client\": \"codex\", \"action\": \"removed\", \"scope\": \"user\", \"name\": \"sai-mcp\", \"command\": [\"<PATH-SAI>\", \"<argument hidden 1 of 2>\", \"<argument hidden 2 of 2>\"], \"path\": \"<HOME>/.codex/config.toml\"}, {\"client\": \"cursor\", \"action\": \"removed\", \"scope\": \"project\", \"name\": \"sai-mcp\", \"command\": [\"<PATH-SAI>\", \"<argument hidden 1 of 2>\", \"<argument hidden 2 of 2>\"], \"path\": \"<HOME>/.cursor/mcp.json\"}, {\"client\": \"cursor\", \"action\": \"removed\", \"scope\": \"user\", \"name\": \"sai-mcp\", \"command\": [\"<PATH-SAI>\", \"<argument hidden 1 of 2>\", \"<argument hidden 2 of 2>\"], \"path\": \"<HOME>/.cursor/mcp.json\"}], \"reconnectNeeded\": true}\n",
+        "stderr": "Restart or reconnect the changed clients to load the change.\n",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": ".claude.json",
+      "mode": 416,
+      "text": "{\"mcpServers\": {\"sai-mcp\": {\"command\": \"<HOME>/bin/sai\", \"args\": [\"mcp\", \"serve\"], \"env\": {\"SAI_HOME\": \"<HOME>/pinned-profile\", \"FIXTURE_CREDENTIAL\": \"private-fixture-value-must-stay-in-client-config\"}}, \"other-server\": {\"url\": \"https://fixture.invalid/mcp\", \"headers\": {\"Authorization\": \"private-fixture-value-must-stay-in-client-config\"}}}}"
+    },
+    {
+      "path": ".codex",
+      "mode": 509
+    },
+    {
+      "path": ".codex/config.toml",
+      "mode": 416,
+      "text": "# Preserve the Codex comment\nunrelated.dotted = \"root value\"\n\n[mcp_servers.sai-mcp]\ncommand = \"<HOME>/bin/sai\" # Preserve the launcher comment\nargs = [\"mcp\", \"serve\"]\ndisabled_tools = [\"trade_open\"]\n\n[mcp_servers.sai-mcp.env]\nSAI_HOME = \"<HOME>/pinned-profile\"\nFIXTURE_CREDENTIAL = \"private-fixture-value-must-stay-in-client-config\"\n\n# Other server\n[mcp_servers.other-server]\nurl = \"https://fixture.invalid/mcp\"\nheaders = { Authorization = \"private-fixture-value-must-stay-in-client-config\" }\n"
+    },
+    {
+      "path": ".cursor",
+      "mode": 509
+    },
+    {
+      "path": ".cursor/mcp.json",
+      "mode": 416,
+      "text": "{\"mcpServers\": {\"sai-mcp\": {\"command\": \"<HOME>/bin/sai\", \"args\": [\"mcp\", \"serve\"], \"env\": {\"SAI_HOME\": \"<HOME>/pinned-profile\", \"FIXTURE_CREDENTIAL\": \"private-fixture-value-must-stay-in-client-config\"}}, \"other-server\": {\"url\": \"https://fixture.invalid/mcp\", \"headers\": {\"Authorization\": \"private-fixture-value-must-stay-in-client-config\"}}}}"
+    },
+    {
+      "path": "bin",
+      "mode": 509
+    },
+    {
+      "path": "bin/claude",
+      "mode": 493,
+      "client": true
+    },
+    {
+      "path": "bin/codex",
+      "mode": 493,
+      "client": true
+    },
+    {
+      "path": "bin/sai",
+      "mode": 493,
+      "client": true
+    },
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "mcp-uninstall-legacy",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

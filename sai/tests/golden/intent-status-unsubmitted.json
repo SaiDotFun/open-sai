@@ -1,0 +1,102 @@
+{
+  "http": [
+    {
+      "method": "POST",
+      "path": "<SCOPE>/query",
+      "headers": {},
+      "request": {
+        "query": "query($user:String!, $key:String) { userIntents(where:{user:$user, intentKey:$key}, limit:50) { intentKey kind lifecycleStep execActor evmAddress nibiAddress txHash execBlock execBlockTs errorCode errorMsg } }",
+        "variables": {
+          "user": "0x1111111111111111111111111111111111111111",
+          "key": "parity-close-7"
+        }
+      },
+      "status": 200,
+      "responseHeaders": [
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "response": "{\"data\": {\"userIntents\": []}}"
+    }
+  ],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "intent",
+        "status",
+        "0x1111111111111111111111111111111111111111",
+        "--key",
+        "parity-close-7"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"localStatus\": \"absent\", \"userIntents\": []}\n",
+        "stderr": "",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [
+    {
+      "sessions": [],
+      "ledger": true,
+      "accepted_blockers": false,
+      "disable_logs": false,
+      "malformed_expiry": null
+    }
+  ],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    },
+    {
+      "path": "sai/logs",
+      "mode": 448
+    },
+    {
+      "path": "sai/logs/.endpoint-key",
+      "mode": 384,
+      "bytes": "tI9wPHm1ku/4zg4/5helk9ug7sug53NQlHAIm4qsxGM="
+    },
+    {
+      "path": "sai/logs/.endpoint-key.lock",
+      "mode": 384,
+      "text": ""
+    },
+    {
+      "path": "sai/logs/.pruned",
+      "mode": 384,
+      "text": ""
+    },
+    {
+      "path": "sai/logs/cli-2026-12-11.jsonl",
+      "mode": 384,
+      "text": "{\"schema\":2,\"ts\":\"<CLOCK>\",\"level\":\"info\",\"event\":\"intent.reserved\",\"surface\":\"cli\",\"pid\":202,\"version\":\"0.4.0\",\"runId\":\"a434e620692c4ccda8b0b3f46f61446a\",\"seq\":1,\"intentKey\":\"parity-close-7\",\"kind\":\"CLOSE_POSITION\",\"status\":\"unknown\",\"addr\":\"0x1111111111111111111111111111111111111111\",\"tradeId\":\"7\",\"endpoint\":\"http://<HTTP>\",\"endpointId\":\"h1_facb83309aab75c042ea1f46635640a1814252f37e8acde98d89f674f612512d\"}\n"
+    },
+    {
+      "path": "sai/trader",
+      "mode": 448
+    },
+    {
+      "path": "sai/trader/intents.sqlite3",
+      "mode": 384,
+      "sql": "BEGIN TRANSACTION;\nCREATE TABLE intents (id TEXT PRIMARY KEY, endpoint TEXT NOT NULL, account TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, entity TEXT NOT NULL DEFAULT '', created_at REAL, keeper_status TEXT);\nINSERT INTO \"intents\" VALUES('parity-close-7','http://<HTTP><SCOPE>/query','0x1111111111111111111111111111111111111111','CLOSE_POSITION','unknown','7',946684800.0,NULL);\nCOMMIT;\nPRAGMA user_version=1;"
+    }
+  ],
+  "initialSeeds": 1,
+  "wire": [
+    "userIntents"
+  ],
+  "case": "intent-status-unsubmitted",
+  "scenario": "absent",
+  "keeperPath": "/query"
+}

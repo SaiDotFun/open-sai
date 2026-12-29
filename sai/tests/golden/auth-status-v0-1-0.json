@@ -1,0 +1,48 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "auth",
+        "status"
+      ],
+      "env": {
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"addr\": \"0x1111111111111111111111111111111111111111\", \"expiresAt\": \"2099-01-01T01:00:00Z\", \"endpoint\": \"http://127.0.0.1:1\"}\n",
+        "stderr": "",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    },
+    {
+      "path": "sai/config.toml",
+      "mode": 384,
+      "text": "# Sai CLI and MCP server settings.\n#\n# `sai config set KEY VALUE` and `sai config unset KEY` edit this file\n# and keep its comments. A commented-out key is unset and shows its\n# default. Each setting comes from the first of: command-line flag,\n# environment variable, this file, built-in mainnet default.\n# `sai config list` shows each value and where it came from.\n\n[keeper]\n# Sai Keeper GraphQL HTTP endpoint for queries and trading intents.\n# Flag: --endpoint. Environment: SAI_ENDPOINT.\nendpoint = \"http://127.0.0.1:1/query\"\n\n# Keeper WebSocket endpoint for balances and live feeds. Unset derives it from\n# keeper.endpoint (https becomes wss). A value here is ignored when\n# keeper.endpoint comes from a flag or environment variable, so the two always\n# point at one Keeper.\n# Flag: --ws-endpoint. Environment: SAI_WS_ENDPOINT.\n# ws_endpoint = \"wss://sai-keeper.nibiru.fi/query\"\n\n[lcd]\n# Nibiru REST (LCD) endpoint that margin and partial-close quotes read exact\n# contract state from.\n# Flag: --lcd-endpoint. Environment: SAI_LCD_ENDPOINT.\n# endpoint = \"https://lcd.nibiru.fi\"\n\n[update]\n# Install newer sai releases automatically. false means notify only.\n# Environment: SAI_UPDATE_AUTO.\n# auto = true\n\n[logs]\n# Record commands, MCP tool calls, Keeper requests, and intent status changes\n# as JSON lines under $SAI_HOME/logs. The session token is never written.\n# false writes nothing.\n# Environment: SAI_LOG.\n# enabled = true\n\n# Days of log files to keep, counting today. Older files are deleted, at most\n# once a day.\n# Environment: SAI_LOG_KEEP_DAYS.\n# keep_days = 14\n"
+    },
+    {
+      "path": "sai/trader",
+      "mode": 448
+    },
+    {
+      "path": "sai/trader/sessions.json",
+      "mode": 384,
+      "text": "{\"version\": 3, \"nonce\": \"leEJLTXliks8K/33\", \"ciphertext\": \"RUtJNJvnfq5N9rBBbLzHOWDZ18DMG+zLf8xQlaMQMRnZ/lzCD6/QKRgrPqb3oNZECL9Dl6iC32CLqUuSUa40c8HLmvDOpMCXUXBSKtjsJiio7kXvUM2t8heZy/WhXGgydAfdBO0sWVXgeO196njh9uxXOPThBaFZ5b7yu5EnnwfKRMAOqXzoC/HPBSRHfrZDsfIwR0ydjtFg02wxpcIFnEJdus8G/JAF8ufm1Mot4nFo+lQth8jLoJ1TzF3nISI4j9Gx6x2jCdcTo2ZjK9eRQDCwNWwB13RuJAXQ2zeOWQIx+kCnimxbXdAHNydMsi3nuNtx/JQ9QaEF0+ID9nPNLxcRpHdAxLtMiMXXowuqL9G0NOjoj1DIqnyceoRQJnXCDeyLEC5i9SXEQgM0Kx54bH6k12eE0A==\"}"
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "auth-status-v0-1-0",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

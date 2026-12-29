@@ -19,25 +19,12 @@ for the current release.
   [#226](https://github.com/SaiDotFun/open-sai/pull/226),
   [#232](https://github.com/SaiDotFun/open-sai/pull/232),
   [#238](https://github.com/SaiDotFun/open-sai/pull/238)
-- On Windows, `sai update` stays on 0.1.3 because native Sai does not run
-  on Windows ([#260](https://github.com/SaiDotFun/open-sai/issues/260)).
-  Run the managed installer to install the full Python CLI instead:
-
-  ```console
-  uv run https://raw.githubusercontent.com/SaiDotFun/open-sai/sai-cli/v0.2.0/scripts/install.py --full-python --version 0.2.0
-  ```
-
-- If uv installed Sai from Git, uninstall the `sai-cli` tool, use the
-  [managed installer](https://github.com/SaiDotFun/open-sai/blob/sai-cli/v0.2.0/README.md#trader-cli)
-  with `--version 0.1.3` or `--version 0.1.4`, then run `sai update`. Your Sai profile stays in place.
-- The standard `sai-cli` wheel is a small launcher that downloads and runs
-  the matching native binary. The full Python wheel and source package are
-  inside `sai-cli-0.2.0-full-python.zip`. Windows runs full Python.
-  To keep using Python on Linux or macOS, use the
-  [managed installer](https://github.com/SaiDotFun/open-sai/blob/sai-cli/v0.2.0/README.md#trader-cli)
-  with `--full-python --version 0.2.0`.
-  [#227](https://github.com/SaiDotFun/open-sai/pull/227),
-  [#246](https://github.com/SaiDotFun/open-sai/pull/246)
+- Windows used the legacy distribution in 0.2.0. The native Windows
+  archive shipped in 0.4.0. See the current install guide above to upgrade.
+  [#260](https://github.com/SaiDotFun/open-sai/issues/260)
+- On Linux and macOS, the standard `sai-cli` wheel downloads and runs the
+  matching native binary. The switch keeps the existing Sai profile.
+  [#227](https://github.com/SaiDotFun/open-sai/pull/227)
 
 ## Trade Previews and Order Entry
 

@@ -1,4 +1,4 @@
-"""Check that a release tag names the version in pyproject.toml.
+"""Check that a release tag names the version in the Cargo workspace and shim.
 
 The release workflow runs this before it builds anything, so a tag pushed
 without its version bump fails instead of publishing a mislabeled release.
@@ -21,12 +21,9 @@ import subprocess
 import sys
 import tomllib
 from pathlib import Path
-from typing import Literal
 
 ROOT = Path(__file__).resolve().parents[1]
 TAG_PREFIX = "sai-cli/v"
-MODE_TRAILER = "Sai-Release-Mode"
-PYTHON_ONLY_TRAILER = f"{MODE_TRAILER}: python-only"
 # sai-cli/vMAJOR.MINOR.PATCH, or a pre-release such as sai-cli/v0.2.0-rc.1.
 # Numbers have no leading zero: packaging turns 0.01.0 into 0.1.0, so the
 # wheel of such a tag would not be where the tag says.
@@ -34,11 +31,6 @@ NUMBER = r"(0|[1-9]\d*)"
 TAG = re.compile(
     rf"^{re.escape(TAG_PREFIX)}{NUMBER}\.{NUMBER}\.{NUMBER}(-rc\.{NUMBER})?$"
 )
-
-
-def pyproject_version(root: Path = ROOT) -> str:
-    with (root / "pyproject.toml").open("rb") as handle:
-        return tomllib.load(handle)["project"]["version"]
 
 
 def tag_for(version: str) -> str:
@@ -51,7 +43,7 @@ def tag_error(tag: str, version: str) -> str | None:
     if not TAG.match(tag):
         return f"tag {tag!r} is not {TAG_PREFIX}X.Y.Z or {TAG_PREFIX}X.Y.Z-rc.N"
     if tag != tag_for(version):
-        return f"tag {tag} does not match pyproject.toml version {version}"
+        return f"tag {tag} does not match the Cargo and shim version {version}"
     return None
 
 
@@ -66,39 +58,10 @@ def native_versions(root: Path = ROOT) -> tuple[str, str]:
     return cargo_version, shim_version
 
 
-def check_tag(tag: str, native_version: str, python_version: str) -> None:
-    """Require a release tag to match the full Python package and native distribution."""
-    if error := tag_error(tag, python_version):
+def check_tag(tag: str, version: str) -> None:
+    """Require a valid tag matching the native distribution version."""
+    if error := tag_error(tag, version):
         raise ValueError(error)
-    if tag != tag_for(native_version):
-        raise ValueError(
-            f"tag {tag} does not match the Cargo and shim version {native_version}"
-        )
-
-
-def tag_mode(tag: str, root: Path = ROOT) -> Literal["native", "python-only"]:
-    """Only an annotated tag can opt in to Python-only publication."""
-    ref = f"refs/tags/{tag}"
-
-    def git(*args: str) -> str:
-        return subprocess.run(
-            ["git", "-C", str(root), *args],
-            capture_output=True,
-            check=True,
-            text=True,
-            timeout=60,
-        ).stdout.strip()
-
-    if git("cat-file", "-t", ref) != "tag":
-        return "native"
-    trailer = git(
-        "for-each-ref", f"--format=%(trailers:key={MODE_TRAILER},unfold)", ref
-    )
-    if not trailer:
-        return "native"
-    if trailer == PYTHON_ONLY_TRAILER:
-        return "python-only"
-    raise ValueError(f"invalid {MODE_TRAILER} trailer on {tag}")
 
 
 def tag_refs(listing: str) -> dict[str, str]:
@@ -158,9 +121,6 @@ def main(argv: list[str]) -> int:
     parser.add_argument(
         "--tag-object", help="also require this exact remote tag object"
     )
-    parser.add_argument(
-        "--print-mode", action="store_true", help="print the local tag mode"
-    )
     try:
         args = parser.parse_args(argv)
     except SystemExit:
@@ -172,7 +132,11 @@ def main(argv: list[str]) -> int:
         print("error: --tag-object requires --built and --remote", file=sys.stderr)
         return 2
     tag = args.tag
-    error = tag_error(tag, pyproject_version())
+    try:
+        version, _ = native_versions(ROOT)
+        error = tag_error(tag, version)
+    except (KeyError, OSError, TypeError, ValueError) as exc:
+        error = str(exc)
     if error is None and args.built:
         try:
             error = remote_tag_error(
@@ -183,16 +147,12 @@ def main(argv: list[str]) -> int:
     if error:
         print(f"error: {error}", file=sys.stderr)
         return 1
-    if args.print_mode:
-        try:
-            print(tag_mode(tag, ROOT))
-        except (subprocess.SubprocessError, OSError, ValueError) as exc:
-            print(f"error: {exc}", file=sys.stderr)
-            return 1
-    elif args.built:
-        print(f"{tag} matches pyproject.toml and the remote tag is {args.built[:12]}")
+    if args.built:
+        print(
+            f"{tag} matches the Cargo and shim version and the remote tag is {args.built[:12]}"
+        )
     else:
-        print(f"{tag} matches pyproject.toml")
+        print(f"{tag} matches the Cargo and shim version")
     return 0
 
 

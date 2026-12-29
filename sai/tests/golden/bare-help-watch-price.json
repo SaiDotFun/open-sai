@@ -1,0 +1,51 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "watch",
+        "price"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "",
+        "stderr": "{\"error\":{\"code\":\"INVALID_REQUEST\",\"message\":\"Missing argument 'TOKEN_ID'.\",\"retryable\":false}}\n",
+        "exit": 2
+      }
+    },
+    {
+      "args": [
+        "watch",
+        "price",
+        "--help"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "Usage: sai watch price [OPTIONS] TOKEN_ID\n\n  Follow the current price of TOKEN_ID.\n\nOptions:\n  --ws-endpoint TEXT\n  --help              Show this message and exit.\n\nOutput is JSONL. Watch errors use stderr. --text is unavailable.\n",
+        "stderr": "",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "bare-help-watch-price",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

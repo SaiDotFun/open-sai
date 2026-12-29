@@ -1,0 +1,41 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "config",
+        "get",
+        "update.auto"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"key\": \"update.auto\", \"value\": true, \"source\": \"file\"}\n",
+        "stderr": "",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    },
+    {
+      "path": "sai/config.toml",
+      "mode": 384,
+      "text": "# Keep this comment when editing\n[update]\nauto   =  true # Keep this inline comment\n\n[logs]\nkeep_days  =  3\n"
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "config-get-file",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

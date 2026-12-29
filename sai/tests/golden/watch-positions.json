@@ -1,0 +1,61 @@
+{
+  "http": [],
+  "ws": [
+    {
+      "path": "<SCOPE>/query",
+      "steps": [
+        {
+          "receive": "{\"type\":\"connection_init\"}"
+        },
+        {
+          "send": "{\"type\": \"connection_ack\"}"
+        },
+        {
+          "receive": "{\"id\":\"1\",\"type\":\"subscribe\",\"payload\":{\"query\":\"subscription($user:String!) { perpTrades(where:{trader:$user}) { id trader isOpen isLong tradeType leverage openPrice tp sl } }\",\"variables\":{\"user\":\"0x1111111111111111111111111111111111111111\"}}}"
+        },
+        {
+          "send": "{\"id\": \"1\", \"type\": \"next\", \"payload\": {\"data\": {\"perpTrades\": [{\"id\": 7, \"trader\": \"nibi1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3kcnmmu\", \"isOpen\": true, \"isLong\": true, \"tradeType\": \"trade\", \"collateralAmount\": 10000000, \"leverage\": 2.0, \"openPrice\": 100.0, \"tp\": null, \"sl\": null, \"state\": {\"liquidationPrice\": 50.0, \"pnlCollateral\": 0.0, \"pnlPct\": 0.0, \"positionValue\": 10000000.0}, \"perpBorrowing\": {\"marketId\": 3, \"baseToken\": {\"symbol\": \"BTC\"}, \"collateralToken\": {\"symbol\": \"USDC\"}}}]}}}"
+        },
+        {
+          "send": "{\"id\": \"1\", \"type\": \"complete\"}"
+        }
+      ],
+      "protocol": "graphql-transport-ws"
+    }
+  ],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "watch",
+        "positions",
+        "0x1111111111111111111111111111111111111111"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"data\":{\"perpTrades\":[{\"id\":7,\"trader\":\"nibi1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3kcnmmu\",\"isOpen\":true,\"isLong\":true,\"tradeType\":\"trade\",\"collateralAmount\":10000000,\"leverage\":2.0,\"openPrice\":100.0,\"tp\":null,\"sl\":null,\"state\":{\"liquidationPrice\":50.0,\"pnlCollateral\":0.0,\"pnlPct\":0.0,\"positionValue\":10000000.0},\"perpBorrowing\":{\"marketId\":3,\"baseToken\":{\"symbol\":\"BTC\"},\"collateralToken\":{\"symbol\":\"USDC\"}}}]}}\n",
+        "stderr": "Connected; waiting for current snapshot\n{\"error\":{\"code\":\"STREAM_ERROR\",\"message\":\"Keeper subscription ended\",\"retryable\":false}}\n",
+        "exit": 1
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [
+    "ws:init",
+    "ws:perpTrades"
+  ],
+  "case": "watch-positions",
+  "scenario": "watch",
+  "keeperPath": "/query"
+}

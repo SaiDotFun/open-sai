@@ -656,8 +656,7 @@ mod tests {
 
     #[test]
     fn canonical_bytes_and_digests_match_the_python_reference() {
-        let data: Value =
-            serde_json::from_str(include_str!("../../../tests/parity/trade_digest.json")).unwrap();
+        let data: Value = serde_json::from_str(include_str!("fixtures/trade_digest.json")).unwrap();
         for case in data["cases"].as_array().unwrap() {
             let input = &case["preview"];
             let intent = &input["intent"];

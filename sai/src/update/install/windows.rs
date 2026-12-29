@@ -320,7 +320,7 @@ fn extract(asset: &[u8], destination: &Path) -> io::Result<()> {
         ));
     }
     let mut entry = archive.by_index(0)?;
-    if entry.name() != "sai.exe"
+    if entry.name()? != "sai.exe"
         || !entry.is_file()
         || entry.is_symlink()
         || !(1..=MAX_BINARY).contains(&entry.size())

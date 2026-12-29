@@ -199,10 +199,7 @@ impl SaiMcp {
         if name.starts_with("paper_") {
             return Ok(self.paper_tool(name, args).await);
         }
-        let addr = args
-            .get("addr")
-            .and_then(Value::as_str)
-            .filter(|addr| !addr.is_empty());
+        let addr = args.get("addr").and_then(Value::as_str);
         let storage = Storage::new(&self.env.home);
         let endpoint = self.settings.endpoint();
         let events = self.events().with_tool(name, call_id);
@@ -214,17 +211,17 @@ impl SaiMcp {
             "market_list" => keeper::MARKETS,
             "market_prices" => keeper::PRICES,
             "mcp_info" => return self.info(&storage).await,
-            "intent_wait" => return self.wait_for_intent(args, call_id).await,
-            "logs_intent" => return self.logs_intent(args).await,
-            "account_overview" => {
+            "intent_wait" => {
                 return self
-                    .account_overview(args.get("addr").and_then(Value::as_str), call_id)
+                    .wait_for_intent(args, call_id, tokio::time::Instant::now())
                     .await;
             }
+            "logs_intent" => return self.logs_intent(args).await,
+            "account_overview" => {
+                return self.account_overview(addr, call_id).await;
+            }
             "auth_list" | "auth_status" | "auth_use" => {
-                return self
-                    .auth(name, args.get("addr").and_then(Value::as_str), call_id)
-                    .await;
+                return self.auth(name, addr, call_id).await;
             }
             _ => {
                 let Some(read) = AccountRead::named(name) else {
@@ -233,6 +230,11 @@ impl SaiMcp {
                         "code": "NOT_IMPLEMENTED",
                     }));
                 };
+                // Agents often send an empty optional field, which means the active account.
+                let addr = addr.filter(|addr| !addr.is_empty());
+                if let Some(addr) = addr {
+                    keeper::validate_account(addr)?;
+                }
                 let mut account = session::resolve_addr(&storage, endpoint, addr)?;
                 let addr = account["addr"].as_str().expect("resolved account address");
                 let data = match read {
@@ -366,8 +368,8 @@ impl SaiMcp {
         &self,
         args: &Map<String, Value>,
         call_id: &str,
+        started: tokio::time::Instant,
     ) -> Result<Value, SaiError> {
-        let started = Instant::now();
         let seconds = args
             .get("timeout")
             .and_then(validation::float_value)
@@ -380,15 +382,18 @@ impl SaiMcp {
         let addr = args.get("addr").and_then(Value::as_str).map(str::to_owned);
         // Waits hold their worker between polls. Size their pool to stdio admission
         // so a long wait cannot delay a short one or take an intent_status worker.
-        let remaining = timeout.saturating_sub(started.elapsed());
-        let slot =
-            match tokio::time::timeout(remaining, self.wait_slots.clone().acquire_owned()).await {
-                Ok(slot) => slot.map_err(|_| SaiError::internal())?,
-                // Admission expired before the worker could resolve an account.
-                Err(_) => {
-                    return Ok(wait_result(Map::new(), wait::unknown_result(&key)));
-                }
-            };
+        let slot = match tokio::time::timeout_at(
+            started + timeout,
+            self.wait_slots.clone().acquire_owned(),
+        )
+        .await
+        {
+            Ok(slot) => slot.map_err(|_| SaiError::internal())?,
+            // Admission expired before the worker could resolve an account.
+            Err(_) => {
+                return Ok(wait_result(Map::new(), wait::unknown_result(&key)));
+            }
+        };
         let home = self.env.home.clone();
         let endpoint = self.settings.endpoint().to_owned();
         let writer = self.writer.clone();
@@ -433,7 +438,7 @@ impl SaiMcp {
                             &endpoint,
                             addr,
                             &key,
-                            wait::WaitOptions { timeout, started, remember_fill: None },
+                            wait::WaitOptions { timeout, started: started.into_std(), remember_fill: None },
                             &storage,
                             events,
                         )
@@ -856,7 +861,11 @@ mod tests {
             .build()
             .unwrap();
         let result = runtime
-            .block_on(server.wait_for_intent(args.as_object().unwrap(), "fixture-call"))
+            .block_on(server.wait_for_intent(
+                args.as_object().unwrap(),
+                "fixture-call",
+                tokio::time::Instant::now(),
+            ))
             .unwrap();
         assert_eq!(result["code"], "OUTCOME_UNKNOWN");
         assert_eq!(result["intentKey"], "fixture-wait");
@@ -917,13 +926,24 @@ mod tests {
             if let Some(timeout) = timeout {
                 args.insert("timeout".into(), timeout);
             }
-            let (result, elapsed) = runtime.block_on(async {
+            runtime.block_on(async {
                 let started = tokio::time::Instant::now();
-                let result = server.wait_for_intent(&args, "fixture-call").await;
-                (result.unwrap(), started.elapsed())
+                // Include time already spent before the permit request.
+                tokio::time::advance(Duration::from_millis(125)).await;
+                let remaining = Duration::from_secs(waited) - started.elapsed();
+                let queued = tokio::time::Instant::now();
+                let result = server
+                    .wait_for_intent(&args, "fixture-call", started)
+                    .await
+                    .unwrap();
+                assert_eq!(result["code"], "OUTCOME_UNKNOWN");
+                let elapsed = queued.elapsed();
+                // Tokio rounds timer deadlines to the next millisecond.
+                assert!(
+                    (remaining..=remaining + Duration::from_millis(1)).contains(&elapsed),
+                    "timeout {args:?}, expected {remaining:?}, waited {elapsed:?}"
+                );
             });
-            assert_eq!(result["code"], "OUTCOME_UNKNOWN");
-            assert_eq!(elapsed.as_secs(), waited, "timeout {args:?}");
         }
     }
 

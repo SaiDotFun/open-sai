@@ -87,8 +87,8 @@ impl PositionServer {
         let stopped = Arc::clone(&stop);
         let worker = thread::spawn(move || {
             while !stopped.load(Ordering::Relaxed) {
-                let mut stream = match listener.accept() {
-                    Ok((stream, _)) => stream,
+                let mut stream = match crate::loopback::accept(&listener) {
+                    Ok(stream) => stream,
                     Err(error) if error.kind() == ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(1));
                         continue;
@@ -986,10 +986,8 @@ async fn unreadable_staleness_limit_leaves_the_estimate_unavailable() {
 
 #[tokio::test]
 async fn basic_trade_confirmation_checks_live_chain_and_contract() {
-    let fixture: Value = serde_json::from_str(include_str!(
-        "../../../tests/parity/route_trade_digest.json"
-    ))
-    .unwrap();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/route_trade_digest.json")).unwrap();
     for (index, preview) in [
         market_open(),
         close_preview("7", false).unwrap(),

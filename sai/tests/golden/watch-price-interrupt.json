@@ -1,0 +1,59 @@
+{
+  "http": [],
+  "ws": [
+    {
+      "path": "<SCOPE>/query",
+      "steps": [
+        {
+          "receive": "{\"type\":\"connection_init\"}"
+        },
+        {
+          "send": "{\"type\": \"connection_ack\"}"
+        },
+        {
+          "receive": "{\"id\":\"1\",\"type\":\"subscribe\",\"payload\":{\"query\":\"subscription($id:Int!) { tokenPricesUsd(where:{tokenId:$id}) { priceUsd token { id symbol } lastUpdatedBlock { block block_ts } } }\",\"variables\":{\"id\":3}}}"
+        },
+        {
+          "send": "{\"id\": \"1\", \"type\": \"next\", \"payload\": {\"data\": {\"tokenPricesUsd\": [{\"priceUsd\": 68624.01, \"token\": {\"id\": 3, \"symbol\": \"BTC\"}, \"lastUpdatedBlock\": {\"block\": 49548843, \"block_ts\": \"1970-01-01T00:00:00Z\"}}]}}}"
+        }
+      ],
+      "protocol": "graphql-transport-ws"
+    }
+  ],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "watch",
+        "price",
+        "+0_3"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "interrupt": 1,
+      "output": {
+        "stdout": "{\"data\":{\"tokenPricesUsd\":[{\"priceUsd\":68624.01,\"token\":{\"id\":3,\"symbol\":\"BTC\"},\"lastUpdatedBlock\":{\"block\":49548843,\"block_ts\":\"1970-01-01T00:00:00Z\"}}]}}\n",
+        "stderr": "Connected; waiting for current snapshot\n\n{\"error\":{\"code\":\"INVALID_REQUEST\",\"message\":\"Aborted\",\"retryable\":false}}\n",
+        "exit": 1
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [
+    "ws:init",
+    "ws:tokenPricesUsd"
+  ],
+  "case": "watch-price-interrupt",
+  "scenario": "watch-idle",
+  "keeperPath": "/query"
+}

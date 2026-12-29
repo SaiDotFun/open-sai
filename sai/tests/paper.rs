@@ -613,7 +613,7 @@ fn paper_reset_maps_market_one_to_eth_token_four() {
     let run = seed_reset(&paths, "1", 1500.0, 2.0, 0.0);
     write_tape(&paths, &[(1, "USDC", 1.0008), (4, "ETH", 1464.0)]);
 
-    let response = include_str!("../../cli/sai_cli/tests/fixtures/mainnet_markets_http.json");
+    let response = include_str!("fixtures/mainnet_markets_http.json");
     let (endpoint, server) = serve_market_catalog(response);
     json(path, &["--endpoint", &endpoint, "paper", "reset"]);
     let book = fold(&read(&paths).unwrap());
@@ -673,7 +673,7 @@ fn serve_market_catalog(response: &'static str) -> (String, std::thread::JoinHan
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let endpoint = format!("http://{}/query", listener.local_addr().unwrap());
     let server = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
+        let mut stream = crate::loopback::accept(&listener).unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(3)))
             .unwrap();
@@ -798,3 +798,6 @@ fn paper_concurrent_withdrawals_cannot_spend_the_same_cash() {
         30.0
     );
 }
+
+#[path = "../../sai-core/tests/support/loopback.rs"]
+mod loopback;

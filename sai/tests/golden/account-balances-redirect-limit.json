@@ -1,0 +1,98 @@
+{
+  "http": [],
+  "ws": [
+    {
+      "path": "<SCOPE>/query",
+      "steps": [],
+      "redirect": "<SCOPE>/query"
+    },
+    {
+      "path": "<SCOPE>/query",
+      "steps": [],
+      "redirect": "<SCOPE>/query"
+    },
+    {
+      "path": "<SCOPE>/query",
+      "steps": [],
+      "redirect": "<SCOPE>/query"
+    },
+    {
+      "path": "<SCOPE>/query",
+      "steps": [],
+      "redirect": "<SCOPE>/query"
+    },
+    {
+      "path": "<SCOPE>/query",
+      "steps": [],
+      "redirect": "<SCOPE>/query"
+    },
+    {
+      "path": "<SCOPE>/query",
+      "steps": [],
+      "redirect": "<SCOPE>/query"
+    },
+    {
+      "path": "<SCOPE>/query",
+      "steps": [],
+      "redirect": "<SCOPE>/query"
+    },
+    {
+      "path": "<SCOPE>/query",
+      "steps": [],
+      "redirect": "<SCOPE>/query"
+    },
+    {
+      "path": "<SCOPE>/query",
+      "steps": [],
+      "redirect": "<SCOPE>/query"
+    },
+    {
+      "path": "<SCOPE>/query",
+      "steps": [],
+      "redirect": "<SCOPE>/query"
+    }
+  ],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "account",
+        "balances",
+        "0x1111111111111111111111111111111111111111"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"error\":{\"code\":\"STREAM_ERROR\",\"message\":\"Could not read balance snapshot\",\"retryable\":false}}\n",
+        "stderr": "",
+        "exit": 1
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [
+    "ws:redirect",
+    "ws:redirect",
+    "ws:redirect",
+    "ws:redirect",
+    "ws:redirect",
+    "ws:redirect",
+    "ws:redirect",
+    "ws:redirect",
+    "ws:redirect",
+    "ws:redirect"
+  ],
+  "case": "account-balances-redirect-limit",
+  "scenario": "ws-redirect-limit",
+  "keeperPath": "/query"
+}

@@ -1,0 +1,35 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "auth",
+        "status"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"error\":{\"code\":\"SIGNED_OUT\",\"message\":\"No Sai session; run `sai auth import` or `sai auth login NAME`\",\"retryable\":false,\"hint\":\"sai --endpoint \\\"${SAI_RECONCILE_ENDPOINT:?Set SAI_RECONCILE_ENDPOINT to the original Keeper URL at http://<HTTP>}\\\" auth login NAME\"}}\n",
+        "stderr": "",
+        "exit": 6
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "auth-status-signed-out",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

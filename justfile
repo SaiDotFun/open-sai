@@ -3,37 +3,30 @@
 list:
     @just --list
 
-install:
-    uv sync --all-groups
-
-test:
-    uv run pytest
-
-# Compare the Python CLI with SAI_PARITY_BIN, or run the Python self-check
-parity:
-    @uv run python tests/parity/parity.py
-
-check:
-    uv run ruff check .
-    uv run ruff format --check .
-    uv run ty check cli/sai_cli
-
 # Build the Rust workspace in debug mode
 rust-build:
     cargo build --locked --workspace
 
-# Run the Rust workspace tests
-rust-test:
-    cargo test --locked --workspace
+# Run Nextest and doctests. Linux updater tests need uv and zip on PATH and /usr/bin/python3.
+test:
+    cargo nextest run --locked --workspace
+    cargo test --locked --workspace --doc
 
-# Build the wheel and sdist and check that both ship the real skill directory
-build-check:
-    uv run python scripts/check_dist.py
+alias rust-test := test
+
+# Check formatting and lint every Rust target
+check:
+    cargo fmt --all --check -- --config-path /dev/null
+    cargo clippy --locked --workspace --all-targets -- -D warnings
+
+# Lint installer and release scripts
+lint:
+    uvx ruff check scripts
 
 # Tag main as sai-cli/vVERSION and push it; dry run unless given --run
 release VERSION *FLAGS:
-    uv run python scripts/release.py {{VERSION}} {{FLAGS}}
+    python3 scripts/release.py {{VERSION}} {{FLAGS}}
 
 # Copy the sai skill from jiyuu into skills/sai; dry run unless given --run
 sync-skill *FLAGS:
-    uv run python scripts/sync_skill.py {{FLAGS}}
+    python3 scripts/sync_skill.py {{FLAGS}}

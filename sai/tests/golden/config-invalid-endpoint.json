@@ -1,0 +1,42 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "config",
+        "set",
+        "keeper.endpoint",
+        "https://[::1]suffix/path"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"error\":{\"code\":\"INVALID_REQUEST\",\"message\":\"Invalid value for keeper.endpoint: expected a URL starting with https:// or http://. Valid keys: keeper.endpoint, keeper.ws_endpoint, lcd.endpoint, update.auto, logs.enabled, logs.keep_days\",\"retryable\":false}}\n",
+        "stderr": "",
+        "exit": 2
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    },
+    {
+      "path": "sai/config.toml",
+      "mode": 384,
+      "text": "[logs]\nenabled = false\n"
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "config-invalid-endpoint",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

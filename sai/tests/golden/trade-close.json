@@ -1,0 +1,37 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "trade",
+        "close",
+        "7",
+        "--dry-run"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "{\"addr\": null, \"dryRun\": true, \"intent\": {\"kind\": \"CLOSE_POSITION\", \"target\": {\"userTradeId\": \"7\"}, \"body\": {}}, \"estimates\": {\"execution\": {\"status\": \"unavailable\", \"reason\": \"Cannot verify the position and Perp liquidation inputs at one block.\"}, \"fees\": {\"status\": \"unavailable\", \"reason\": \"Cannot verify the position and Perp liquidation inputs at one block.\"}, \"liquidationPrice\": {\"status\": \"not_applicable\", \"reason\": \"A full close leaves no position.\"}, \"worstCaseFill\": {\"status\": \"unbounded\", \"reason\": \"This Keeper intent carries no slippage limit.\"}}}\n",
+        "stderr": "",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "trade-close",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

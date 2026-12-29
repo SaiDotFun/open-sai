@@ -1,0 +1,51 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "watch",
+        "balances"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "",
+        "stderr": "{\"error\":{\"code\":\"INVALID_REQUEST\",\"message\":\"Missing argument 'ADDR'.\",\"retryable\":false}}\n",
+        "exit": 2
+      }
+    },
+    {
+      "args": [
+        "watch",
+        "balances",
+        "--help"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "Usage: sai watch balances [OPTIONS] ADDR\n\n  Follow balances, preserving Sai deposit and credit labels.\n\nOptions:\n  --ws-endpoint TEXT\n  --help              Show this message and exit.\n\nOutput is JSONL. Watch errors use stderr. --text is unavailable.\n",
+        "stderr": "",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "bare-help-watch-balances",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

@@ -1,0 +1,33 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "watch"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
+      },
+      "output": {
+        "stdout": "",
+        "stderr": "Usage: sai watch [OPTIONS] COMMAND [ARGS]...\nTry 'sai watch --help' for help.\n\nError: Usage: sai watch [OPTIONS] COMMAND [ARGS]...\n\n  Stream live Keeper updates as JSON lines.\n\nOptions:\n  --help  Show this message and exit.\n\nCommands:\n  balances   Follow balances, preserving Sai deposit and credit labels.\n  positions  Follow position snapshots for ADDR until interrupted.\n  price      Follow the current price of TOKEN_ID.\n",
+        "exit": 2
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "watch-bare",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

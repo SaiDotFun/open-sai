@@ -224,10 +224,8 @@ mod tests {
 
     #[test]
     fn position_update_confirmation_matches_python_route_digest() {
-        let fixture: Value = serde_json::from_str(include_str!(
-            "../../../tests/parity/position_update_digest.json"
-        ))
-        .unwrap();
+        let fixture: Value =
+            serde_json::from_str(include_str!("fixtures/position_update_digest.json")).unwrap();
         for case in fixture["cases"].as_array().unwrap() {
             let expected = &case["preview"];
             let addr = expected["addr"].as_str().unwrap();

@@ -1,0 +1,64 @@
+{
+  "http": [],
+  "ws": [],
+  "actions": [
+    {
+      "args": [
+        "--json",
+        "mcp",
+        "install",
+        "--all"
+      ],
+      "env": {
+        "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
+        "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
+        "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>",
+        "CODEX_HOME": "<HOME>/.codex"
+      },
+      "output": {
+        "stdout": "{\"results\": [{\"client\": \"claude\", \"action\": \"added\", \"scope\": \"user\", \"command\": [\"<PATH-SAI>\", \"mcp\", \"serve\"], \"argv\": [[\"<HOME>/bin/claude\", \"mcp\", \"add\", \"--scope\", \"user\", \"sai\", \"--env=SAI_HOME=[redacted]\", \"--\", \"<PATH-SAI>\", \"mcp\", \"serve\"]]}, {\"client\": \"codex\", \"action\": \"added\", \"scope\": \"user\", \"command\": [\"<PATH-SAI>\", \"mcp\", \"serve\"], \"path\": \"<HOME>/.codex/config.toml\"}, {\"client\": \"cursor\", \"action\": \"added\", \"scope\": \"user\", \"command\": [\"<PATH-SAI>\", \"mcp\", \"serve\"], \"path\": \"<HOME>/.cursor/mcp.json\"}], \"reconnectNeeded\": true}\n",
+        "stderr": "The `sai` on PATH (<PATH-SAI>) is a different install than the one running (<BIN>); clients get the one on PATH.\nRestart or reconnect the changed clients to load the change.\nYou may need to enable sai in Cursor under Cursor Settings > MCP.\n",
+        "exit": 0
+      }
+    }
+  ],
+  "seeds": [],
+  "files": [
+    {
+      "path": ".codex",
+      "mode": 509
+    },
+    {
+      "path": ".cursor",
+      "mode": 509
+    },
+    {
+      "path": "bin",
+      "mode": 509
+    },
+    {
+      "path": "bin/claude",
+      "mode": 493,
+      "client": true
+    },
+    {
+      "path": "bin/codex",
+      "mode": 493,
+      "client": true
+    },
+    {
+      "path": "bin/sai",
+      "mode": 493,
+      "client": true
+    },
+    {
+      "path": "sai",
+      "mode": 448
+    }
+  ],
+  "initialSeeds": 0,
+  "wire": [],
+  "case": "mcp-install-all",
+  "scenario": "normal",
+  "keeperPath": "/query"
+}

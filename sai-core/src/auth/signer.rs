@@ -341,3 +341,25 @@ fn write_challenge(path: &Path, typed: &Value) -> io::Result<()> {
     let file = crate::files::windows::create_private(path)?;
     serde_json::to_writer(file, typed).map_err(io::Error::other)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn wallet_selection_requires_an_explicit_match_when_names_collide() {
+        let a = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let b = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        let output = format!(
+            "noise {{}}\n{{\"address\":\"{a}\",\"cast\":{{\"state\":\"name-conflict\"}}}}\n"
+        );
+        let wallet = parse_wallet(&output).unwrap();
+        assert_eq!(wallet.addr, a);
+        assert!(wallet.state_hint("local").contains("rename"));
+        assert!(parse_wallet(r#"{"address":"invalid"}"#).is_none());
+        assert!(checked_address(a, Some(b)).is_err());
+        for expected in [None, Some(a), Some("other")] {
+            assert!(chosen_keystore("local", &wallet, b, expected).is_err());
+        }
+        assert_eq!(chosen_keystore("local", &wallet, b, Some(b)).unwrap(), b);
+    }
+}
