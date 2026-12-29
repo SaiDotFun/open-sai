@@ -349,7 +349,7 @@ async fn hold_response(
     headers_sent: oneshot::Sender<()>,
     send_body: oneshot::Receiver<()>,
 ) {
-    let (stream, _) = listener.accept().await.unwrap();
+    let stream = crate::loopback::accept_async(listener).await;
     let mut stream = BufReader::new(stream);
     let mut line = String::new();
     stream.read_line(&mut line).await.unwrap();

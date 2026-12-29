@@ -673,7 +673,7 @@ fn serve_market_catalog(response: &'static str) -> (String, std::thread::JoinHan
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let endpoint = format!("http://{}/query", listener.local_addr().unwrap());
     let server = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
+        let mut stream = crate::loopback::accept(&listener).unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(3)))
             .unwrap();
@@ -798,3 +798,6 @@ fn paper_concurrent_withdrawals_cannot_spend_the_same_cash() {
         30.0
     );
 }
+
+#[path = "../../sai-core/tests/support/loopback.rs"]
+mod loopback;

@@ -564,3 +564,6 @@ fn update_logs() {
         }
     }
 }
+
+#[path = "../../sai-core/tests/support/loopback.rs"]
+mod loopback;

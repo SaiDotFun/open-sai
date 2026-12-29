@@ -57,15 +57,34 @@ fn read_request(stream: &mut TcpStream) -> (Vec<String>, Vec<u8>) {
     (lines, body)
 }
 
+#[test]
+fn unexpected_keeper_root_reaches_request_checks() {
+    let listener = listener();
+    let addr = listener.local_addr().unwrap();
+    let mut client = TcpStream::connect(addr).unwrap();
+    client
+        .write_all(b"GET / HTTP/1.1\r\nuser-agent: python-httpx/0.28.1\r\n\r\n")
+        .unwrap();
+    // A filter that drops every root request would return this POST instead.
+    let mut next = TcpStream::connect(addr).unwrap();
+    next.write_all(b"POST /query HTTP/1.1\r\n\r\n").unwrap();
+    let mut stream = loopback::accept(&listener).unwrap();
+    assert_eq!(read_request(&mut stream).0[0], "GET / HTTP/1.1");
+}
+
 #[tokio::test]
 async fn lcd_probe_appends_path_before_query() {
     let listener = listener();
+    let mut probe = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    probe
+        .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        .unwrap();
     let endpoint = format!(
         "http://{}/prefix/?project=fixture",
         listener.local_addr().unwrap()
     );
     let server = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
+        let mut stream = crate::loopback::accept(&listener).unwrap();
         let (headers, _) = read_request(&mut stream);
         let body = r#"{"default_node_info":{"network":"fixture-chain"}}"#;
         write!(
@@ -91,7 +110,7 @@ async fn tls_connect_timeout_is_not_sent() {
     let listener = listener();
     let endpoint = format!("https://{}/query", listener.local_addr().unwrap());
     let server = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
+        let mut stream = crate::loopback::accept(&listener).unwrap();
         let mut hello = [0];
         stream.read_exact(&mut hello).unwrap();
         assert_eq!(hello[0], 0x16, "TLS handshake record");
@@ -110,7 +129,7 @@ async fn timeout_after_sending_is_a_keeper_error() {
     let listener = listener();
     let endpoint = format!("http://{}/query", listener.local_addr().unwrap());
     let server = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
+        let mut stream = crate::loopback::accept(&listener).unwrap();
         read_request(&mut stream);
         thread::sleep(Duration::from_millis(400));
     });
@@ -128,7 +147,7 @@ async fn stalled_request_write_is_a_keeper_error() {
     let endpoint = format!("http://{}/query", listener.local_addr().unwrap());
     let (release, wait) = std::sync::mpsc::channel();
     let server = thread::spawn(move || {
-        let (_stream, _) = listener.accept().unwrap();
+        let _stream = crate::loopback::accept(&listener).unwrap();
         // Leave the socket open without draining the send buffer.
         wait.recv_timeout(Duration::from_secs(5)).unwrap();
     });
@@ -148,7 +167,7 @@ async fn body_progress_resets_the_read_timeout() {
     let listener = listener();
     let endpoint = format!("http://{}/query", listener.local_addr().unwrap());
     let server = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
+        let mut stream = crate::loopback::accept(&listener).unwrap();
         read_request(&mut stream);
         let body = b"{\"data\": {\"count\": 12345}}";
         write!(
@@ -189,7 +208,7 @@ async fn admission_requires_explicit_rejection_and_no_data() {
         let listener = listener();
         let endpoint = format!("http://{}/query", listener.local_addr().unwrap());
         let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
+            let mut stream = crate::loopback::accept(&listener).unwrap();
             let (headers, bytes) = read_request(&mut stream);
             assert!(headers[0] == "POST /query HTTP/1.1");
             assert!(
@@ -240,8 +259,8 @@ async fn position_confirmation_rejects_a_new_contract_on_the_same_chain() {
         let token = json!({"id": 1, "symbol": "USDC"});
         let market = json!({"marketId": 3, "isOpen": true, "minPositionSizeUSD": 1, "collateralToken": token});
         let mut submitted = 0;
-        for stream in listener.incoming() {
-            let mut stream = stream.unwrap();
+        loop {
+            let mut stream = crate::loopback::accept(&listener).unwrap();
             let (headers, body) = read_request(&mut stream);
             let path = headers[0].split_whitespace().nth(1).unwrap();
             let contract = if server_switched.load(Ordering::SeqCst) {
@@ -377,3 +396,6 @@ async fn position_confirmation_rejects_a_new_contract_on_the_same_chain() {
     assert_eq!(submitted, 0);
     assert!(!home.path().join("trader/intents.sqlite3").exists());
 }
+
+#[path = "support/loopback.rs"]
+mod loopback;

@@ -87,8 +87,8 @@ impl PositionServer {
         let stopped = Arc::clone(&stop);
         let worker = thread::spawn(move || {
             while !stopped.load(Ordering::Relaxed) {
-                let mut stream = match listener.accept() {
-                    Ok((stream, _)) => stream,
+                let mut stream = match crate::loopback::accept(&listener) {
+                    Ok(stream) => stream,
                     Err(error) if error.kind() == ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(1));
                         continue;

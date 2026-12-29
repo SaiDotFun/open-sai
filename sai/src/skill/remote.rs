@@ -229,7 +229,7 @@ mod tests {
         let address = listener.local_addr().unwrap();
         let thread = thread::spawn(move || {
             for (path, status, body) in responses {
-                let (mut socket, _) = listener.accept().unwrap();
+                let mut socket = crate::loopback::accept(&listener).unwrap();
                 socket
                     .set_read_timeout(Some(Duration::from_secs(5)))
                     .unwrap();
