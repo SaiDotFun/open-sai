@@ -1211,6 +1211,35 @@ def test_background_update_leaves_a_local_build_after_an_unfinished_update(
     assert download.invoke("--version").stdout.strip() == f"sai {later}"
 
 
+@pytest.mark.parametrize("local", [True, False])
+def test_retry_after_an_interrupted_update_checks_the_users_copy(
+    download: NativeInstall, local: bool
+) -> None:
+    official = published(download)
+    released = download.launcher.read_bytes()
+    if local:
+        with download.launcher.open("ab") as binary:
+            binary.write(b"local build")
+    # The new archive is missing, so this stops after converting the launcher.
+    broken = {**official}
+    del broken[asset_key(NEW, archive_name())]
+    with releases(broken) as server:
+        assert download.update(server, "--to", NEW).returncode == 1
+    assert download.launcher.is_symlink()
+    if local:
+        with releases(official, tags=(download.installed,)) as server:
+            assert download.update(server).returncode == 0
+        assert download.launcher.read_bytes() == released
+    else:
+        # A target that already failed is not retried in the background.
+        later = "9999.0.1"
+        newer = assets(later, archive_name(later), archive(later))
+        with releases({**official, **newer}, tags=(later,)) as server:
+            download.update(server, "--background")
+        assert download.state()["result"]["status"] == "updated"
+        assert download.invoke("--version").stdout.strip() == f"sai {later}"
+
+
 def test_downloaded_release_respects_background_optout(
     download: NativeInstall,
 ) -> None:

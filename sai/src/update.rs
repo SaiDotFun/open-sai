@@ -323,8 +323,8 @@ impl UpdateCommand {
         let to = Some(selected.as_str());
         // A local build can share the release's version number.
         let replace = if target == installed && !self.background {
-            match install.differs_from_release(&releases, &installed).await {
-                Ok(differs) => differs,
+            match install.is_release(&releases, &installed).await {
+                Ok(official) => !official,
                 Err(reason) => {
                     return Outcome::new(
                         "failed",

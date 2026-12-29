@@ -120,20 +120,25 @@ impl Install {
         }
     }
 
-    /// Whether an explicit update should replace a local build of the same version.
-    pub(super) async fn differs_from_release(
+    /// Whether this is an official release. Only a binary that the user placed
+    /// needs a comparison, since `sai` verified every other one.
+    pub(super) async fn is_release(
         &self,
         _releases: &Releases,
         _version: &Version,
     ) -> Result<bool> {
-        match self {
-            #[cfg(unix)]
-            Self::Download(install) => install
-                .is_release(_releases, _version)
-                .await
-                .map(|same| !same),
-            _ => Ok(false),
+        #[cfg(unix)]
+        {
+            let copy = match self {
+                Self::Download(install) => Some(install.launcher().to_owned()),
+                Self::Standalone(install) => install.unverified_copy(),
+                _ => None,
+            };
+            if let Some(copy) = copy {
+                return standalone::Standalone::is_release(&copy, _releases, _version).await;
+            }
         }
+        Ok(true)
     }
 
     pub(super) async fn discover_recovery(_web_base: &str) -> Result<Self> {
@@ -292,19 +297,20 @@ impl Install {
         installed: &Version,
         target: &Version,
         _profile: &Path,
-        _background: bool,
+        background: bool,
         allowed: impl Fn() -> bool,
     ) -> Change {
+        // Typing `sai update` replaces any build. A background update only replaces
+        // a confirmed release, never one that the user may have compiled.
+        if background && !matches!(self.is_release(releases, installed).await, Ok(true)) {
+            return Change::Available;
+        }
         match self {
-            #[cfg(unix)]
-            Self::Standalone(install) if _background && install.runs_unverified_copy() => {
-                Change::Available
-            }
             Self::Standalone(install) => install.change(releases, installed, target, allowed).await,
             #[cfg(unix)]
             Self::Download(install) => {
                 install
-                    .change(releases, installed, target, _background, allowed)
+                    .change(releases, installed, target, background, allowed)
                     .await
             }
             #[cfg(unix)]

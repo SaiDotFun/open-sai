@@ -229,12 +229,13 @@ impl Standalone {
         replace_with_link(&self.root, &selector, &self.launcher)
     }
 
-    /// Whether a failed or interrupted update left the user's own copy selected.
-    pub(super) fn runs_unverified_copy(&self) -> bool {
-        self.selected_directory()
-            .ok()
-            .flatten()
-            .is_some_and(|directory| self.root.join(directory).join(UNVERIFIED).exists())
+    /// The user's own copy, if a failed or interrupted update left it selected.
+    pub(super) fn unverified_copy(&self) -> Option<PathBuf> {
+        let directory = self.root.join(self.selected_directory().ok()??);
+        directory
+            .join(UNVERIFIED)
+            .exists()
+            .then(|| directory.join("sai"))
     }
 
     /// Whether `binary` is the official release of `version`.

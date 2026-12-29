@@ -70,31 +70,18 @@ impl Download {
         Ok(())
     }
 
-    pub(super) async fn is_release(&self, releases: &Releases, version: &Version) -> Result<bool> {
-        Standalone::is_release(&self.launcher, releases, version).await
-    }
-
     pub(super) async fn change(
         &self,
         releases: &Releases,
         installed: &Version,
         target: &Version,
-        background: bool,
+        verified: bool,
         allowed: impl Fn() -> bool,
     ) -> Change {
-        // Typing `sai update` replaces any build. A background update must not
-        // silently replace one that the user compiled.
-        if background {
-            match self.is_release(releases, installed).await {
-                Ok(true) => {}
-                Ok(false) => return Change::Available,
-                Err(reason) => return Change::unchanged(reason, installed),
-            }
-        }
         if !allowed() {
             return Change::Available;
         }
-        match Standalone::adopt(&self.launcher, installed, background).await {
+        match Standalone::adopt(&self.launcher, installed, verified).await {
             Ok(install) => install.change(releases, installed, target, allowed).await,
             Err(reason) => Change::unchanged(reason, installed),
         }
