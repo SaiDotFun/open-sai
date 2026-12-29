@@ -358,7 +358,7 @@ fn is_code(value: &Value) -> bool {
     serde_json::from_value::<Code>(value.clone()).is_ok()
 }
 
-fn export(row: &Row, scrub: &impl Fn(Field) -> Value) -> Value {
+fn export(row: &Row, scrub: &impl Fn(Field) -> Value, is_mcp_operation: fn(&str) -> bool) -> Value {
     let event = text(row, "event").unwrap_or_default();
     let spec = &SCHEMA["events"][event];
     let common = &SCHEMA["common"];
@@ -380,6 +380,9 @@ fn export(row: &Row, scrub: &impl Fn(Field) -> Value) -> Value {
         let valid = match name.as_str() {
             "addr" | "account" => value.as_str().is_some_and(keeper::is_evm_address),
             "code" => is_code(value),
+            "operation" if event.starts_with("mcp.") => {
+                value.as_str().is_some_and(is_mcp_operation)
+            }
             "operation" => value.as_str().is_some_and(keeper::is_log_operation),
             "intentKey" | "runId" | "callId" | "commandId" => token(&keeper::stringify(value)),
             "previewDigest" if event == "mcp.tool_result" => hex(&keeper::stringify(value), 64),
@@ -449,20 +452,22 @@ struct Report<F> {
     bytes: usize,
     rows: usize,
     scrub: F,
+    is_mcp_operation: fn(&str) -> bool,
 }
 
 impl<F: Fn(Field) -> Value> Report<F> {
-    fn new(value: Value, scrub: F) -> Self {
+    fn new(value: Value, scrub: F, is_mcp_operation: fn(&str) -> bool) -> Self {
         Self {
             value,
             bytes: REPORT_BYTES,
             rows: REPORT_ROWS,
             scrub,
+            is_mcp_operation,
         }
     }
 
     fn add(&mut self, key: &str, row: &Row) -> bool {
-        let row = export(row, &self.scrub);
+        let row = export(row, &self.scrub, self.is_mcp_operation);
         // Python counts default JSON separators toward the report budget.
         let bytes = super::json_ascii_value(&row).len() + separator_spaces(&row) + 2;
         if self.rows == 0 || bytes > self.bytes {
@@ -515,7 +520,12 @@ impl<F: Fn(Field) -> Value> Report<F> {
     }
 }
 
-pub fn run(home: &Path, identifier: &str, before: Option<&str>) -> Result<Value, SaiError> {
+pub fn run(
+    home: &Path,
+    identifier: &str,
+    before: Option<&str>,
+    is_mcp_operation: fn(&str) -> bool,
+) -> Result<Value, SaiError> {
     if !token(identifier) {
         return Err(SaiError::new(
             Code::InvalidRequest,
@@ -581,6 +591,7 @@ pub fn run(home: &Path, identifier: &str, before: Option<&str>) -> Result<Value,
     let mut report = Report::new(
         json!({"id": identifier, "events": [], "gaps": []}),
         scrubber(home),
+        is_mcp_operation,
     );
     if let Some(replay) = cursor.replay {
         let (stop, replay, parent) = if parent.is_empty() && scan.resume.is_some() {
@@ -671,7 +682,9 @@ pub fn stats(home: &Path, since: Option<&str>, before: Option<&str>) -> Result<V
     let mut window = cursor.window();
     window.first_day = first.map(|first| first.date_naive());
     window.since = since.as_deref();
-    let mut report = Report::new(json!({"since": since, "gaps": []}), scrubber(home));
+    let mut report = Report::new(json!({"since": since, "gaps": []}), scrubber(home), |_| {
+        false
+    });
     let mut durations = BTreeMap::<String, Vec<serde_json::Number>>::new();
     let mut codes = BTreeMap::<String, usize>::new();
     let mut stop = None;

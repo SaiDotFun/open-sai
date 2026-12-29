@@ -57,7 +57,11 @@ fn event(row: &Row) -> &str {
 }
 
 fn has_intent(row: &Row, key: &str) -> bool {
-    text(row, "intentKey") == Some(key) && text(row, "tool") != Some("logs_intent")
+    // Logs from 0.4.1 name the tool and have no operation.
+    text(row, "intentKey") == Some(key)
+        && !["operation", "tool"]
+            .iter()
+            .any(|field| text(row, field) == Some("logs_intent"))
 }
 
 const ATTRIBUTION_SEPARATOR: &str = "~intent~";
@@ -279,6 +283,7 @@ pub async fn intent(
     addr: Option<&str>,
     offline: bool,
     bound: Option<&str>,
+    is_mcp_operation: fn(&str) -> bool,
 ) -> Result<Value, SaiError> {
     if !token(key) {
         return Err(SaiError::new(Code::InvalidRequest, "Invalid intent key."));
@@ -434,7 +439,7 @@ pub async fn intent(
 
     let runs: BTreeSet<_> = direct.iter().filter_map(|row| text(row, "runId")).collect();
     let attributed_gap = |row: &Row| text(row, "runId").is_some_and(|run| runs.contains(run));
-    let mut report = Report::new(value, scrub);
+    let mut report = Report::new(value, scrub, is_mcp_operation);
     let mut last = None;
     let mut stop = None;
     let mut unattributed = Vec::new();

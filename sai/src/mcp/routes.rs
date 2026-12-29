@@ -193,6 +193,11 @@ pub(super) fn nothing_done(tool: &str) -> &'static str {
     }
 }
 
+/// Whether `name` is an operation that the server writes to its logs.
+pub(super) fn is_operation(name: &str) -> bool {
+    ROUTES.iter().any(|route| route.operation == name)
+}
+
 fn by_operation(operation: &str) -> &'static Route {
     ROUTES
         .iter()
