@@ -876,7 +876,8 @@ def checked_directory(path: Path, *, private: bool = False) -> None:
     ):
         raise LookupFailed(
             f"{path} must be a user-owned directory with safe permissions."
-            f" If you own it, run: chmod go-w {shlex.quote(str(path))}"
+            f" If you own it, run: chmod {'700' if private else 'go-w'}"
+            f" {shlex.quote(str(path))}"
         )
 
 

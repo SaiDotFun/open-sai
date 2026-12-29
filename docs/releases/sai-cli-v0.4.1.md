@@ -8,7 +8,8 @@ that file.
 
 - If `sai update` says "This launcher is managed outside sai", run the
   installer once. It replaces the binary in `~/.local/bin` and prints where
-  it kept the old one. If your copy is in another directory, remove it first.
+  it kept the old one. If your copy is in another directory, put `~/.local/bin` first on your
+  `PATH` before you run it.
   Your settings and accounts stay as they are.
 
   ```sh

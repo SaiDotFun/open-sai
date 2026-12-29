@@ -62,6 +62,7 @@ registrations. Reconnect affected clients after repair.
 The first update moves a binary that you placed yourself into `.sai-native`
 in the same directory. The `sai` path becomes a link to the selected version.
 If the new version fails its startup check, the link returns to the old one.
+`sai update` also replaces your own build of the latest version.
 
 Eligible interactive commands can schedule a background update on these
 installs. Use the setting `update.auto` or `SAI_UPDATE_AUTO=0` to disable
@@ -74,8 +75,8 @@ replaces a binary that isn't an official release.
 available, it reports an error that says what to do instead.
 
 - **Package manager.** Update `sai` with the tool that installed it.
-- **Another user's file, or a copy outside your home directory.** Remove that
-  copy and run the installer.
+- **Another user's file, or a copy outside your home directory.** Put
+  `~/.local/bin` first on your `PATH` and run the installer for your own copy.
 - **Not on `PATH`.** Move the binary to a directory on your `PATH` first.
 - **Windows ZIP.** Download, verify, and replace `sai.exe` yourself.
 

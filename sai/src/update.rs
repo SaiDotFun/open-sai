@@ -321,7 +321,23 @@ impl UpdateCommand {
         };
         let selected = target.to_string();
         let to = Some(selected.as_str());
-        if target == installed {
+        // A local build can share the release's version number.
+        let replace = if target == installed && !self.background {
+            match install.differs_from_release(&releases, &installed).await {
+                Ok(differs) => differs,
+                Err(reason) => {
+                    return Outcome::new(
+                        "failed",
+                        format!("Could not compare this copy with sai {installed}: {reason}."),
+                        &before,
+                        to,
+                    );
+                }
+            }
+        } else {
+            false
+        };
+        if target == installed && !replace {
             return Outcome::new(
                 "current",
                 format!("sai {installed} is up to date."),
@@ -329,7 +345,7 @@ impl UpdateCommand {
                 to,
             );
         }
-        if self.to.is_none() && !is_newer(&target, &installed) {
+        if self.to.is_none() && !replace && !is_newer(&target, &installed) {
             return Outcome::new(
                 "current",
                 format!(
@@ -376,10 +392,15 @@ impl UpdateCommand {
                 .await
             {
                 Change::Updated => {
+                    let change = if replace {
+                        format!("Replaced your copy of sai with the official {target} release")
+                    } else {
+                        format!("Updated sai from {installed} to {target}")
+                    };
                     let mut out = Outcome::new(
                         "updated",
                         format!(
-                            "Updated sai from {installed} to {target}. Restart agent clients and any open `sai` shell so they load it."
+                            "{change}. Restart agent clients and any open `sai` shell so they load it."
                         ),
                         &selected,
                         to,

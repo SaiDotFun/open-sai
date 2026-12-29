@@ -1146,7 +1146,7 @@ def test_only_an_explicit_update_replaces_a_local_build(
     with releases(official) as server:
         background = download.update(server, "--background")
         assert (background.returncode, background.stdout) == (0, "")
-        assert "result" not in download.state()
+        assert download.state()["result"]["status"] == "available"
         assert_untouched(download, content)
         result = download.update(server)
         assert result.returncode == 0, result.stdout
@@ -1155,6 +1155,60 @@ def test_only_an_explicit_update_replaces_a_local_build(
         f"{download.installed}-*/sai"
     )
     assert kept.read_bytes() == content
+
+
+def test_explicit_update_replaces_a_local_build_of_the_latest_version(
+    download: NativeInstall,
+) -> None:
+    official = published(download)
+    released = download.launcher.read_bytes()
+    with download.launcher.open("ab") as binary:
+        binary.write(b"local build")
+    with releases(official, tags=(download.installed,)) as server:
+        replaced = download.update(server)
+        assert json.loads(replaced.stdout)["status"] == "updated", replaced.stdout
+        assert download.launcher.read_bytes() == released
+        again = download.update(server)
+        assert json.loads(again.stdout)["status"] == "current"
+
+
+@pytest.mark.parametrize("fault", ["failed", "killed"])
+def test_background_update_leaves_a_local_build_after_an_unfinished_update(
+    download: NativeInstall, fault: str
+) -> None:
+    official = published(download, fail="installed" if fault == "failed" else "")
+    with download.launcher.open("ab") as binary:
+        binary.write(b"local build")
+    content = download.launcher.read_bytes()
+    entered, resume = threading.Event(), threading.Event()
+    pause = (
+        (asset_key(NEW, archive_name()), entered, resume) if fault == "killed" else None
+    )
+    with releases(official, pause=pause) as server:
+        if fault == "failed":
+            assert download.update(server).returncode == 1
+        else:
+            # Conversion is finished once the new archive is requested.
+            with subprocess.Popen(
+                [download.launcher, "update", *server.args],
+                env=download.env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            ) as process:
+                try:
+                    assert entered.wait(15)
+                finally:
+                    process.kill()
+                    resume.set()
+    later = "9999.0.1"
+    newer = assets(later, archive_name(later), archive(later))
+    with releases(newer, tags=(later,)) as server:
+        assert download.update(server, "--background").returncode == 0
+        assert download.launcher.read_bytes() == content
+        assert download.state()["result"]["status"] == "available"
+        assert download.update(server).returncode == 0
+    assert download.invoke("--version").stdout.strip() == f"sai {later}"
 
 
 def test_downloaded_release_respects_background_optout(

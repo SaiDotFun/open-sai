@@ -37,12 +37,13 @@ In the download directory, compute the hash with the command for your system.
 
 Compare the result with the entry for the same archive in `SHA256SUMS`.
 Once it matches, extract `sai` or `sai.exe` into a directory on your
-`PATH`. Verify the binary with `sai --version`.
+`PATH`, such as `~/.local/bin`. Verify the binary with `sai --version`.
 
-On Linux and macOS, run `sai update` to install later releases. If you
+On Linux and macOS, run `sai update` to install later releases. The binary
+must be in your home directory. If you
 extracted 0.4.0 or earlier yourself, run the installer below once instead. It
-replaces a copy in `~/.local/bin`. Remove a copy anywhere else on your `PATH`
-first. On Windows, download, verify, and replace
+replaces a copy in `~/.local/bin`. If your copy is elsewhere, put
+`~/.local/bin` first on your `PATH` before you run it. On Windows, download, verify, and replace
 `sai.exe` with the newer release.
 
 On Linux or macOS, the installer can do the download and checks for you. It

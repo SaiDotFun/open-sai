@@ -11,6 +11,7 @@ use std::{
 use flate2::read::MultiGzDecoder;
 use semver::Version;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
 use crate::update::{
@@ -23,6 +24,8 @@ use super::{Change, Result, io as io_error, remove_record};
 const ROOT: &str = ".sai-native";
 const SELECTOR: &str = "current";
 const RECORD: &str = "pending.json";
+/// Marks a copy that came from the user rather than a verified release.
+const UNVERIFIED: &str = "unverified";
 const LAUNCHER_STAGE: &str = ".launcher-switch/sai";
 const MAX_BINARY: usize = 96 << 20;
 const MAX_TAR: usize = MAX_BINARY + (1 << 20);
@@ -164,18 +167,22 @@ impl Standalone {
 
     /// Move an unmanaged binary into the managed layout, keeping it for rollback.
     /// The public path runs that same binary throughout.
-    pub(super) async fn adopt(launcher: &Path, installed: &Version) -> Result<Self> {
+    pub(super) async fn adopt(
+        launcher: &Path,
+        installed: &Version,
+        verified: bool,
+    ) -> Result<Self> {
         let install = Self {
             root: launcher.with_file_name(ROOT),
             launcher: launcher.to_owned(),
         };
-        let result = install.adopt_launcher(installed).await;
+        let result = install.adopt_launcher(installed, verified).await;
         // This removes the directory only if it is empty.
         let _ = fs::remove_dir(&install.root);
         result.map(|()| install)
     }
 
-    async fn adopt_launcher(&self, installed: &Version) -> Result<()> {
+    async fn adopt_launcher(&self, installed: &Version, verified: bool) -> Result<()> {
         let original = launcher_entry(&self.launcher)
             .map_err(io_error)?
             .filter(|entry| entry.2.is_none())
@@ -208,12 +215,26 @@ impl Standalone {
         smoke::verify(&binary, home.path(), installed, None)
             .await
             .map_err(|error| format!("the copy at {} does not run: {error}", binary.display()))?;
+        if !verified {
+            File::create(binary.with_file_name(UNVERIFIED))
+                .and_then(|file| file.sync_all())
+                .map_err(io_error)?;
+            state::sync_dir(&self.root.join(&directory)).map_err(io_error)?;
+        }
         // Select the copy first, so the public link never points at nothing.
         let selected = Path::new(&directory).join("sai");
         replace_with_link(&self.root, &selected, &self.root.join(SELECTOR))?;
         self.require_launcher(&original)?;
         let selector = Path::new(ROOT).join(SELECTOR);
         replace_with_link(&self.root, &selector, &self.launcher)
+    }
+
+    /// Whether a failed or interrupted update left the user's own copy selected.
+    pub(super) fn runs_unverified_copy(&self) -> bool {
+        self.selected_directory()
+            .ok()
+            .flatten()
+            .is_some_and(|directory| self.root.join(directory).join(UNVERIFIED).exists())
     }
 
     /// Whether `binary` is the official release of `version`.
@@ -673,16 +694,9 @@ impl Standalone {
 }
 
 fn file_hash(path: &Path) -> Result<String> {
-    let mut data = Vec::new();
-    File::open(path)
-        .map_err(io_error)?
-        .take(MAX_BINARY as u64 + 1)
-        .read_to_end(&mut data)
-        .map_err(io_error)?;
-    if data.len() > MAX_BINARY {
-        return Err("the existing binary is too large".into());
-    }
-    Ok(release::sha256(&data))
+    let mut hash = Sha256::new();
+    io::copy(&mut File::open(path).map_err(io_error)?, &mut hash).map_err(io_error)?;
+    Ok(format!("{:x}", hash.finalize()))
 }
 
 fn unpack(compressed: &[u8], binary: &Path) -> Result<()> {

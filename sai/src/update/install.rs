@@ -120,6 +120,22 @@ impl Install {
         }
     }
 
+    /// Whether an explicit update should replace a local build of the same version.
+    pub(super) async fn differs_from_release(
+        &self,
+        _releases: &Releases,
+        _version: &Version,
+    ) -> Result<bool> {
+        match self {
+            #[cfg(unix)]
+            Self::Download(install) => install
+                .is_release(_releases, _version)
+                .await
+                .map(|same| !same),
+            _ => Ok(false),
+        }
+    }
+
     pub(super) async fn discover_recovery(_web_base: &str) -> Result<Self> {
         #[cfg(unix)]
         return uv::Uv::discover_recovery(_web_base).await.map(Self::Uv);
@@ -280,6 +296,10 @@ impl Install {
         allowed: impl Fn() -> bool,
     ) -> Change {
         match self {
+            #[cfg(unix)]
+            Self::Standalone(install) if _background && install.runs_unverified_copy() => {
+                Change::Available
+            }
             Self::Standalone(install) => install.change(releases, installed, target, allowed).await,
             #[cfg(unix)]
             Self::Download(install) => {

@@ -12,6 +12,8 @@ use crate::update::{release::Releases, smoke, state};
 
 use super::{Change, INSTALL_COMMAND, Result, io, standalone::Standalone};
 
+const OWN_COPY: &str = "For your own copy, put ~/.local/bin first on your PATH, then run:";
+
 /// A `sai` binary that the user put on `PATH` themselves.
 pub(in crate::update) struct Download {
     launcher: PathBuf,
@@ -53,7 +55,7 @@ impl Download {
         for path in [self.launcher.as_path(), self.directory()] {
             if fs::metadata(path).map_err(io)?.uid() != user.as_raw() {
                 return Err(format!(
-                    "Your user does not own {}, so `sai update` cannot replace {launcher}. Remove that copy, then run: {INSTALL_COMMAND}",
+                    "Your user does not own {}, so `sai update` cannot replace {launcher}. {OWN_COPY} {INSTALL_COMMAND}",
                     path.display()
                 ));
             }
@@ -62,10 +64,14 @@ impl Download {
         // working for everyone else.
         if !in_home(&self.launcher) {
             return Err(format!(
-                "{launcher} is outside your home directory, where other users may rely on it. To get a copy that updates itself, remove that one, then run: {INSTALL_COMMAND}"
+                "{launcher} is outside your home directory, where other users may rely on it. {OWN_COPY} {INSTALL_COMMAND}"
             ));
         }
         Ok(())
+    }
+
+    pub(super) async fn is_release(&self, releases: &Releases, version: &Version) -> Result<bool> {
+        Standalone::is_release(&self.launcher, releases, version).await
     }
 
     pub(super) async fn change(
@@ -79,21 +85,16 @@ impl Download {
         // Typing `sai update` replaces any build. A background update must not
         // silently replace one that the user compiled.
         if background {
-            match Standalone::is_release(&self.launcher, releases, installed).await {
+            match self.is_release(releases, installed).await {
                 Ok(true) => {}
-                Ok(false) => {
-                    return Change::Unsupported(format!(
-                        "{} is not an official release. Run `sai update` to replace it.",
-                        self.launcher.display()
-                    ));
-                }
+                Ok(false) => return Change::Available,
                 Err(reason) => return Change::unchanged(reason, installed),
             }
         }
         if !allowed() {
             return Change::Available;
         }
-        match Standalone::adopt(&self.launcher, installed).await {
+        match Standalone::adopt(&self.launcher, installed, background).await {
             Ok(install) => install.change(releases, installed, target, allowed).await,
             Err(reason) => Change::unchanged(reason, installed),
         }
