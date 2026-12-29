@@ -593,7 +593,6 @@ fn reading_a_trail_twice_adds_nothing_to_it() {
     for id in [3, 4] {
         assert_eq!(request(id, "tools/call", read.clone()), first);
     }
-    drop(request);
     drop(input);
     assert!(child.wait().unwrap().success());
     let calls = self::read(h.path())
