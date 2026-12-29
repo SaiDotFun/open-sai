@@ -199,10 +199,7 @@ impl SaiMcp {
         if name.starts_with("paper_") {
             return Ok(self.paper_tool(name, args).await);
         }
-        let addr = args
-            .get("addr")
-            .and_then(Value::as_str)
-            .filter(|addr| !addr.is_empty());
+        let addr = args.get("addr").and_then(Value::as_str);
         let storage = Storage::new(&self.env.home);
         let endpoint = self.settings.endpoint();
         let events = self.events().with_tool(name, call_id);
@@ -217,14 +214,10 @@ impl SaiMcp {
             "intent_wait" => return self.wait_for_intent(args, call_id).await,
             "logs_intent" => return self.logs_intent(args).await,
             "account_overview" => {
-                return self
-                    .account_overview(args.get("addr").and_then(Value::as_str), call_id)
-                    .await;
+                return self.account_overview(addr, call_id).await;
             }
             "auth_list" | "auth_status" | "auth_use" => {
-                return self
-                    .auth(name, args.get("addr").and_then(Value::as_str), call_id)
-                    .await;
+                return self.auth(name, addr, call_id).await;
             }
             _ => {
                 let Some(read) = AccountRead::named(name) else {
@@ -233,6 +226,9 @@ impl SaiMcp {
                         "code": "NOT_IMPLEMENTED",
                     }));
                 };
+                if let Some(addr) = addr {
+                    keeper::validate_account(addr)?;
+                }
                 let mut account = session::resolve_addr(&storage, endpoint, addr)?;
                 let addr = account["addr"].as_str().expect("resolved account address");
                 let data = match read {

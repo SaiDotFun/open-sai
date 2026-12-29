@@ -136,12 +136,20 @@ impl AccountCommand {
         json: bool,
         events: EventContext<'_>,
     ) -> Result<(), SaiError> {
+        if let Self::Positions { addr } | Self::History { addr } | Self::Balances { addr, .. } =
+            &self
+        {
+            keeper::validate_account(addr)?;
+        }
         let (query, addr) = match self {
             Self::Overview {
                 addr,
                 json: overview_json,
             } => {
-                let addr = addr.as_deref().filter(|addr| !addr.is_empty()).or(account);
+                let addr = addr.as_deref().or(account);
+                if addr.is_some_and(|addr| !keeper::is_evm_address(addr)) {
+                    return Err(SaiError::usage("Pass a 0x-prefixed EVM address."));
+                }
                 let settings = load_settings(flags, env)?;
                 let runtime = runtime()?;
                 let value = runtime.block_on(sai_core::overview::read(
@@ -294,6 +302,9 @@ impl WatchCommand {
         env: &Environment,
         events: EventContext<'_>,
     ) -> Result<(), SaiError> {
+        if let Self::Positions { addr, .. } | Self::Balances { addr, .. } = &self {
+            keeper::validate_account(addr)?;
+        }
         let (subscribe, override_endpoint) = match self {
             Self::Positions { addr, ws_endpoint } => (Subscription::Positions(addr), ws_endpoint),
             Self::Balances { addr, ws_endpoint } => (Subscription::Balances(addr), ws_endpoint),

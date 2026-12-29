@@ -4,6 +4,8 @@ use serde_json::{Value, json};
 use std::{fs, path::Path, process::Command};
 use tempfile::tempdir;
 
+#[path = "local_contracts/account.rs"]
+mod account;
 #[path = "local_contracts/diagnostics.rs"]
 mod diagnostics;
 #[path = "local_contracts/logs.rs"]

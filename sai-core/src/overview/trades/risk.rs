@@ -190,11 +190,14 @@ async fn load(
             risk["riskReason"] = json!("Pinned collateral USD price is unavailable");
             return Some(());
         }
-        let at = oracle_time(&rate["base_last_update_time"], chain);
+        let Some(at) = oracle_time(&rate["base_last_update_time"], chain) else {
+            risk["riskReason"] = json!("Collateral oracle publish time is unknown");
+            return Some(());
+        };
         let mut source = json!({"fetchedAt": iso(*fetched), "queryBlock": chain.height});
         merge(
             &mut source,
-            oracle_source(oracle.get("base")?, at, chain, *fetched)?,
+            oracle_source(oracle.get("base")?, Some(at), chain, *fetched)?,
         );
         risk["collateralPriceSource"] = source;
         scale_collateral(&price)
