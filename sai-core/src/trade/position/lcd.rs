@@ -174,10 +174,6 @@ impl Lcd<'_> {
         read: Read<'_>,
         missing_cap_is_zero: bool,
     ) -> Result<(Value, Option<String>), SaiError> {
-        static ABSENT_CAP: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r"type: cosmwasm_std::math::decimal::Decimal; key: \[[^\]]*\] not found")
-                .expect("valid missing-cap pattern")
-        });
         let (status, headers, bytes) = self.request(path, read).await?;
         let height = headers
             .get(SERVED_HEIGHT)
@@ -185,7 +181,7 @@ impl Lcd<'_> {
         if !status.is_success() {
             // Python treats Perp's missing storage key as no pair override,
             // even when the error response reports a different height.
-            if missing_cap_is_zero && ABSENT_CAP.is_match(&String::from_utf8_lossy(&bytes)) {
+            if missing_cap_is_zero && is_absent_cap(&String::from_utf8_lossy(&bytes)) {
                 return Ok((json!({"data": "0"}), height));
             }
             return Err(read.failure());
@@ -227,6 +223,16 @@ impl Lcd<'_> {
     }
 }
 
+/// Whether Perp's error says that the pair has no leverage cap of its own.
+fn is_absent_cap(error: &str) -> bool {
+    // The module path of `Decimal` depends on the library Perp was built with.
+    static ABSENT_CAP: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"type: (?:\w+::)+Decimal; key: \[[^\]]*\] not found")
+            .expect("valid missing-cap pattern")
+    });
+    ABSENT_CAP.is_match(error)
+}
+
 fn smart_path(contract: &str, message: &Value) -> String {
     let encoded = STANDARD.encode(message.to_string());
     let query: String = byte_serialize(encoded.as_bytes()).collect();
@@ -248,4 +254,29 @@ pub(in crate::trade) fn height_error(message: &str) -> SaiError {
         Code::PreviewMismatch,
         format!("{message} Retry the preview and confirmation."),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_absent_cap;
+
+    #[test]
+    fn an_absent_leverage_cap_is_recognized_for_each_perp_build() {
+        for decimal in [
+            "cosmwasm_std::math::decimal::Decimal",
+            // Mainnet's Perp, code 333.
+            "nibiru_std::cw::math::decimal::Decimal",
+        ] {
+            assert!(is_absent_cap(&format!(
+                "codespace wasm code 9: query wasm contract failed: type: {decimal}; \
+                 key: [00, 18, 70, 61, 69, 72] not found"
+            )));
+        }
+        assert!(!is_absent_cap(
+            "codespace wasm code 9: query wasm contract failed: type: perp::Market; key: [00] not found"
+        ));
+        assert!(!is_absent_cap(
+            "codespace sdk code 38: height not available"
+        ));
+    }
 }
