@@ -1,4 +1,5 @@
 use std::{
+    fs,
     io::{BufRead, BufReader, Read, Write},
     net::TcpListener,
     path::Path,
@@ -111,7 +112,7 @@ impl StdioMcp {
 #[cfg(target_os = "linux")]
 #[test]
 fn paper_stdio_never_refreshes_or_writes_sessions() {
-    use std::{fs, mem::MaybeUninit, time::Instant};
+    use std::{mem::MaybeUninit, time::Instant};
 
     use rustix::{fs::inotify, io::Errno};
     use sai_core::storage::{Session, Storage};
@@ -623,7 +624,8 @@ fn window_errors_name_flags_only_in_the_cli() {
                 .args(args)
                 .output()
                 .unwrap();
-            assert!(!output.status.success());
+            // A bad window is an invalid request (1), not a usage error (2).
+            assert_eq!(output.status.code(), Some(1), "{command}");
             let text = String::from_utf8_lossy(&output.stdout).into_owned()
                 + &String::from_utf8_lossy(&output.stderr);
             assert!(text.contains(expected), "{command}: {text}");
@@ -755,5 +757,92 @@ fn paper_run_reads_numbers_and_strings_as_the_same_amount() {
             assert_eq!(value["amountUsd"], 100.0);
             assert_eq!(value["balanceUsd"], balance);
         }
+    }
+}
+
+#[test]
+fn paper_argument_errors_stop_before_the_journal_and_keeper() {
+    let home = tempdir().unwrap();
+    let journal = home.path().join("paper/journal.jsonl");
+    fs::create_dir_all(journal.parent().unwrap()).unwrap();
+    // Reading this journal fails, so a call that got that far would say so.
+    fs::write(&journal, "unreadable\n").unwrap();
+    let keeper = TcpListener::bind("127.0.0.1:0").unwrap();
+    keeper.set_nonblocking(true).unwrap();
+    let mut command = sai(home.path());
+    command.env(
+        "SAI_ENDPOINT",
+        format!("http://{}", keeper.local_addr().unwrap()),
+    );
+    let mut mcp = StdioMcp::start_command(command);
+
+    let mut cases = vec![
+        (
+            "paper_read",
+            json!({"view": "journal", "run": "marked", "all_runs": true}),
+            "paper_read view=journal takes run or all_runs, not both.",
+        ),
+        (
+            "paper_intent_wait",
+            json!({"key": "marked", "timeout": -1}),
+            "Timeout must be a positive finite number of seconds",
+        ),
+    ];
+    for view in ["fills", "pnl", "stats", "verify"] {
+        cases.extend([
+            (
+                "paper_read",
+                json!({"view": view, "since": "marked"}),
+                "since must be an RFC 3339 timestamp or a UTC date",
+            ),
+            (
+                "paper_read",
+                json!({"view": view, "since": "2026-12-11", "until": "2026-12-10"}),
+                "since must be at or before until.",
+            ),
+        ]);
+    }
+    for (name, args, expected) in cases {
+        let result = mcp.call(name, args.clone());
+        assert_eq!(result["isError"], true, "{name} {args}: {result}");
+        let text = result["content"][0]["text"].as_str().unwrap();
+        assert!(text.starts_with(expected), "{name} {args}: {text}");
+        assert!(!text.contains("marked"), "{text}");
+    }
+    let read = mcp.value("paper_read", json!({"view": "journal"}));
+    assert!(
+        read["error"].as_str().unwrap().starts_with("Paper journal"),
+        "{read}"
+    );
+    assert_eq!(fs::read_to_string(&journal).unwrap(), "unreadable\n");
+    let error = keeper.accept().unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::WouldBlock);
+}
+
+#[test]
+fn paper_address_errors_name_addr_in_mcp_and_the_flag_in_the_cli() {
+    let home = tempdir().unwrap();
+    let mut mcp = StdioMcp::start(home.path());
+    for (addr, tool_text, cli_text) in [
+        (
+            "bad",
+            "Expected an EVM address or local for addr.",
+            "Expected an EVM address or local for --as.",
+        ),
+        (
+            "0x1111111111111111111111111111111111111111",
+            "The addr is not a connected Sai account.",
+            "The address passed to --as is not a connected Sai account.",
+        ),
+    ] {
+        let value = mcp.value("paper_read", json!({"view": "runs", "addr": addr}));
+        assert_eq!(value["error"], tool_text);
+        let output = sai(home.path())
+            .args(["--as", addr, "paper", "--json", "runs"])
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&output.stdout).into_owned()
+            + &String::from_utf8_lossy(&output.stderr);
+        assert!(text.contains(cli_text), "{text}");
     }
 }

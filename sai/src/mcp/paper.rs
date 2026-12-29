@@ -24,12 +24,15 @@ use crate::paper::{
 };
 
 impl SaiMcp {
-    pub(super) async fn paper_tool(&self, name: &str, args: &Map<String, Value>) -> Value {
+    /// Run a paper operation. `Err` is a problem with the arguments, found
+    /// before anything reads the journal or calls Keeper.
+    pub(super) async fn paper_tool(
+        &self,
+        name: &str,
+        args: &Map<String, Value>,
+    ) -> Result<Value, String> {
         let addr = args.get("addr").and_then(Value::as_str);
-        let command = match command(name, args) {
-            Ok(command) => command,
-            Err(error) => return failure(error, None),
-        };
+        let command = command(name, args).map_err(|error| error.message)?;
         let addr = addr.map(str::to_owned);
         let slots = match &command {
             PaperCommand::Intent(IntentCommand::Wait { .. }) => &self.wait_slots,
@@ -38,7 +41,7 @@ impl SaiMcp {
         };
         let home = self.env.home.clone();
         let settings = self.settings.clone();
-        Self::blocking_work(slots, move || {
+        let result = Self::blocking_work(slots, move || {
             let ctx =
                 PaperCtx::from_settings(&home, settings, addr.as_deref(), &command, Origin::Mcp);
             Ok(match ctx {
@@ -54,8 +57,8 @@ impl SaiMcp {
                 Err(error) => failure(error, None),
             })
         })
-        .await
-        .unwrap_or_else(|error| failure(error, None))
+        .await;
+        Ok(result.unwrap_or_else(|error| failure(error, None)))
     }
 
     pub(super) async fn paper_info(&self) -> Value {
@@ -81,20 +84,24 @@ impl SaiMcp {
     }
 }
 
-/// CLI commands that shared error text names, and the tool call for each.
-const COMMANDS: [(&str, &str); 4] = [
+/// CLI wording in shared error text, and what to call it here.
+const CLI_WORDING: [(&str, &str); 7] = [
     ("`sai paper init`", "paper_run action=init"),
     ("`sai paper reset`", "paper_run action=reset"),
     ("Run sai paper init", "Call paper_run action=init"),
     ("Run sai market list", "Call market_read view=markets"),
+    ("or local for --as", "or local for addr"),
+    ("The address passed to --as", "The addr"),
+    (
+        "Pass --as ADDR or --as local",
+        "Pass addr, or use addr=local",
+    ),
 ];
 
 fn failure(error: SaiError, ctx: Option<&PaperCtx>) -> Value {
-    let message = COMMANDS
+    let message = CLI_WORDING
         .iter()
-        .fold(error.message, |text, (command, call)| {
-            text.replace(command, call)
-        });
+        .fold(error.message, |text, (cli, mcp)| text.replace(cli, mcp));
     let mut value = json!({
         "error": log::redact_known(&message),
         "code": error.code,
