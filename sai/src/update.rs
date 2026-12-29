@@ -33,6 +33,11 @@ use crate::mcp_registration::update_repair::{UpdateRepair, repair_after_update};
 pub(crate) use install::mcp_repair_launcher;
 
 const RUNNING: &str = env!("CARGO_PKG_VERSION");
+
+fn running() -> Version {
+    Version::parse(RUNNING).expect("Cargo package version is semantic")
+}
+
 const LOCK_WAIT: Duration = Duration::from_secs(300);
 
 #[derive(Args)]
@@ -181,6 +186,13 @@ impl UpdateCommand {
         let Some(lock_path) = install.lock_path() else {
             return Outcome::new("unsupported", guidance(install), RUNNING, None);
         };
+        // Refuse before creating a lock file beside a binary sai won't manage.
+        #[cfg(unix)]
+        if matches!(install, Install::Download(_))
+            && let Err(reason) = install.owner(false)
+        {
+            return Outcome::new("unsupported", reason, RUNNING, None);
+        }
         let wait = if self.background {
             Duration::ZERO
         } else {
@@ -431,9 +443,7 @@ async fn latest(
     home: &Path,
     warn: bool,
 ) -> Result<Option<Version>, release::ReleaseError> {
-    let latest = releases
-        .latest(matches!(install, Install::Standalone(_)))
-        .await?;
+    let latest = releases.latest(install.uses_archive()).await?;
     let changes = json!({"latest": latest.as_ref().map(tag), "checkedAt": state::stamp()});
     if state::save(home, changes).await.is_err() && warn {
         eprintln!("Warning: could not save the update check.");
@@ -441,19 +451,20 @@ async fn latest(
     Ok(latest)
 }
 
-fn guidance(install: &Install) -> &'static str {
+fn guidance(install: &Install) -> String {
     match install {
-        Install::Other(..) => "This launcher is managed outside sai. Use its installer to update.",
-        _ => "Run `sai update` to install it.",
+        Install::Other(..) => install::OTHER_GUIDANCE.into(),
+        #[cfg(unix)]
+        Install::Download(_) if let Err(reason) = install.owner(false) => reason,
+        _ => "Run `sai update` to install it.".into(),
     }
 }
 
 fn no_release(install: &Install) -> &'static str {
-    match install {
-        Install::Standalone(_) => {
-            "No stable Sai release lists a checksum for this platform archive."
-        }
-        _ => "No sai-cli release is published yet; nothing to update to.",
+    if install.uses_archive() {
+        "No stable Sai release lists a checksum for this platform archive."
+    } else {
+        "No sai-cli release is published yet; nothing to update to."
     }
 }
 
@@ -482,7 +493,7 @@ async fn check(
         );
         SaiError::new(Code::InternalError, format!("update check failed: {error}"))
     })?;
-    let installed = Version::parse(RUNNING).expect("Cargo package version is semantic");
+    let installed = running();
     let newer = latest
         .as_ref()
         .is_some_and(|latest| is_newer(latest, &installed));

@@ -707,6 +707,57 @@ def test_native_refuses_unsafe_destination(
     assert not any("/releases/download/" in path for path in replay.requests)
 
 
+def place_binary(install: Install, binary: Path) -> bytes:
+    install.launcher.parent.mkdir(mode=0o700)
+    shutil.copy2(binary, install.launcher)
+    return install.launcher.read_bytes()
+
+
+@pytest.mark.skipif(WINDOWS, reason="standalone targets are Linux and macOS")
+def test_native_replaces_a_downloaded_binary(install: Install, replay: Replay) -> None:
+    version = native_artifact(replay)
+    content = place_binary(install, artifact("RUST"))
+    config, saved = save_profile(install, replay)
+    result = install.install(replay, "--native")
+    assert "Kept the previous binary at" in ok(result)
+    assert install.launcher.readlink() == Path(".sai-native/current")
+    install.pin(version)
+    (backup,) = pending(install).parent.glob(f"replaced-sai-{version}-*")
+    assert backup.read_bytes() == content
+    assert config.read_bytes() == saved
+    assert not pending(install).exists()
+    # The replacement is managed, so installing again keeps no second backup.
+    assert "Kept the previous" not in ok(install.install(replay, "--native"))
+
+
+@pytest.mark.skipif(WINDOWS, reason="standalone targets are Linux and macOS")
+def test_native_restores_a_downloaded_binary_when_the_new_one_fails(
+    install: Install, replay: Replay
+) -> None:
+    content = place_binary(install, artifact("RUST"))
+    version = native_artifact(replay, "MUTANT")
+    result = install.install(replay, "--native", "--version", version)
+    assert result.returncode == 1
+    assert "Rolled back the selection" in result.stderr
+    assert not install.launcher.is_symlink()
+    assert install.launcher.read_bytes() == content
+    assert not pending(install).exists()
+
+
+@pytest.mark.skipif(WINDOWS, reason="standalone targets are Linux and macOS")
+def test_native_keeps_an_unrelated_binary_named_sai(
+    install: Install, replay: Replay
+) -> None:
+    native_artifact(replay)
+    unrelated = shutil.which("true")
+    assert unrelated is not None
+    content = place_binary(install, Path(unrelated).resolve())
+    result = install.install(replay, "--native")
+    assert result.returncode == 1
+    assert "did not report a Sai version" in result.stderr
+    assert install.launcher.read_bytes() == content
+
+
 @pytest.mark.skipif(WINDOWS, reason="standalone targets are Linux and macOS")
 @pytest.mark.parametrize("fresh", [True, False])
 def test_native_rolls_back_a_binary_that_fails_only_through_the_public_launcher(

@@ -1,3 +1,5 @@
+#[cfg(unix)]
+mod download;
 #[cfg_attr(windows, path = "install/windows.rs")]
 mod standalone;
 #[cfg(unix)]
@@ -14,15 +16,25 @@ use serde::Serialize;
 
 #[cfg(unix)]
 use super::state;
-use super::{release::Releases, smoke};
+use super::{release::Releases, running, smoke};
 
 #[cfg(windows)]
 pub(super) use standalone::install_windows_launcher;
 
 pub(super) type Result<T> = std::result::Result<T, String>;
 
+#[cfg(unix)]
+pub(super) const INSTALL_COMMAND: &str = "curl -fsSL https://raw.githubusercontent.com/SaiDotFun/open-sai/main/scripts/install.py | python3 - --native";
+#[cfg(unix)]
+pub(super) const OTHER_GUIDANCE: &str =
+    "Another tool installed this sai. Update it with that tool, such as pip or uv.";
+#[cfg(windows)]
+pub(super) const OTHER_GUIDANCE: &str = "This sai.exe cannot update itself. Download the latest release and replace it: https://github.com/SaiDotFun/open-sai#install-or-update";
+
 pub(super) enum Install {
     Standalone(standalone::Standalone),
+    #[cfg(unix)]
+    Download(download::Download),
     #[cfg(unix)]
     Uv(uv::Uv),
     Other(PathBuf, &'static str),
@@ -87,10 +99,10 @@ impl Install {
             return Self::Uv(install);
         }
         #[cfg(unix)]
-        return uv::unmanaged(&bin, _home, _web_base).map_or_else(
-            || Self::Other(bin.parent().unwrap_or(&bin).to_owned(), "other"),
-            |(prefix, kind)| Self::Other(prefix, kind),
-        );
+        return match uv::unmanaged(&bin, _home, _web_base) {
+            Some((prefix, kind)) => Self::Other(prefix, kind),
+            None => Self::Download(download::Download::new(bin)),
+        };
         #[cfg(windows)]
         Self::Other(bin.parent().unwrap_or(&bin).to_owned(), "other")
     }
@@ -114,6 +126,8 @@ impl Install {
         let (kind, prefix) = match self {
             Self::Standalone(install) => ("standalone", install.root()),
             #[cfg(unix)]
+            Self::Download(install) => ("other", install.directory()),
+            #[cfg(unix)]
             Self::Uv(install) => (install.kind(), install.prefix()),
             Self::Other(prefix, kind) => (*kind, prefix.as_path()),
         };
@@ -130,9 +144,21 @@ impl Install {
         self.report().kind
     }
 
+    /// Whether updates come from the native archive instead of the Python wheel.
+    pub(super) fn uses_archive(&self) -> bool {
+        match self {
+            Self::Standalone(_) => true,
+            #[cfg(unix)]
+            Self::Download(_) => true,
+            _ => false,
+        }
+    }
+
     pub(super) fn launcher(&self) -> Option<&Path> {
         match self {
             Self::Standalone(install) => Some(install.launcher()),
+            #[cfg(unix)]
+            Self::Download(install) => Some(install.launcher()),
             #[cfg(unix)]
             Self::Uv(install) => Some(install.launcher()),
             Self::Other(..) => None,
@@ -142,6 +168,8 @@ impl Install {
     pub(super) fn lock_path(&self) -> Option<PathBuf> {
         match self {
             Self::Standalone(install) => Some(install.lock_path()),
+            #[cfg(unix)]
+            Self::Download(install) => Some(install.lock_path()),
             #[cfg(unix)]
             Self::Uv(install) => Some(install.lock_path()),
             Self::Other(..) => None,
@@ -165,10 +193,12 @@ impl Install {
 
     pub(super) fn owner(&self, _recover: bool) -> Result<()> {
         let Some(launcher) = self.launcher() else {
-            return Err(
-                "This launcher is managed outside sai. Use its installer to update.".into(),
-            );
+            return Err(OTHER_GUIDANCE.into());
         };
+        #[cfg(unix)]
+        if let Self::Download(install) = self {
+            install.check()?;
+        }
         let pending = match self {
             #[cfg(unix)]
             Self::Uv(install) => install.authorized(_recover)?,
@@ -193,6 +223,8 @@ impl Install {
         match self {
             Self::Standalone(install) => install.owner(),
             #[cfg(unix)]
+            Self::Download(_) => Ok(()),
+            #[cfg(unix)]
             Self::Uv(install) => install.owner(pending),
             Self::Other(..) => unreachable!(),
         }
@@ -201,6 +233,8 @@ impl Install {
     pub(super) fn version_without_recovery(&self) -> Result<Version> {
         match self {
             Self::Standalone(install) => install.version(),
+            #[cfg(unix)]
+            Self::Download(_) => Ok(running()),
             #[cfg(unix)]
             Self::Uv(install) => Ok(install.version()),
             Self::Other(..) => unreachable!(),
@@ -215,6 +249,8 @@ impl Install {
         match self {
             Self::Standalone(install) if allowed() => install.recover(),
             Self::Standalone(install) => install.version(),
+            #[cfg(unix)]
+            Self::Download(_) => Ok(running()),
             #[cfg(unix)]
             Self::Uv(install) => install.recover(_home, allowed).await,
             Self::Other(..) => unreachable!(),
@@ -231,6 +267,8 @@ impl Install {
     ) -> Change {
         match self {
             Self::Standalone(install) => install.change(releases, installed, target, allowed).await,
+            #[cfg(unix)]
+            Self::Download(install) => install.change(releases, installed, target, allowed).await,
             #[cfg(unix)]
             Self::Uv(install) => {
                 install

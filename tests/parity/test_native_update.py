@@ -984,6 +984,155 @@ def test_interactive_update_notice_and_schedule_are_reserved_once(
         assert standalone.state() == initial
 
 
+@pytest.fixture
+def download(
+    cli_pair: tuple[tuple[str, ...], tuple[str, ...]], standalone: NativeInstall
+) -> NativeInstall:
+    """A release binary that the user extracted onto PATH by hand."""
+    shutil.rmtree(standalone.executable.parent.parent)
+    standalone.launcher.unlink()
+    shutil.copy2(cli_pair[1][0], standalone.launcher)
+    standalone.executable = standalone.launcher
+    return standalone
+
+
+def binary_archive(binary: Path) -> bytes:
+    buffer = io.BytesIO()
+    with tarfile.open(
+        fileobj=buffer, mode="w:gz", format=tarfile.USTAR_FORMAT, compresslevel=1
+    ) as tar:
+        tar.add(binary, arcname="sai")
+    return buffer.getvalue()
+
+
+def published(install: NativeInstall, **latest: str) -> dict[str, bytes]:
+    """The official archive of the installed version, and a newer release."""
+    version = install.installed
+    return {
+        **assets(version, archive_name(version), binary_archive(install.launcher)),
+        **assets(NEW, archive_name(), archive(**latest)),
+    }
+
+
+def assert_untouched(install: NativeInstall, content: bytes) -> None:
+    assert not install.launcher.is_symlink()
+    assert install.launcher.read_bytes() == content
+    assert not (install.launcher.parent / ".sai-native").exists()
+
+
+@pytest.mark.parametrize("background", [False, True])
+def test_downloaded_release_updates_itself(
+    download: NativeInstall, background: bool
+) -> None:
+    ledger = download.home / "ledger-fixture"
+    ledger.write_bytes(b"existing Sai state")
+    old_digest = hashlib.sha256(download.launcher.read_bytes()).digest()
+    with releases(published(download)) as server:
+        checked = json.loads(download.update(server, "--check").stdout)
+        assert checked["updateAvailable"] is True
+        assert checked["update"]["note"] == "Run `sai update` to install it."
+        result = download.update(server, *(["--background"] if background else []))
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert download.state()["result"]["status"] == "updated"
+    assert download.launcher.readlink() == Path(".sai-native/current")
+    assert download.invoke("--version").stdout.strip() == f"sai {NEW}"
+    assert ledger.read_bytes() == b"existing Sai state"
+    # The original stays in the managed layout, ready for a rollback.
+    (kept,) = (download.launcher.parent / ".sai-native").glob(
+        f"{download.installed}-*/sai"
+    )
+    assert hashlib.sha256(kept.read_bytes()).digest() == old_digest
+
+
+def test_downloaded_release_stays_managed_when_the_new_one_fails(
+    download: NativeInstall,
+) -> None:
+    with releases(published(download, fail="installed")) as server:
+        result = download.update(server)
+        assert result.returncode == 1, result.stdout
+    assert download.invoke("--version").stdout.strip() == f"sai {download.installed}"
+    with releases(assets(NEW, archive_name(), archive())) as server:
+        report = download.update(server, "--check")
+        assert json.loads(report.stdout)["install"]["kind"] == "standalone"
+
+
+@pytest.mark.parametrize("background", [False, True])
+def test_local_build_is_left_alone(download: NativeInstall, background: bool) -> None:
+    official = published(download)
+    with download.launcher.open("ab") as binary:
+        binary.write(b"local build")
+    content = download.launcher.read_bytes()
+    with releases(official) as server:
+        result = download.update(server, *(["--background"] if background else []))
+    if background:
+        assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
+        assert "result" not in download.state()
+    else:
+        assert result.returncode == 3, result.stdout
+        message = json.loads(result.stdout)["error"]["message"]
+        assert "is not the official sai" in message and "install.py" in message
+    assert_untouched(download, content)
+
+
+def test_downloaded_release_respects_background_optout(
+    download: NativeInstall,
+) -> None:
+    content = download.launcher.read_bytes()
+    with releases(published(download)) as server:
+        download.update(server, "--background", SAI_UPDATE_AUTO="false")
+    assert download.state()["result"]["status"] == "available"
+    assert_untouched(download, content)
+
+
+def test_current_download_needs_no_change(download: NativeInstall) -> None:
+    content = download.launcher.read_bytes()
+    with releases(published(download), tags=(download.installed,)) as server:
+        result = download.update(server)
+    assert json.loads(result.stdout)["status"] == "current"
+    assert_untouched(download, content)
+
+
+@pytest.mark.parametrize(
+    ("location", "on_path", "expected"),
+    [
+        ("Downloads/sai", False, "not on your PATH"),
+        ("bin/sai-old", True, "not on your PATH"),
+        ("mise/installs/sai/1.0.0/sai", True, "Update sai with mise"),
+        ("Cellar/sai/1.0.0/bin/sai", True, "Update sai with Homebrew"),
+        ("other/sai", True, "which shadows"),
+    ],
+)
+def test_download_outside_its_own_path_entry_is_refused_offline(
+    download: NativeInstall,
+    tmp_path: Path,
+    location: str,
+    on_path: bool,
+    expected: str,
+) -> None:
+    binary = tmp_path.resolve() / location
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(download.launcher, binary)
+    path = [str(binary.parent)] if on_path else []
+    if expected == "which shadows":
+        shadow = tmp_path / "shadow"
+        shadow.mkdir()
+        shutil.copy2(binary, shadow / "sai")
+        path.insert(0, str(shadow))
+    before = sorted(binary.parent.iterdir())
+    with releases({}) as server:
+        result = download.invoke(
+            "--json",
+            "update",
+            *server.args,
+            exe=binary,
+            PATH=os.pathsep.join([*path, os.defpath]),
+        )
+        assert not server.reads
+    assert result.returncode == 3, result.stdout
+    assert expected in json.loads(result.stdout)["error"]["message"]
+    assert sorted(binary.parent.iterdir()) == before
+
+
 def test_shadowing_reports_both_paths_without_fetching(
     standalone: NativeInstall, tmp_path: Path
 ) -> None:

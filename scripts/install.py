@@ -84,6 +84,7 @@ WINDOWS_MARKER = ".sai-windows-install"
 WINDOWS_TARGET = "x86_64-pc-windows-msvc"
 NATIVE_PENDING = "pending.json"
 NATIVE_SELECTOR = "current"
+NATIVE_MAGIC = (b"\x7fELF", b"\xcf\xfa\xed\xfe")
 MAX_BINARY = 96 << 20
 VERIFY_TIMEOUT = 60
 
@@ -949,7 +950,10 @@ def check_path(launcher: Path) -> None:
                 )
             return
         if path.is_file() and os.access(path, os.X_OK):
-            raise LookupFailed(f"PATH launches {path}, which shadows {launcher}")
+            raise LookupFailed(
+                f"PATH launches {path}, which shadows {launcher}."
+                f" Remove {path}, then run the installer again."
+            )
     print(f"Add {launcher.parent} to PATH to run sai.", file=sys.stderr)
 
 
@@ -959,17 +963,72 @@ def launcher_destination(
     return launcher if entry is None or entry[2] is None else launcher.parent / entry[2]
 
 
+def is_native_binary(launcher: Path) -> bool:
+    info = launcher.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+        return False
+    with launcher.open("rb") as binary:
+        return binary.read(4) in NATIVE_MAGIC
+
+
 def standalone_launcher(
     launcher: Path, root: Path
 ) -> tuple[int, int, str | None] | None:
     entry = launcher_entry(launcher)
     selector = (root / NATIVE_SELECTOR).relative_to(launcher.parent)
-    if entry is not None and entry[2] != os.fspath(selector):
+    if (
+        entry is not None
+        and entry[2] != os.fspath(selector)
+        and not is_native_binary(launcher)
+    ):
+        if entry[2] is None:
+            raise LauncherChanged(
+                f"{launcher} is not a Sai binary that this installer can replace."
+                " Update it through its installer, or remove it and run this"
+                " installer again."
+            )
         raise LauncherChanged(
             f"{launcher} is owned by another install at {launcher_destination(launcher, entry)}."
             f" The standalone launcher uses {root / NATIVE_SELECTOR}."
-            " Update the existing launcher through its installer."
+            " Update the existing launcher through its installer, or remove it and"
+            " run this installer again."
         )
+    return entry
+
+
+def back_up_binary(launcher: Path, root: Path, profile: Path) -> Path:
+    """Copy an unmanaged Sai binary into the install root before replacing it."""
+    try:
+        result = subprocess.run(
+            [launcher, "--version"],
+            env={**os.environ, "SAI_HOME": str(profile), "SAI_LOG": "false", "CI": "1"},
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=VERIFY_TIMEOUT,
+            check=True,
+        )
+        found = re.fullmatch(rf"sai ({NATIVE_VERSION})", result.stdout.decode().strip())
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        found = None
+    if found is None:
+        raise LookupFailed(
+            f"{launcher} did not report a Sai version. Move it away, then run the"
+            " installer again."
+        )
+    backup = root / f"replaced-sai-{found[1]}-{file_digest(launcher)[:12]}"
+    shutil.copy2(launcher, backup)
+    return backup
+
+
+def replace_binary(launcher: Path, root: Path) -> tuple[int, int, str | None]:
+    """Atomically swap an unmanaged binary for the stable link."""
+    with tempfile.TemporaryDirectory(dir=root, prefix=".launcher-") as scratch:
+        link = Path(scratch) / "sai"
+        link.symlink_to((root / NATIVE_SELECTOR).relative_to(launcher.parent))
+        entry = launcher_entry(link)
+        assert entry is not None
+        link.replace(launcher)
+    sync_dir(launcher.parent)
     return entry
 
 
@@ -1489,6 +1548,15 @@ def install_native(args: argparse.Namespace) -> int:
             # Check the versioned executable before changing the public selection.
             smoke_native(binary, Path(profile), version)
             require_launcher(launcher, entry, binary)
+            backup = None
+            if entry is not None and entry[2] is None:
+                backup = back_up_binary(launcher, root, Path(profile))
+                # Select the new binary first, so the public path always runs.
+                switch_selector(root, new)
+                require_launcher(launcher, entry, binary)
+                entry = replace_binary(launcher, root)
+                # An interrupted install then recovers to the verified binary.
+                old = new
             if entry is None:
                 try:
                     entry = publish_launcher(launcher, root)
@@ -1523,6 +1591,9 @@ def install_native(args: argparse.Namespace) -> int:
                 raise
             except (LookupFailed, OSError, KeyboardInterrupt) as error:
                 recover_native(root, launcher, entry)
+                if backup is not None:
+                    backup.replace(launcher)
+                    sync_dir(launcher.parent)
                 if isinstance(error, KeyboardInterrupt):
                     raise
                 raise LookupFailed(
@@ -1535,6 +1606,8 @@ def install_native(args: argparse.Namespace) -> int:
             sync_dir(root)
             require_launcher(launcher, entry, binary, proved)
             print(f"Installed sai {version} at {launcher}.")
+            if backup is not None:
+                print(f"Kept the previous binary at {backup}.")
     return 0
 
 

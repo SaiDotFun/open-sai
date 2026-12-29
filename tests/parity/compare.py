@@ -888,10 +888,7 @@ def stdout(raw: str, mode: str, command: str, normalize: Normalize) -> Any:
             ):
                 install["url"] = "<development origin>"
             update = value.get("update")
-            if isinstance(update, dict) and update.get("note") in {
-                "This is a source checkout; pull, then run `uv sync`.",
-                "This launcher is managed outside sai. Use its installer to update.",
-            }:
+            if isinstance(update, dict) and isinstance(update.get("note"), str):
                 update["note"] = "<development install guidance>"
     return value
 

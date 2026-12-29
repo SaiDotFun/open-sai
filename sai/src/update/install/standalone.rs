@@ -18,7 +18,7 @@ use crate::update::{
     smoke, state,
 };
 
-use super::{Change, Result, io as io_error, remove_record};
+use super::{Change, INSTALL_COMMAND, Result, io as io_error, remove_record};
 
 const ROOT: &str = ".sai-native";
 const SELECTOR: &str = "current";
@@ -121,6 +121,23 @@ fn dir_version(name: &str) -> Option<Version> {
         .flatten()
 }
 
+fn trusted_root(root: &Path) -> bool {
+    root.symlink_metadata().is_ok_and(|info| {
+        info.is_dir()
+            && info.uid() == rustix::process::geteuid().as_raw()
+            && info.permissions().mode() & 0o022 == 0
+    })
+}
+
+/// Atomically replace `path` with a symlink, staged in `root` on the same filesystem.
+fn replace_with_link(root: &Path, target: &Path, path: &Path) -> Result<()> {
+    let stage = TempDir::new_in(root).map_err(io_error)?;
+    let link = stage.path().join("link");
+    symlink(target, &link).map_err(io_error)?;
+    fs::rename(&link, path).map_err(io_error)?;
+    state::sync_dir(path.parent().expect("link has a parent")).map_err(io_error)
+}
+
 impl Standalone {
     pub(super) fn discover(exe: &Path) -> Option<Self> {
         if exe.file_name()? != "sai" {
@@ -129,12 +146,7 @@ impl Standalone {
         let version_dir = exe.parent()?;
         dir_version(version_dir.file_name()?.to_str()?)?;
         let root = version_dir.parent()?;
-        let info = root.symlink_metadata().ok()?;
-        if root.file_name()? != ROOT
-            || !info.is_dir()
-            || info.uid() != rustix::process::geteuid().as_raw()
-            || info.permissions().mode() & 0o022 != 0
-        {
+        if root.file_name()? != ROOT || !trusted_root(root) {
             return None;
         }
         let launcher = root.parent()?.join("sai");
@@ -142,6 +154,69 @@ impl Standalone {
             root: root.to_owned(),
             launcher,
         })
+    }
+
+    /// Move a downloaded release binary into the managed layout.
+    ///
+    /// The file must match the official release of the running version, so a
+    /// local build is left alone. The public path always runs that same binary.
+    pub(super) async fn adopt(
+        launcher: &Path,
+        releases: &Releases,
+        installed: &Version,
+        allowed: impl Fn() -> bool,
+    ) -> std::result::Result<Self, Change> {
+        let root = launcher.with_file_name(ROOT);
+        let install = Self {
+            root,
+            launcher: launcher.to_owned(),
+        };
+        let result = install.adopt_launcher(releases, installed, allowed).await;
+        // This removes the directory only if it is empty.
+        let _ = fs::remove_dir(&install.root);
+        match result {
+            Ok(None) => Ok(install),
+            Ok(Some(change)) => Err(change),
+            Err(reason) => Err(Change::unchanged(reason, installed)),
+        }
+    }
+
+    async fn adopt_launcher(
+        &self,
+        releases: &Releases,
+        installed: &Version,
+        allowed: impl Fn() -> bool,
+    ) -> Result<Option<Change>> {
+        let original = launcher_entry(&self.launcher)
+            .map_err(io_error)?
+            .filter(|entry| entry.2.is_none())
+            .ok_or("the Sai launcher changed during the update")?;
+        state::private_dir(&self.root).map_err(io_error)?;
+        if !trusted_root(&self.root) || self.root.join(RECORD).symlink_metadata().is_ok() {
+            return Err(format!(
+                "{} is left over from another install. Move it away and run `sai update` again",
+                self.root.display()
+            ));
+        }
+        let home = TempDir::new().map_err(io_error)?;
+        let (stage, directory) = self.stage(releases, installed, home.path()).await?;
+        if file_hash(&self.launcher)? != file_hash(&stage.path().join("sai"))? {
+            return Ok(Some(Change::Unsupported(format!(
+                "{} is not the official sai {installed} binary, so `sai update` left it alone. Rebuild it if it is your own build. To replace it with the release, run: {INSTALL_COMMAND}",
+                self.launcher.display()
+            ))));
+        }
+        if !allowed() {
+            return Ok(Some(Change::Available));
+        }
+        self.publish(stage, &directory)?;
+        // Select the copy first, so the public link never points at nothing.
+        let selected = Path::new(&directory).join("sai");
+        replace_with_link(&self.root, &selected, &self.root.join(SELECTOR))?;
+        self.require_launcher(&original)?;
+        let selector = Path::new(ROOT).join(SELECTOR);
+        replace_with_link(&self.root, &selector, &self.launcher)?;
+        Ok(None)
     }
 
     pub(super) fn root(&self) -> &Path {
