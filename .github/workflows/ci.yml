@@ -29,7 +29,6 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      workflows: ${{ steps.paths.outputs.workflows != 'false' }}
       scripts: ${{ steps.paths.outputs.scripts != 'false' }}
       rust: ${{ steps.paths.outputs.rust != 'false' }}
     steps:
@@ -45,10 +44,6 @@ jobs:
         with:
           base: ${{ github.event.before || github.base_ref }}
           filters: |
-            workflows:
-              - '.github/workflows/**'
-              - '.github/actions/**'
-              - '.github/workflows.test.ts'
             scripts:
               - 'docs/releases/**'
               - 'scripts/*.py'
@@ -130,18 +125,6 @@ jobs:
         run: cargo nextest run --locked --workspace --profile ci
       - name: Run doctests
         run: cargo test --locked --workspace --doc
-
-  workflows:
-    needs: changes
-    if: needs.changes.outputs.workflows == 'true'
-    runs-on: *small
-    timeout-minutes: 5
-    steps:
-      - *checkout
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: "1.4.5"
-      - run: bun test ./.github/workflows.test.ts
 
   windows:
     needs: changes

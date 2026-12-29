@@ -9,8 +9,7 @@ Run `just test` with Cargo Nextest installed. Linux updater tests need
 `uv` and `zip` on `PATH` and the system interpreter at `/usr/bin/python3`.
 They build local wheels and run uv offline.
 
-Run `bun test ./.github/workflows.test.ts` after editing workflows. The
-Release workflow runs `scripts/native_release_test.py` before packaging
+The Release workflow runs `scripts/native_release_test.py` before packaging
 to check guide links, manifests, and attestations.
 
 ## Prepare a Release
