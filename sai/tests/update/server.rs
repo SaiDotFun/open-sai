@@ -40,7 +40,7 @@ impl Reply {
             }
             Self::Redirect(url) => write!(
                 stream,
-                "HTTP/1.1 302 Found\r\nLocation: {url}\r\nContent-Length: 0\r\n\r\n"
+                "HTTP/1.1 302 Found\r\nConnection: close\r\nLocation: {url}\r\nContent-Length: 0\r\n\r\n"
             ),
             Self::Stream(size) => {
                 write!(stream, "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n")?;
@@ -54,8 +54,29 @@ impl Reply {
     }
 }
 
+fn request(stream: &TcpStream) -> Option<(String, bool)> {
+    let mut lines = BufReader::new(stream).lines();
+    let line = lines.next()?.ok()?;
+    let path = line
+        .split_whitespace()
+        .nth(1)?
+        .split('?')
+        .next()?
+        .to_owned();
+    let mut updater = false;
+    for header in lines {
+        let header = header.ok()?;
+        if header.is_empty() {
+            return Some((path, updater));
+        }
+        updater |= header.eq_ignore_ascii_case("user-agent: sai-cli");
+    }
+    None
+}
+
 #[derive(Default)]
 struct Routes {
+    stopping: bool,
     files: HashMap<String, Reply>,
     reads: Vec<String>,
     pause: Option<(String, mpsc::Sender<()>, mpsc::Receiver<()>)>,
@@ -74,26 +95,22 @@ impl Server {
         let shared = routes.clone();
         let worker = thread::spawn(move || {
             for stream in listener.incoming() {
-                let stream = stream.unwrap();
-                let mut reader = BufReader::new(&stream);
-                let mut line = String::new();
-                if reader.read_line(&mut line).unwrap() == 0 {
+                if shared.lock().unwrap().stopping {
                     break;
                 }
-                let path = line
-                    .split_whitespace()
-                    .nth(1)
-                    .unwrap()
-                    .split('?')
-                    .next()
-                    .unwrap()
-                    .to_owned();
-                while {
-                    line.clear();
-                    reader.read_line(&mut line).unwrap() > 0 && !line.trim().is_empty()
-                } {}
+                let stream = stream.unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(1)))
+                    .unwrap();
+                let Some((path, updater)) = request(&stream) else {
+                    continue;
+                };
                 let mut r = shared.lock().unwrap();
-                r.reads.push(path.clone());
+                // Other local clients sometimes request / on newly opened ports.
+                // Keep every release request and any root request from sai.
+                if path != "/" || updater {
+                    r.reads.push(path.clone());
+                }
                 if r.pause.as_ref().is_some_and(|p| p.0 == path) {
                     let (_, entered, resume) = r.pause.take().unwrap();
                     drop(r);
@@ -107,7 +124,7 @@ impl Server {
                 } else {
                     let _ = write!(
                         &stream,
-                        "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"
+                        "HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
                     );
                 }
             }
@@ -169,7 +186,48 @@ impl Server {
 }
 impl Drop for Server {
     fn drop(&mut self) {
+        self.routes.lock().unwrap().stopping = true;
         let _ = TcpStream::connect(self.addr);
         self.worker.take().unwrap().join().unwrap();
+    }
+}
+
+#[test]
+fn root_requests_are_attributed_to_the_updater() {
+    use std::io::Read;
+
+    let server = Server::start();
+    for agent in ["unrelated", "sai-cli"] {
+        let mut client = TcpStream::connect(server.addr).unwrap();
+        write!(client, "GET / HTTP/1.1\r\nUser-Agent: {agent}\r\n\r\n").unwrap();
+        client.read_to_end(&mut Vec::new()).unwrap();
+    }
+    assert_eq!(server.reads(), ["/"]);
+}
+
+#[test]
+fn an_empty_connection_does_not_stop_the_release_server() {
+    let i = Install::managed();
+    drop(TcpStream::connect(i.server.addr).unwrap());
+    assert_eq!(run(i.update().arg("--check"), 0)["updateAvailable"], true);
+}
+
+#[test]
+fn redirect_and_missing_asset_connections_are_not_reusable() {
+    use std::io::Read;
+
+    let server = Server::start();
+    server.set("/redirect".into(), Reply::Redirect("/missing".into()));
+    for path in ["/redirect", "/missing"] {
+        let mut client = TcpStream::connect(server.addr).unwrap();
+        write!(client, "GET {path} HTTP/1.1\r\n\r\n").unwrap();
+        let mut response = String::new();
+        client.read_to_string(&mut response).unwrap();
+        assert!(
+            response
+                .lines()
+                .any(|line| line.eq_ignore_ascii_case("connection: close")),
+            "{response}"
+        );
     }
 }
