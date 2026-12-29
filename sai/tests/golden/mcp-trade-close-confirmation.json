@@ -588,8 +588,9 @@
             "id": 2,
             "method": "tools/call",
             "params": {
-              "name": "preview_close",
+              "name": "preview",
               "arguments": {
+                "action": "close",
                 "trade_id": 7
               }
             }

@@ -167,14 +167,14 @@ fn paper_stdio_never_refreshes_or_writes_sessions() {
     let mut buffer = [MaybeUninit::uninit(); 512];
     let mut watched = inotify::Reader::new(notify, &mut buffer);
 
-    let invalid = mcp.call("paper_fund", json!({"addr": "local"}));
+    let invalid = mcp.call("paper_run", json!({"action": "fund", "addr": "local"}));
     assert_eq!(invalid["isError"], true);
-    wait_for_log("mcp.tool_result", Some("paper_fund"));
+    wait_for_log("mcp.tool_result", Some("paper_run"));
     assert_eq!(watched.next().unwrap_err(), Errno::AGAIN);
 
-    let value = mcp.value("paper_account_balances", json!({}));
+    let value = mcp.value("paper_read", json!({"view": "balances"}));
     assert_eq!(value["account"], addr);
-    wait_for_log("mcp.tool_result", Some("paper_account_balances"));
+    wait_for_log("mcp.tool_result", Some("paper_read"));
     let mut opens = 0;
     loop {
         match watched.next() {
@@ -216,8 +216,8 @@ fn paper_stdio_lifecycle_and_cli_share_the_journal() {
     assert!(!PaperPaths::new(home.path()).root.exists());
 
     let started = mcp.value(
-        "paper_init",
-        json!({"addr": "local", "capital_usd": 250, "relay_delay_blocks": 2}),
+        "paper_run",
+        json!({"action": "init", "addr": "local", "capital_usd": 250, "relay_delay_blocks": 2}),
     );
     let run_id = &started["runId"];
     assert!(run_id.is_string(), "{started}");
@@ -225,33 +225,47 @@ fn paper_stdio_lifecycle_and_cli_share_the_journal() {
     assert_eq!(&info["paper"]["runId"], run_id);
     assert_eq!(info["paper"]["account"], "local");
     assert_eq!(
-        mcp.paper("paper_fund", json!({"amount": "50"}), run_id)["balanceUsd"],
+        mcp.paper(
+            "paper_run",
+            json!({"action": "fund", "amount": "50"}),
+            run_id
+        )["balanceUsd"],
         300.0
     );
     assert_eq!(
-        mcp.paper("paper_withdraw", json!({"amount": 25}), run_id)["balanceUsd"],
+        mcp.paper(
+            "paper_run",
+            json!({"action": "withdraw", "amount": 25}),
+            run_id
+        )["balanceUsd"],
         275.0
     );
 
     for (name, args) in [
-        ("paper_account_overview", json!({"addr": "local"})),
-        ("paper_account_positions", json!({})),
-        ("paper_account_history", json!({})),
-        ("paper_orders", json!({"all": true})),
+        ("paper_read", json!({"view": "overview", "addr": "local"})),
+        ("paper_read", json!({"view": "positions"})),
+        ("paper_read", json!({"view": "history"})),
+        ("paper_read", json!({"view": "orders", "all": true})),
         (
-            "paper_fills",
-            json!({"since": "2020-01-01T00:00:00Z", "market": "BTC"}),
+            "paper_read",
+            json!({"view": "fills", "since": "2020-01-01T00:00:00Z", "market": "BTC"}),
         ),
-        ("paper_pnl", json!({"by": "market"})),
-        ("paper_stats", json!({"since": "2020-01-01"})),
-        ("paper_intent_status", json!({})),
+        ("paper_read", json!({"view": "pnl", "by": "market"})),
+        (
+            "paper_read",
+            json!({"view": "stats", "since": "2020-01-01"}),
+        ),
+        ("paper_read", json!({"view": "intents"})),
     ] {
         assert!(
-            mcp.paper(name, args, run_id).get("error").is_none(),
-            "{name}"
+            mcp.paper(name, args.clone(), run_id).get("error").is_none(),
+            "{name} {args}"
         );
     }
-    assert_eq!(mcp.paper("paper_verify", json!({}), run_id)["ok"], true);
+    assert_eq!(
+        mcp.paper("paper_read", json!({"view": "verify"}), run_id)["ok"],
+        true
+    );
     let balance = sai(home.path())
         .args(["paper", "--json", "account", "balances"])
         .output()
@@ -259,20 +273,27 @@ fn paper_stdio_lifecycle_and_cli_share_the_journal() {
     assert!(balance.status.success());
     let balance: Value = serde_json::from_slice(&balance.stdout).unwrap();
     assert_eq!(
-        mcp.paper("paper_account_balances", json!({}), run_id),
+        mcp.paper("paper_read", json!({"view": "balances"}), run_id),
         balance
     );
 
-    let reset = mcp.value("paper_reset", json!({"capital_usd": 500}));
+    let reset = mcp.value(
+        "paper_run",
+        json!({"action": "reset", "capital_usd": "500"}),
+    );
     assert_ne!(&reset["runId"], run_id);
     assert_eq!(
-        mcp.paper("paper_runs", json!({}), &reset["runId"])["runs"]
+        mcp.paper("paper_read", json!({"view": "runs"}), &reset["runId"])["runs"]
             .as_array()
             .unwrap()
             .len(),
         2
     );
-    let journal = mcp.paper("paper_journal", json!({"run": run_id}), run_id);
+    let journal = mcp.paper(
+        "paper_read",
+        json!({"view": "journal", "run": run_id}),
+        run_id,
+    );
     let recorded = read(&PaperPaths::new(home.path())).unwrap();
     assert!(recorded.iter().all(|event| event.origin == Origin::Mcp));
     let events = journal["events"].as_array().unwrap();
@@ -290,31 +311,32 @@ fn paper_stdio_trade_tools_validate_and_intents_read_recorded_fills() {
         .iter()
         .filter(|tool| tool["name"].as_str().unwrap().starts_with("paper_"))
         .collect();
-    assert_eq!(paper.len(), 24);
+    assert_eq!(paper.len(), 4);
     for tool in paper {
         let fields = &tool["inputSchema"]["properties"];
         assert!(fields.get("addr").is_some());
         assert!(fields.get("preview_digest").is_none());
         assert!(fields.get("allow_concurrent_open").is_none());
-        assert_eq!(
-            tool["outputSchema"]["required"],
-            json!(["mode", "account", "runId"])
-        );
+        let required = tool["outputSchema"]["required"].as_array().unwrap();
+        assert_eq!(required.len(), 3);
+        for field in ["mode", "account", "runId"] {
+            assert!(required.iter().any(|name| name == field));
+        }
     }
 
     let open = json!({
-        "market_id": "BTC", "side": "long", "order_type": "market",
+        "action": "open", "market_id": "BTC", "side": "long", "order_type": "market",
         "amount": "100", "leverage": "2", "slippage": "1", "reason": "test"
     });
     let mut invalid = open.clone();
     invalid["preview_digest"] = json!("unused");
-    assert_eq!(mcp.call("paper_trade_open", invalid)["isError"], true);
-    let invalid = json!({"trade_id": {"id": "order"}});
-    assert_eq!(mcp.call("paper_trade_cancel", invalid)["isError"], true);
+    assert_eq!(mcp.call("paper_trade", invalid)["isError"], true);
+    let invalid = json!({"action": "cancel", "trade_id": {"id": "order"}});
+    assert_eq!(mcp.call("paper_trade", invalid)["isError"], true);
     for reason in [r#"{"signal":"breakout"}"#, "null"] {
         let mut open = open.clone();
         open["reason"] = json!(reason);
-        let value = mcp.paper("paper_trade_open", open, &Value::Null);
+        let value = mcp.paper("paper_trade", open, &Value::Null);
         assert!(
             value["error"]
                 .as_str()
@@ -323,27 +345,30 @@ fn paper_stdio_trade_tools_validate_and_intents_read_recorded_fills() {
         );
     }
     for (name, args) in [
-        ("paper_trade_open", open),
-        ("paper_trade_close", json!({"trade_id": "position"})),
+        ("paper_trade", open),
         (
-            "paper_trade_partial_close",
-            json!({"trade_id": "position", "percent": "50"}),
+            "paper_trade",
+            json!({"action": "close", "trade_id": "position"}),
         ),
         (
-            "paper_trade_cancel",
-            json!({"trade_id": "order", "reason": "cancel test"}),
+            "paper_trade",
+            json!({"action": "close", "trade_id": "position", "percent": "50"}),
         ),
         (
-            "paper_trade_tpsl",
-            json!({"trade_id": "position", "clear_stop_loss": true}),
+            "paper_trade",
+            json!({"action": "cancel", "trade_id": "order", "reason": "cancel test"}),
         ),
         (
-            "paper_trade_leverage",
-            json!({"trade_id": "position", "leverage": "3"}),
+            "paper_trade",
+            json!({"action": "tpsl", "trade_id": "position", "clear_stop_loss": true}),
         ),
         (
-            "paper_trade_margin",
-            json!({"trade_id": "position", "direction": "add", "amount": "10"}),
+            "paper_trade",
+            json!({"action": "leverage", "trade_id": "position", "leverage": "3"}),
+        ),
+        (
+            "paper_trade",
+            json!({"action": "margin", "trade_id": "position", "direction": "add", "amount": "10"}),
         ),
     ] {
         let value = mcp.paper(name, args, &Value::Null);
@@ -356,7 +381,7 @@ fn paper_stdio_trade_tools_validate_and_intents_read_recorded_fills() {
         );
     }
 
-    let started = mcp.value("paper_init", json!({}));
+    let started = mcp.value("paper_run", json!({"action": "init"}));
     let run_id = started["runId"].as_str().unwrap();
     let unknown = mcp.paper(
         "paper_intent_wait",
@@ -426,11 +451,19 @@ fn paper_stdio_trade_tools_validate_and_intents_read_recorded_fills() {
         ],
     )
     .unwrap();
-    for (name, outcome) in [
-        ("paper_intent_status", "terminal-filled"),
-        ("paper_intent_wait", "filled"),
+    for (name, args, outcome) in [
+        (
+            "paper_read",
+            json!({"view": "intents", "key": "recorded-order"}),
+            "terminal-filled",
+        ),
+        (
+            "paper_intent_wait",
+            json!({"key": "recorded-order"}),
+            "filled",
+        ),
     ] {
-        let value = mcp.paper(name, json!({"key": "recorded-order"}), &started["runId"]);
+        let value = mcp.paper(name, args, &started["runId"]);
         assert_eq!(value["outcome"], outcome);
     }
 }

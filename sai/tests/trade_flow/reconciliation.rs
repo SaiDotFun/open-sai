@@ -29,7 +29,8 @@ async fn local_recovery_finds_the_same_reservation_by_alias() {
     for (id, addr) in (2..).zip([OWNER, &OWNER[2..], BARE, NIBI]) {
         let cli = p.start(&["--json", "intent", "local", addr]);
         assert_eq!(result(cli, 0).await, expected, "CLI {addr}");
-        m.call(id, "intent_local", json!({"addr":addr})).await;
+        m.call(id, "intent_status", json!({"view":"local","addr":addr}))
+            .await;
         let report = m.answer(id).await;
         assert_eq!(report["addr"], addr);
         assert_eq!(report["intents"], expected, "MCP {addr}");
@@ -117,8 +118,12 @@ async fn session_alias_selects_and_removes_only_the_requested_account() {
     assert_eq!(status["addr"], OWNER);
     assert_eq!(p.store().load_session(None).unwrap().addr(), OTHER);
     let mut m = Mcp::start(&p).await;
-    m.call(2, "auth_status", json!({"addr":BARE})).await;
-    assert_eq!(m.answer(2).await["addr"], OWNER);
+    for (id, addr, selected) in [(2, BARE, OWNER), (3, OTHER, OTHER)] {
+        m.call(id, "auth_use", json!({"addr":addr})).await;
+        let accounts = m.answer(id).await["accounts"].clone();
+        let mut rows = accounts.as_array().unwrap().iter();
+        assert!(rows.any(|row| row["active"] == true && row["addr"] == selected));
+    }
     let removed = result(p.start(&["--json", "auth", "logout", NIBI]), 0).await;
     assert_eq!(removed["addr"], OWNER);
     assert!(p.store().load_session(Some(OWNER)).is_err());

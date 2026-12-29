@@ -48,8 +48,10 @@
             "id": 3,
             "method": "tools/call",
             "params": {
-              "name": "logs_intent",
-              "arguments": {}
+              "name": "intent_status",
+              "arguments": {
+                "view": "log"
+              }
             }
           }
         },
@@ -59,8 +61,9 @@
             "id": 4,
             "method": "tools/call",
             "params": {
-              "name": "logs_intent",
+              "name": "intent_status",
               "arguments": {
+                "view": "log",
                 "key": "parity-close-7",
                 "offline": "later"
               }
@@ -73,8 +76,9 @@
             "id": 5,
             "method": "tools/call",
             "params": {
-              "name": "logs_intent",
+              "name": "intent_status",
               "arguments": {
+                "view": "log",
                 "key": "parity-close-7",
                 "before": []
               }
@@ -87,8 +91,9 @@
             "id": 6,
             "method": "tools/call",
             "params": {
-              "name": "logs_intent",
+              "name": "intent_status",
               "arguments": {
+                "view": "log",
                 "key": "parity-close-7",
                 "token": true
               }

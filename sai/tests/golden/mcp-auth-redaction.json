@@ -59,7 +59,7 @@
             "id": 4,
             "method": "tools/call",
             "params": {
-              "name": "auth_status",
+              "name": "auth_list",
               "arguments": {
                 "addr": "0x1111111111111111111111111111111111111111"
               }

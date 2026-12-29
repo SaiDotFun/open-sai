@@ -141,8 +141,10 @@
             "id": 3,
             "method": "tools/call",
             "params": {
-              "name": "market_list",
-              "arguments": {}
+              "name": "market_read",
+              "arguments": {
+                "view": "markets"
+              }
             }
           }
         },
@@ -152,8 +154,10 @@
             "id": 4,
             "method": "tools/call",
             "params": {
-              "name": "market_prices",
-              "arguments": {}
+              "name": "market_read",
+              "arguments": {
+                "view": "prices"
+              }
             }
           }
         },
@@ -163,8 +167,9 @@
             "id": 5,
             "method": "tools/call",
             "params": {
-              "name": "account_positions",
+              "name": "account_read",
               "arguments": {
+                "view": "positions",
                 "addr": "0x1111111111111111111111111111111111111111"
               }
             }
@@ -176,8 +181,9 @@
             "id": 6,
             "method": "tools/call",
             "params": {
-              "name": "account_history",
+              "name": "account_read",
               "arguments": {
+                "view": "history",
                 "addr": "0x1111111111111111111111111111111111111111"
               }
             }

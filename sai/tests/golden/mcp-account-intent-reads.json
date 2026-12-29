@@ -167,8 +167,9 @@
             "id": 3,
             "method": "tools/call",
             "params": {
-              "name": "account_positions",
+              "name": "account_read",
               "arguments": {
+                "view": "positions",
                 "addr": "0x1111111111111111111111111111111111111111"
               }
             }
@@ -180,8 +181,9 @@
             "id": 4,
             "method": "tools/call",
             "params": {
-              "name": "account_history",
+              "name": "account_read",
               "arguments": {
+                "view": "history",
                 "addr": "0x1111111111111111111111111111111111111111"
               }
             }
@@ -193,8 +195,9 @@
             "id": 5,
             "method": "tools/call",
             "params": {
-              "name": "account_balances",
+              "name": "account_read",
               "arguments": {
+                "view": "balances",
                 "addr": "0x1111111111111111111111111111111111111111"
               }
             }
@@ -206,8 +209,9 @@
             "id": 6,
             "method": "tools/call",
             "params": {
-              "name": "intent_local",
+              "name": "intent_status",
               "arguments": {
+                "view": "local",
                 "addr": "0x1111111111111111111111111111111111111111"
               }
             }

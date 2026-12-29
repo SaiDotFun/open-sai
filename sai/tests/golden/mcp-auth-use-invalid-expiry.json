@@ -72,7 +72,7 @@
             "id": 5,
             "method": "tools/call",
             "params": {
-              "name": "auth_status",
+              "name": "auth_list",
               "arguments": {}
             }
           }

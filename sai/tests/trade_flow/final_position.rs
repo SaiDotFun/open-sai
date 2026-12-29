@@ -189,9 +189,8 @@ async fn verify(tool: &str, drift: Drift) {
     } else {
         json!({"trade_id":7,"percent":50})
     };
-    let preview = format!("preview_{tool}");
-    let trade = format!("trade_{tool}");
-    m.call(2, &preview, args.clone()).await;
+    let action = if tool == "margin" { "margin" } else { "close" };
+    m.preview(2, action, args.clone()).await;
     let before = p.reads(&old, m.answer(2)).await;
     assert!(before["previewDigest"].is_string(), "{before}");
     assert_eq!(before["quote"]["afterHoursLeverageCap"], "5");
@@ -203,9 +202,9 @@ async fn verify(tool: &str, drift: Drift) {
     }
     let mut confirm = args.clone();
     confirm["preview_digest"] = before["previewDigest"].clone();
-    m.call(3, &trade, confirm.clone()).await;
+    m.submit(3, action, confirm.clone()).await;
     let refusal = changed_on_final_read(&p, &mut m, &old, &new, drift, tool).await;
-    m.call(4, &preview, args).await;
+    m.preview(4, action, args).await;
     let fresh = p.reads(&new, m.answer(4)).await;
     if drift != Drift::CapWithoutHeight {
         assert_eq!(refusal["quoteStatus"], "available", "{refusal}");
@@ -250,7 +249,7 @@ async fn verify(tool: &str, drift: Drift) {
         }
     }
     confirm["preview_digest"] = fresh["previewDigest"].clone();
-    m.call(5, &trade, confirm).await;
+    m.submit(5, action, confirm).await;
     let r = tokio::select! {
         r = p.mutation(&new) => r,
         err = m.answer(5) => panic!("fresh submission failed: {err}"),

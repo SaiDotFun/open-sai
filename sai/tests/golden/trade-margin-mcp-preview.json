@@ -402,8 +402,9 @@
             "id": 2,
             "method": "tools/call",
             "params": {
-              "name": "preview_margin",
+              "name": "preview",
               "arguments": {
+                "action": "margin",
                 "trade_id": 7,
                 "direction": "add",
                 "amount": "1"

@@ -648,8 +648,9 @@
             "id": 2,
             "method": "tools/call",
             "params": {
-              "name": "preview_partial_close",
+              "name": "preview",
               "arguments": {
+                "action": "close",
                 "trade_id": 7,
                 "percent": 50
               }
@@ -662,7 +663,7 @@
             "id": 3,
             "method": "tools/call",
             "params": {
-              "name": "trade_partial_close",
+              "name": "trade_close",
               "arguments": {
                 "trade_id": 7,
                 "percent": 50,

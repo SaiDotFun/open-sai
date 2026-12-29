@@ -73,8 +73,9 @@
             "id": 3,
             "method": "tools/call",
             "params": {
-              "name": "account_balances",
+              "name": "account_read",
               "arguments": {
+                "view": "balances",
                 "addr": "0x1111111111111111111111111111111111111111"
               }
             }

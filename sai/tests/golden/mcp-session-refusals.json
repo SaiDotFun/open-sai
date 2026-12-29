@@ -48,7 +48,7 @@
             "id": 3,
             "method": "tools/call",
             "params": {
-              "name": "auth_status",
+              "name": "auth_list",
               "arguments": {
                 "addr": false
               }
@@ -61,7 +61,7 @@
             "id": 4,
             "method": "tools/call",
             "params": {
-              "name": "auth_status",
+              "name": "auth_list",
               "arguments": {
                 "addr": [
                   "https://keeper.invalid/private/query?key=fixture-mcp-addr"
@@ -76,7 +76,7 @@
             "id": 5,
             "method": "tools/call",
             "params": {
-              "name": "auth_status",
+              "name": "auth_list",
               "arguments": {
                 "address": "https://keeper.invalid/private/query?key=fixture-mcp-addr"
               }
@@ -89,7 +89,7 @@
             "id": 6,
             "method": "tools/call",
             "params": {
-              "name": "auth_status",
+              "name": "auth_list",
               "arguments": {}
             }
           }
@@ -111,8 +111,9 @@
             "id": 8,
             "method": "tools/call",
             "params": {
-              "name": "account_positions",
+              "name": "account_read",
               "arguments": {
+                "view": "positions",
                 "addr": null
               }
             }
@@ -124,8 +125,9 @@
             "id": 9,
             "method": "tools/call",
             "params": {
-              "name": "account_history",
+              "name": "account_read",
               "arguments": {
+                "view": "history",
                 "addr": null
               }
             }
@@ -137,8 +139,9 @@
             "id": 10,
             "method": "tools/call",
             "params": {
-              "name": "account_balances",
+              "name": "account_read",
               "arguments": {
+                "view": "balances",
                 "addr": null
               }
             }
@@ -150,8 +153,9 @@
             "id": 11,
             "method": "tools/call",
             "params": {
-              "name": "intent_local",
+              "name": "intent_status",
               "arguments": {
+                "view": "local",
                 "addr": null
               }
             }
@@ -204,8 +208,9 @@
             "id": 15,
             "method": "tools/call",
             "params": {
-              "name": "trade_tpsl",
+              "name": "trade_adjust",
               "arguments": {
+                "action": "tpsl",
                 "addr": false,
                 "unexpected": 1
               }
@@ -218,8 +223,9 @@
             "id": 16,
             "method": "tools/call",
             "params": {
-              "name": "trade_leverage",
+              "name": "trade_adjust",
               "arguments": {
+                "action": "leverage",
                 "addr": false,
                 "unexpected": 1
               }
@@ -232,8 +238,9 @@
             "id": 17,
             "method": "tools/call",
             "params": {
-              "name": "trade_margin",
+              "name": "trade_adjust",
               "arguments": {
+                "action": "margin",
                 "addr": false,
                 "unexpected": 1
               }
@@ -246,7 +253,7 @@
             "id": 18,
             "method": "tools/call",
             "params": {
-              "name": "trade_partial_close",
+              "name": "trade_close",
               "arguments": {
                 "addr": false,
                 "unexpected": 1

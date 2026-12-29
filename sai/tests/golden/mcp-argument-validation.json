@@ -63,8 +63,9 @@
             "id": 4,
             "method": "tools/call",
             "params": {
-              "name": "market_list",
+              "name": "market_read",
               "arguments": {
+                "view": "markets",
                 "unexpected": [
                   1
                 ]
@@ -78,8 +79,9 @@
             "id": 5,
             "method": "tools/call",
             "params": {
-              "name": "market_prices",
+              "name": "market_read",
               "arguments": {
+                "view": "prices",
                 "unexpected": [
                   1
                 ]
@@ -93,8 +95,9 @@
             "id": 6,
             "method": "tools/call",
             "params": {
-              "name": "account_positions",
+              "name": "account_read",
               "arguments": {
+                "view": "positions",
                 "unexpected": [
                   1
                 ]
@@ -108,8 +111,9 @@
             "id": 7,
             "method": "tools/call",
             "params": {
-              "name": "account_history",
+              "name": "account_read",
               "arguments": {
+                "view": "history",
                 "unexpected": [
                   1
                 ]
@@ -123,8 +127,9 @@
             "id": 8,
             "method": "tools/call",
             "params": {
-              "name": "account_balances",
+              "name": "account_read",
               "arguments": {
+                "view": "balances",
                 "unexpected": [
                   1
                 ]
@@ -138,8 +143,9 @@
             "id": 9,
             "method": "tools/call",
             "params": {
-              "name": "intent_local",
+              "name": "intent_status",
               "arguments": {
+                "view": "local",
                 "unexpected": [
                   1
                 ]
@@ -168,8 +174,9 @@
             "id": 11,
             "method": "tools/call",
             "params": {
-              "name": "account_positions",
+              "name": "account_read",
               "arguments": {
+                "view": "positions",
                 "addr": false
               }
             }
@@ -181,8 +188,9 @@
             "id": 12,
             "method": "tools/call",
             "params": {
-              "name": "account_history",
+              "name": "account_read",
               "arguments": {
+                "view": "history",
                 "addr": false
               }
             }
@@ -194,8 +202,9 @@
             "id": 13,
             "method": "tools/call",
             "params": {
-              "name": "account_balances",
+              "name": "account_read",
               "arguments": {
+                "view": "balances",
                 "addr": false
               }
             }
@@ -207,8 +216,9 @@
             "id": 14,
             "method": "tools/call",
             "params": {
-              "name": "intent_local",
+              "name": "intent_status",
               "arguments": {
+                "view": "local",
                 "addr": false
               }
             }

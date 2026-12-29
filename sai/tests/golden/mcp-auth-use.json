@@ -99,7 +99,7 @@
             "id": 7,
             "method": "tools/call",
             "params": {
-              "name": "auth_status",
+              "name": "auth_list",
               "arguments": {}
             }
           }
@@ -110,7 +110,7 @@
             "id": 8,
             "method": "tools/call",
             "params": {
-              "name": "auth_status",
+              "name": "auth_list",
               "arguments": {}
             }
           },
@@ -122,7 +122,7 @@
             "id": 9,
             "method": "tools/call",
             "params": {
-              "name": "auth_status",
+              "name": "auth_list",
               "arguments": {
                 "addr": "0x1111111111111111111111111111111111111111"
               }

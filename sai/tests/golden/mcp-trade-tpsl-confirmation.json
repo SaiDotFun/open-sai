@@ -322,8 +322,9 @@
             "id": 2,
             "method": "tools/call",
             "params": {
-              "name": "preview_tpsl",
+              "name": "preview",
               "arguments": {
+                "action": "tpsl",
                 "trade_id": 7,
                 "take_profit": "110",
                 "clear_stop_loss": true
@@ -337,8 +338,9 @@
             "id": 3,
             "method": "tools/call",
             "params": {
-              "name": "trade_tpsl",
+              "name": "trade_adjust",
               "arguments": {
+                "action": "tpsl",
                 "trade_id": 7,
                 "take_profit": "110",
                 "clear_stop_loss": true,

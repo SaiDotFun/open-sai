@@ -66,8 +66,10 @@
             "id": 3,
             "method": "tools/call",
             "params": {
-              "name": "market_prices",
-              "arguments": {}
+              "name": "market_read",
+              "arguments": {
+                "view": "prices"
+              }
             }
           }
         }

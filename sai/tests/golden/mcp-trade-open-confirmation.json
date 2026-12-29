@@ -302,8 +302,9 @@
             "id": 2,
             "method": "tools/call",
             "params": {
-              "name": "preview_open",
+              "name": "preview",
               "arguments": {
+                "action": "open",
                 "market_id": 3,
                 "side": "long",
                 "order_type": "market",

@@ -48,8 +48,9 @@
             "id": 3,
             "method": "tools/call",
             "params": {
-              "name": "account_overview",
+              "name": "account_read",
               "arguments": {
+                "view": "overview",
                 "addr": false
               }
             }
@@ -61,8 +62,9 @@
             "id": 4,
             "method": "tools/call",
             "params": {
-              "name": "account_overview",
+              "name": "account_read",
               "arguments": {
+                "view": "overview",
                 "address": "0x1111111111111111111111111111111111111111"
               }
             }

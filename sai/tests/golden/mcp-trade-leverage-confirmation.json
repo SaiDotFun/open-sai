@@ -702,8 +702,9 @@
             "id": 2,
             "method": "tools/call",
             "params": {
-              "name": "preview_leverage",
+              "name": "preview",
               "arguments": {
+                "action": "leverage",
                 "trade_id": 7,
                 "leverage": "1.818181818181818182"
               }
@@ -716,8 +717,9 @@
             "id": 3,
             "method": "tools/call",
             "params": {
-              "name": "trade_leverage",
+              "name": "trade_adjust",
               "arguments": {
+                "action": "leverage",
                 "trade_id": 7,
                 "leverage": "1.818181818181818182",
                 "preview_digest": "fixture-mismatch"
