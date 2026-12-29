@@ -12,6 +12,8 @@ use tokio::{
     time::timeout,
 };
 
+#[path = "trade_flow/cli_confirmation.rs"]
+mod cli_confirmation;
 #[path = "trade_flow/root_requests.rs"]
 mod root_requests;
 
