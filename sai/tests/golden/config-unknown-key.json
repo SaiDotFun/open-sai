@@ -15,7 +15,7 @@
       },
       "output": {
         "stdout": "",
-        "stderr": "Usage: sai config get [OPTIONS] KEY\nTry 'sai config get --help' for help.\n\nError: Invalid value for 'KEY': unknown setting. Valid keys: keeper.endpoint, keeper.ws_endpoint, lcd.endpoint, update.auto, logs.enabled, logs.keep_days\n",
+        "stderr": "Usage: sai config get [OPTIONS] KEY\nTry 'sai config get --help' for help.\n\nError: Invalid value for 'KEY': unknown setting. Valid keys: keeper.endpoint, keeper.ws_endpoint, lcd.endpoint, update.auto, logs.enabled, logs.keep_days, trade.require_preview\n",
         "exit": 2
       }
     }
