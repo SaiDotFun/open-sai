@@ -226,6 +226,8 @@ impl SaiMcp {
                         "code": "NOT_IMPLEMENTED",
                     }));
                 };
+                // Agents often send an empty optional field, which means the active account.
+                let addr = addr.filter(|addr| !addr.is_empty());
                 if let Some(addr) = addr {
                     keeper::validate_account(addr)?;
                 }

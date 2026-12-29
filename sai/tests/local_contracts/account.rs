@@ -601,8 +601,13 @@ async fn mcp_rejects_invalid_read_addresses() {
             "intent_local",
             "intent_status",
         ] {
+            // An empty address means the active account, except for the overview.
+            let empty = match name {
+                "account_overview" => "INVALID_REQUEST",
+                _ => "SESSION_UNAVAILABLE",
+            };
             for (addr, expected) in [
-                (json!(""), "INVALID_REQUEST"),
+                (json!(""), empty),
                 (json!(url), "INVALID_REQUEST"),
                 (Value::Null, "SESSION_UNAVAILABLE"),
             ] {
