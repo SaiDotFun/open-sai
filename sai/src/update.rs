@@ -33,6 +33,11 @@ use crate::mcp_registration::update_repair::{UpdateRepair, repair_after_update};
 pub(crate) use install::mcp_repair_launcher;
 
 const RUNNING: &str = env!("CARGO_PKG_VERSION");
+
+fn running() -> Version {
+    Version::parse(RUNNING).expect("Cargo package version is semantic")
+}
+
 const LOCK_WAIT: Duration = Duration::from_secs(300);
 
 #[derive(Args)]
@@ -181,6 +186,13 @@ impl UpdateCommand {
         let Some(lock_path) = install.lock_path() else {
             return Outcome::new("unsupported", guidance(install), RUNNING, None);
         };
+        // Refuse before creating a lock file beside a binary sai won't manage.
+        #[cfg(unix)]
+        if matches!(install, Install::Download(_))
+            && let Err(reason) = install.owner(false)
+        {
+            return Outcome::new("unsupported", reason, RUNNING, None);
+        }
         let wait = if self.background {
             Duration::ZERO
         } else {
@@ -205,6 +217,10 @@ impl UpdateCommand {
                 );
             }
         };
+        #[cfg(unix)]
+        let converted = install.converted();
+        #[cfg(unix)]
+        let install = converted.as_ref().unwrap_or(install);
         if self.recover
             && let Err(reason) = install.require_pending_uv_recovery()
         {
@@ -305,7 +321,23 @@ impl UpdateCommand {
         };
         let selected = target.to_string();
         let to = Some(selected.as_str());
-        if target == installed {
+        // A local build can share the release's version number.
+        let replace = if target == installed && !self.background {
+            match install.is_release(&releases, &installed).await {
+                Ok(official) => !official,
+                Err(reason) => {
+                    return Outcome::new(
+                        "failed",
+                        format!("Could not compare this copy with sai {installed}: {reason}."),
+                        &before,
+                        to,
+                    );
+                }
+            }
+        } else {
+            false
+        };
+        if target == installed && !replace {
             return Outcome::new(
                 "current",
                 format!("sai {installed} is up to date."),
@@ -313,7 +345,7 @@ impl UpdateCommand {
                 to,
             );
         }
-        if self.to.is_none() && !is_newer(&target, &installed) {
+        if self.to.is_none() && !replace && !is_newer(&target, &installed) {
             return Outcome::new(
                 "current",
                 format!(
@@ -349,14 +381,26 @@ impl UpdateCommand {
                 },
             };
             match install
-                .change(&releases, &installed, &target, home, allowed)
+                .change(
+                    &releases,
+                    &installed,
+                    &target,
+                    home,
+                    self.background,
+                    allowed,
+                )
                 .await
             {
                 Change::Updated => {
+                    let change = if replace {
+                        format!("Replaced your copy of sai with the official {target} release")
+                    } else {
+                        format!("Updated sai from {installed} to {target}")
+                    };
                     let mut out = Outcome::new(
                         "updated",
                         format!(
-                            "Updated sai from {installed} to {target}. Restart agent clients and any open `sai` shell so they load it."
+                            "{change}. Restart agent clients and any open `sai` shell so they load it."
                         ),
                         &selected,
                         to,
@@ -431,9 +475,7 @@ async fn latest(
     home: &Path,
     warn: bool,
 ) -> Result<Option<Version>, release::ReleaseError> {
-    let latest = releases
-        .latest(matches!(install, Install::Standalone(_)))
-        .await?;
+    let latest = releases.latest(install.uses_archive()).await?;
     let changes = json!({"latest": latest.as_ref().map(tag), "checkedAt": state::stamp()});
     if state::save(home, changes).await.is_err() && warn {
         eprintln!("Warning: could not save the update check.");
@@ -441,19 +483,20 @@ async fn latest(
     Ok(latest)
 }
 
-fn guidance(install: &Install) -> &'static str {
+fn guidance(install: &Install) -> String {
     match install {
-        Install::Other(..) => "This launcher is managed outside sai. Use its installer to update.",
-        _ => "Run `sai update` to install it.",
+        Install::Other(..) => install::OTHER_GUIDANCE.into(),
+        #[cfg(unix)]
+        Install::Download(_) if let Err(reason) = install.owner(false) => reason,
+        _ => "Run `sai update` to install it.".into(),
     }
 }
 
 fn no_release(install: &Install) -> &'static str {
-    match install {
-        Install::Standalone(_) => {
-            "No stable Sai release lists a checksum for this platform archive."
-        }
-        _ => "No sai-cli release is published yet; nothing to update to.",
+    if install.uses_archive() {
+        "No stable Sai release lists a checksum for this platform archive."
+    } else {
+        "No sai-cli release is published yet; nothing to update to."
     }
 }
 
@@ -482,7 +525,7 @@ async fn check(
         );
         SaiError::new(Code::InternalError, format!("update check failed: {error}"))
     })?;
-    let installed = Version::parse(RUNNING).expect("Cargo package version is semantic");
+    let installed = running();
     let newer = latest
         .as_ref()
         .is_some_and(|latest| is_newer(latest, &installed));

@@ -37,18 +37,25 @@ In the download directory, compute the hash with the command for your system.
 
 Compare the result with the entry for the same archive in `SHA256SUMS`.
 Once it matches, extract `sai` or `sai.exe` into a directory on your
-`PATH`. Verify the binary with `sai --version`. To update an extracted
-binary, download, verify, and replace it with the newer release.
+`PATH`, such as `~/.local/bin`. Verify the binary with `sai --version`.
 
-On Linux or macOS, the installer can create a managed native installation
-under `~/.local/bin`. It needs Python 3.10 or later.
+On Linux and macOS, run `sai update` to install later releases. The binary
+must be in your home directory. If you
+extracted 0.4.0 or earlier yourself, run the installer below once instead. It
+replaces a copy in `~/.local/bin`. If your copy is elsewhere, put
+`~/.local/bin` first on your `PATH` before you run it. On Windows, download, verify, and replace
+`sai.exe` with the newer release.
+
+On Linux or macOS, the installer can do the download and checks for you. It
+installs to `~/.local/bin` and needs Python 3.10 or later. If a `sai` binary
+is already there, the installer replaces it and keeps a copy.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/SaiDotFun/open-sai/main/scripts/install.py | python3 -
 ```
 
-Put `~/.local/bin` on your `PATH`. Managed installations update with
-`sai update`. See [Updates](docs/cli.md#updates) for checks and checkout builds.
+Put `~/.local/bin` on your `PATH`. See [Updates](docs/cli.md#updates) for
+version checks, background updates, and checkout builds.
 
 ### Upgrading From the Python CLI
 
@@ -56,8 +63,8 @@ If uv owns the launcher, run `sai update` from a release that supports
 migration to native Sai. On Windows x86-64, the managed installer can also
 replace a uv-owned launcher.
 To switch to the standalone native installer, first remove the old tool with
-`uv tool uninstall sai-cli`, then run the installer above. It requires the
-launcher path to be free of other installations.
+`uv tool uninstall sai-cli`, then run the installer above. It won't replace
+a launcher that belongs to uv or another tool.
 
 Both paths keep your Sai profile and its settings and accounts. Reopen
 your terminal and check `sai --version`. Reconnect your MCP client and
@@ -82,7 +89,7 @@ fills, and reports.
 ## Use Sai With an Agent
 
 Use Sai CLI 0.4.0 or later for the 24 paper MCP tools. Check with
-`sai --version` and run `sai update` if you have an older managed install.
+`sai --version` and [update](#install-or-update) if you have an older one.
 
 For Claude Code, run `sai mcp install claude`, then reconnect the client.
 Start with `mcp_info` to see the endpoint and paper status. See the CLI
