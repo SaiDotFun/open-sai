@@ -81,9 +81,22 @@ impl SaiMcp {
     }
 }
 
+/// CLI commands that shared error text names, and the tool call for each.
+const COMMANDS: [(&str, &str); 4] = [
+    ("`sai paper init`", "paper_run action=init"),
+    ("`sai paper reset`", "paper_run action=reset"),
+    ("Run sai paper init", "Call paper_run action=init"),
+    ("Run sai market list", "Call market_read view=markets"),
+];
+
 fn failure(error: SaiError, ctx: Option<&PaperCtx>) -> Value {
+    let message = COMMANDS
+        .iter()
+        .fold(error.message, |text, (command, call)| {
+            text.replace(command, call)
+        });
     let mut value = json!({
-        "error": log::redact_known(&error.message),
+        "error": log::redact_known(&message),
         "code": error.code,
         "mode": "paper",
         "account": null,
