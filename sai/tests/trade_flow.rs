@@ -14,6 +14,8 @@ use tokio::{
 
 #[path = "trade_flow/cli_confirmation.rs"]
 mod cli_confirmation;
+#[path = "trade_flow/final_position.rs"]
+mod final_position;
 #[path = "trade_flow/root_requests.rs"]
 mod root_requests;
 
