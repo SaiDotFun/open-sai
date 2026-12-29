@@ -1,0 +1,23 @@
+name: Windows migration
+description: Rehearse install and update from the v0.4.0 uv launcher using the built ZIP.
+runs:
+  using: composite
+  steps:
+    - name: Check out the v0.4.0 migration fixture
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: a7278b221d06acb4c37d601cb70b61068e5113b9
+        path: .windows-migration-fixture
+        persist-credentials: false
+    - name: Rehearse native installation and upgrade from a uv launcher
+      shell: pwsh
+      env:
+        SAI_C10B_REQUIRED: "1"
+        SAI_C10B_WINDOWS_PYTHON: ${{ runner.temp }}/sai-windows-migration
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        uv build .windows-migration-fixture --wheel --out-dir $env:SAI_C10B_WINDOWS_PYTHON
+        Copy-Item .windows-migration-fixture/scripts/install.py $env:SAI_C10B_WINDOWS_PYTHON
+        $env:SAI_C10B_WINDOWS_ZIP = (Get-ChildItem dist/native/sai-*.zip).FullName
+        uv run --no-project --with pytest==9.2.0 pytest -ra -s scripts/install_test.py -k windows_native
