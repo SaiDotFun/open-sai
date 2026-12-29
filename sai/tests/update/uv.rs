@@ -406,7 +406,7 @@ fn interrupted() {
             assert!(!t.i.profile.join("bin/sai").exists());
             t.i.version(OLD);
         }
-        assert!(t.i.server.reads().is_empty());
+        assert_eq!(t.i.server.reads(), Vec::<String>::new(), "{fault}");
     }
 }
 
