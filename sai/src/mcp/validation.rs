@@ -85,10 +85,10 @@ pub(super) fn arguments(
         }
         if !problems.is_empty() {
             let takes: Vec<_> = route.takes().collect();
-            problems.push(if takes.is_empty() {
-                "It takes no arguments.".into()
-            } else {
-                format!("It takes {}.", takes.join(", "))
+            problems.push(match (takes.is_empty(), selector) {
+                (false, _) => format!("It takes {}.", takes.join(", ")),
+                (true, Some(_)) => "It takes no other arguments.".into(),
+                (true, None) => "It takes no arguments.".into(),
             });
         }
         if route.operation.ends_with("_tpsl") && !TPSL.iter().any(|name| has(name)) {
