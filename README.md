@@ -97,7 +97,7 @@ fills, and reports.
 
 ## Use Sai With an Agent
 
-Use Sai CLI 0.4.0 or later for the 24 paper MCP tools. Check with
+Use Sai CLI 0.5.0 or later for the 16 MCP tools in this guide. Check with
 `sai --version` and [update](#install-or-update) if you have an older one.
 
 For Claude Code, run `sai mcp install claude`, then reconnect the client.
