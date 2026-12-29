@@ -48,10 +48,10 @@ pub(super) fn arguments(
         .filter(|(name, value)| {
             // Old callers can still send `cancel_order=false`. A true value
             // never gets here, because it names a retired use of the tool.
-            let kept = tool.name == "trade_close" && *name == "cancel_order";
-            !properties.contains_key(*name)
-                && !value.is_null()
-                && !(kept && boolean(value) == Some(false))
+            let old_close = tool.name == "trade_close"
+                && *name == "cancel_order"
+                && boolean(value) == Some(false);
+            !(properties.contains_key(*name) || value.is_null() || old_close)
         })
         .count();
 
