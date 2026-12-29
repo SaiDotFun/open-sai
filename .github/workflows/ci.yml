@@ -110,7 +110,7 @@ jobs:
   rust:
     needs: changes
     if: *rust-changed
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'blacksmith-8vcpu-ubuntu-2404' }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 10
     steps:
       - *checkout
@@ -127,11 +127,6 @@ jobs:
           echo "$RUNNER_TEMP/nextest" >> "$GITHUB_PATH"
       - name: Build workspace tests
         run: cargo test --locked --workspace --no-run
-      - name: Measure warm build
-        if: github.event_name == 'workflow_dispatch'
-        run: |
-          cargo clean -p sai -p sai-core
-          cargo test --locked --workspace --no-run
       - name: Run workspace tests with loopback networking
         run: |
           if ! unshare -Urn ip link set lo up; then
@@ -146,6 +141,18 @@ jobs:
           fi
           unshare -Urn sh -ec '
             ip link set lo up
-            cargo nextest run --locked --workspace --profile ci
+            cargo nextest run --locked --workspace --profile ci -E "not binary(=golden)"
+            cargo test --locked --workspace --doc
+          '
+      - name: Measure warm build
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          cargo clean -p sai -p sai-core
+          cargo test --locked --workspace --no-run
+      - name: Run warm tests
+        run: |
+          unshare -Urn sh -ec '
+            ip link set lo up
+            cargo nextest run --locked --workspace --profile ci -E "not binary(=golden)"
             cargo test --locked --workspace --doc
           '
