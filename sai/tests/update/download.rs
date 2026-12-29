@@ -159,12 +159,19 @@ fn refused_offline() {
         let base = i.server.base();
         cmd.args(["--json", "update", "--api-base", &base, "--web-base", &base]);
         if path.starts_with("outside") {
+            private(&home.join(".local"));
+            symlink(dir, home.join(".local/bin")).unwrap();
             cmd.env("HOME", &home);
         }
         if !path.starts_with("Downloads") {
             cmd.env("PATH", dir);
         }
         let result = run(&mut cmd, 3);
+        if path.starts_with("outside") {
+            let advice = result["error"]["message"].as_str().unwrap();
+            assert!(advice.contains("inside your home directory"));
+            assert!(!advice.contains("~/.local/bin"));
+        }
         assert!(
             result["error"]["message"]
                 .as_str()
