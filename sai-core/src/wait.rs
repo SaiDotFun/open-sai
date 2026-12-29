@@ -174,7 +174,13 @@ pub async fn for_intent(
             "Pass a valid EVM or Nibiru account address",
         ));
     };
-    let budget = WaitBudget { started, timeout };
+    let mut budget = WaitBudget {
+        started,
+        timeout,
+        #[cfg(debug_assertions)]
+        poll_clock: std::env::var("SAI_TEST_POLL_CLOCK").as_deref() == Ok("1")
+            && url::Url::parse(endpoint).is_ok_and(|url| url.host_str() == Some("127.0.0.1")),
+    };
     let storage = storage.clone().with_busy_timeout(Duration::ZERO);
     let recorded = || -> Result<Outcome, StorageError> {
         Ok(local_status(&storage, endpoint, addr, key)?
@@ -258,11 +264,10 @@ pub async fn for_intent(
                 .get("outcome")
                 .is_some_and(|outcome| outcome == "terminal-filled") => {}
             _ => {
-                let remaining = budget.remaining();
-                if remaining.is_zero() {
+                if budget.remaining().is_zero() {
                     break;
                 }
-                tokio::time::sleep(delay.min(remaining)).await;
+                budget.backoff(delay).await;
                 delay = (delay * 2).min(MAX_DELAY);
                 continue;
             }
@@ -447,4 +452,22 @@ pub fn recovery_result(
         "hint": storage.intent_status_hint(endpoint, addr, key),
     });
     ResultReceipt { outcome, body }
+}
+
+#[cfg(all(test, debug_assertions))]
+#[tokio::test]
+async fn pending_replay_advances_only_after_a_poll() {
+    let mut budget = WaitBudget {
+        started: Instant::now() - Duration::from_secs(1),
+        timeout: Duration::from_millis(700),
+        poll_clock: true,
+    };
+    let transport_limit = Duration::from_secs(2);
+    assert_eq!(budget.remaining(), Duration::from_millis(700));
+    assert_eq!(budget.request_timeout(transport_limit), transport_limit);
+    budget.backoff(INITIAL_DELAY).await;
+    assert_eq!(budget.remaining(), Duration::from_millis(450));
+    budget.backoff(INITIAL_DELAY * 2).await;
+    assert!(budget.remaining().is_zero());
+    assert!(budget.request_timeout(transport_limit).is_zero());
 }
