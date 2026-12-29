@@ -12,6 +12,13 @@ use tokio::{
     time::timeout,
 };
 
+#[path = "trade_flow/cli_confirmation.rs"]
+mod cli_confirmation;
+#[path = "trade_flow/final_position.rs"]
+mod final_position;
+#[path = "trade_flow/root_requests.rs"]
+mod root_requests;
+
 const ADDR: &str = "0x1111111111111111111111111111111111111111";
 const OTHER: &str = "0x2222222222222222222222222222222222222222";
 const HASH: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -82,11 +89,17 @@ impl Profile {
     }
     async fn request(&self) -> Request {
         timeout(LIMIT, async {
-            let (stream, _) = self.listener.accept().await.unwrap();
-            let mut reader = BufReader::new(stream);
             let mut line = String::new();
-            reader.read_line(&mut line).await.unwrap();
-            let path = line.split_whitespace().nth(1).unwrap().to_string();
+            let (mut reader, path) = loop {
+                let (stream, _) = self.listener.accept().await.unwrap();
+                let mut reader = BufReader::new(stream);
+                line.clear();
+                reader.read_line(&mut line).await.unwrap();
+                // Host port probes can arrive before the CLI's request.
+                if !line.starts_with("GET / HTTP/") {
+                    break (reader, line.split_whitespace().nth(1).unwrap().to_owned());
+                }
+            };
             let mut len = 0;
             let mut auth = false;
             loop {
