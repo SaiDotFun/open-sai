@@ -1,5 +1,6 @@
 use std::{
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader, Read, Write},
+    net::TcpListener,
     path::Path,
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
     sync::mpsc,
@@ -8,7 +9,7 @@ use std::{
 };
 
 use sai_core::paper::{
-    events::{Event, EventKind, Order, OrderType, Origin, Side},
+    events::{Event, EventKind, Order, OrderType, Origin, RunSource, Side},
     journal::{PaperPaths, append, read},
 };
 use serde_json::{Value, json};
@@ -465,5 +466,294 @@ fn paper_stdio_trade_tools_validate_and_intents_read_recorded_fills() {
     ] {
         let value = mcp.paper(name, args, &started["runId"]);
         assert_eq!(value["outcome"], outcome);
+    }
+}
+
+/// Record fills around one UTC day. Each fee is a distinct power of two, so a
+/// fee total shows which fills it includes.
+fn record_boundary_fills(home: &Path) {
+    let event = |ts: &str, kind| {
+        let mut event = Event::new("local", "window-run", Origin::Cli, kind);
+        event.ts = ts.into();
+        event
+    };
+    let mut events = vec![event(
+        "2026-12-08T12:00:00Z",
+        EventKind::RunStarted {
+            capital_usd: 10_000.0,
+            relay_delay_blocks: 2,
+            source: RunSource::Init,
+        },
+    )];
+    for (index, (ts, fee_usd)) in [
+        ("2026-12-09T23:59:59.999Z", 1.0),
+        ("2026-12-10T00:00:00Z", 2.0),
+        ("2026-12-10T23:59:59.999Z", 4.0),
+        ("2026-12-11T00:00:00Z", 8.0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let order_id = format!("order-{index}");
+        events.push(event(
+            ts,
+            EventKind::OrderPlaced(Order {
+                order_id: order_id.clone(),
+                market: "BTC".into(),
+                market_id: Some(0),
+                side: Side::Long,
+                order_type: OrderType::Market,
+                collateral_usd: 100.0,
+                leverage: 2.0,
+                trigger_price: None,
+                slippage_pct: 1.0,
+                tp: None,
+                requested_tp: None,
+                sl: None,
+                reference_price: 48_000.0,
+                placed_block: 100,
+                reason: None,
+            }),
+        ));
+        events.push(event(
+            ts,
+            EventKind::OrderFilled {
+                order_id,
+                position_id: format!("position-{index}"),
+                price: 48_000.0,
+                block: 102,
+                fee_usd,
+                fill_slippage_usd: 0.0,
+            },
+        ));
+    }
+    append(&PaperPaths::new(home), &events).unwrap();
+}
+
+#[test]
+fn one_window_selects_the_same_fills_in_every_paper_view() {
+    let home = tempdir().unwrap();
+    record_boundary_fills(home.path());
+    let mut mcp = StdioMcp::start(home.path());
+    let run_id = json!("window-run");
+    let sum = |value: &Value| -> f64 {
+        let fills = value["fills"].as_array().unwrap();
+        fills
+            .iter()
+            .map(|fill| fill["feeUsd"].as_f64().unwrap())
+            .sum()
+    };
+    for (since, until, fees, count) in [
+        (None, None, 15.0, 4),
+        (Some("2026-12-10"), Some("2026-12-10"), 6.0, 2),
+        (Some("2026-12-10"), None, 14.0, 3),
+        (None, Some("2026-12-10"), 7.0, 3),
+        // Exact timestamps include the events on both boundaries.
+        (
+            Some("2026-12-10T00:00:00Z"),
+            Some("2026-12-10T23:59:59.999Z"),
+            6.0,
+            2,
+        ),
+        (
+            Some("2026-12-10T01:00:00+01:00"),
+            Some("2026-12-10"),
+            6.0,
+            2,
+        ),
+        (
+            Some("2026-12-10T00:00:00.001Z"),
+            Some("2026-12-10T23:59:59.999Z"),
+            4.0,
+            1,
+        ),
+        (
+            Some("2026-12-10T00:00:00Z"),
+            Some("2026-12-10T23:59:59.998Z"),
+            2.0,
+            1,
+        ),
+        // `paper fills --since` accepted this spelling before it took dates.
+        (Some("2026-12-10 00:00:00 +0000"), None, 14.0, 3),
+    ] {
+        let window = format!("{since:?} to {until:?}");
+        let mut read = |view: &str| {
+            let args = json!({"view": view, "since": since, "until": until});
+            mcp.paper("paper_read", args, &run_id)
+        };
+        let fills = read("fills");
+        assert_eq!(sum(&fills), fees, "{window}");
+        assert_eq!(fills["fills"].as_array().unwrap().len(), count, "{window}");
+        assert_eq!(read("pnl")["feesUsd"], fees, "{window}");
+        let stats = read("stats");
+        assert_eq!(stats["feesUsd"], fees, "{window}");
+        assert_eq!(stats["fills"], count, "{window}");
+        assert_eq!(read("verify")["ok"], true, "{window}");
+
+        let mut cli = sai(home.path());
+        cli.args(["paper", "--json", "fills"]);
+        for (flag, value) in [("--since", since), ("--until", until)] {
+            if let Some(value) = value {
+                cli.args([flag, value]);
+            }
+        }
+        let output = cli.output().unwrap();
+        assert!(output.status.success(), "{window}");
+        let cli: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(cli, fills, "{window}");
+    }
+}
+
+#[test]
+fn window_errors_name_flags_only_in_the_cli() {
+    let home = tempdir().unwrap();
+    for command in ["fills", "pnl", "stats", "verify"] {
+        for (args, expected) in [
+            (
+                ["--since", "later", "--until", "2026-12-10"],
+                "--since must be an RFC 3339 timestamp or a UTC date",
+            ),
+            (
+                ["--since", "2026-12-11", "--until", "2026-12-10"],
+                "--since must be at or before --until.",
+            ),
+        ] {
+            let output = sai(home.path())
+                .args(["paper", "--json", command])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(!output.status.success());
+            let text = String::from_utf8_lossy(&output.stdout).into_owned()
+                + &String::from_utf8_lossy(&output.stderr);
+            assert!(text.contains(expected), "{command}: {text}");
+        }
+    }
+}
+
+/// Answer each request with the recorded markets and prices.
+fn keeper() -> String {
+    let recorded: Value = serde_json::from_str(include_str!(
+        "../src/paper/trade/fixtures/btc-keeper-snapshot.json"
+    ))
+    .unwrap();
+    let mut data = recorded["markets"].clone();
+    data["oracle"] = recorded["prices"]["oracle"].clone();
+    let body = json!({"data": data}).to_string();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    thread::spawn(move || {
+        for socket in listener.incoming() {
+            let mut socket = socket.unwrap();
+            let mut reader = BufReader::new(&mut socket);
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line.trim().is_empty() {
+                    break;
+                }
+                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap();
+                }
+            }
+            reader.read_exact(&mut vec![0; length]).unwrap();
+            write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        }
+    });
+    endpoint
+}
+
+#[test]
+fn paper_errors_name_tools_in_mcp_and_commands_in_the_cli() {
+    let home = tempdir().unwrap();
+    let mut command = sai(home.path());
+    command.env("SAI_ENDPOINT", keeper());
+    let mut mcp = StdioMcp::start_command(command);
+    let open = |market: &str| {
+        json!({
+            "action": "open", "market_id": market, "side": "long", "order_type": "market",
+            "amount": "100", "leverage": "2", "slippage": "1"
+        })
+    };
+    let mut check = |name: &str, args: Value, run_id: &Value, expected: &str| {
+        let value = mcp.paper(name, args.clone(), run_id);
+        assert_eq!(value["error"], expected, "{name} {args}");
+    };
+    for (name, args, expected) in [
+        (
+            "paper_read",
+            json!({"view": "pnl"}),
+            "No current paper run. Start one with paper_run action=init.",
+        ),
+        (
+            "paper_run",
+            json!({"action": "fund", "amount": "1"}),
+            "No active paper run. Use paper_run action=init first.",
+        ),
+        (
+            "paper_trade",
+            open("BTC"),
+            "No active paper run. Call paper_run action=init or check whether the run was reset.",
+        ),
+    ] {
+        check(name, args, &Value::Null, expected);
+    }
+    for (args, expected) in [
+        (["pnl", "--by", "day"], "Start one with `sai paper init`."),
+        (["init", "--capital-usd", "100"], ""),
+        (
+            ["init", "--capital-usd", "100"],
+            "Use `sai paper reset` to start another.",
+        ),
+    ] {
+        let output = sai(home.path())
+            .args(["paper", "--json"])
+            .args(args)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&output.stdout).into_owned()
+            + &String::from_utf8_lossy(&output.stderr);
+        assert!(text.contains(expected), "{args:?}: {text}");
+    }
+    let recorded = read(&PaperPaths::new(home.path())).unwrap();
+    let run_id = json!(recorded[0].run_id);
+    for (name, args, expected) in [
+        (
+            "paper_run",
+            json!({"action": "init"}),
+            "An active paper run already exists. Use paper_run action=reset to start another.",
+        ),
+        (
+            "paper_trade",
+            open("NOPE"),
+            "Unknown market symbol. Call market_read view=markets.",
+        ),
+        (
+            "paper_trade",
+            open("999"),
+            "Unknown USDC market. Call market_read view=markets.",
+        ),
+    ] {
+        check(name, args, &run_id, expected);
+    }
+}
+
+#[test]
+fn paper_run_reads_numbers_and_strings_as_the_same_amount() {
+    let home = tempdir().unwrap();
+    let mut mcp = StdioMcp::start(home.path());
+    for amount in [json!("100"), json!(100)] {
+        let started = mcp.value(
+            "paper_run",
+            json!({"action": "reset", "capital_usd": amount}),
+        );
+        assert_eq!(started["capitalUsd"], 100.0);
+        for (action, balance) in [("fund", 200.0), ("withdraw", 100.0)] {
+            let args = json!({"action": action, "amount": amount});
+            let value = mcp.paper("paper_run", args, &started["runId"]);
+            assert_eq!(value["amountUsd"], 100.0);
+            assert_eq!(value["balanceUsd"], balance);
+        }
     }
 }
