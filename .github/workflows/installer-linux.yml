@@ -46,6 +46,7 @@ jobs:
       - name: Build the native installer fixtures
         run: |
           python3 scripts/installer-fixtures.py "$RUNNER_TEMP/sai-installer"
+          strip "$RUNNER_TEMP/sai-installer/sai" "$RUNNER_TEMP/sai-installer/sai-mutant"
           python3 scripts/native-dist.py rehearsal-wheel "$RUNNER_TEMP/sai-installer/shim"
       - name: Run native installer, recovery, and rollback replays
         env:
