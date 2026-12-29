@@ -21,15 +21,52 @@ pub struct Window {
     until: Option<Time>,
 }
 
+/// What is wrong with a window's bounds.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WindowError {
+    Since,
+    Until,
+    Order,
+}
+
+impl WindowError {
+    /// Name the bounds as the caller wrote them: `--` for flags, or nothing.
+    pub fn message(self, prefix: &str) -> String {
+        let name = match self {
+            Self::Since => "since",
+            Self::Until => "until",
+            Self::Order => return format!("{prefix}since must be at or before {prefix}until."),
+        };
+        format!(
+            "{prefix}{name} must be an RFC 3339 timestamp or a UTC date, such as 2026-12-10T08:30:00Z or 2026-12-10."
+        )
+    }
+}
+
 impl Window {
     /// RFC 3339 timestamps are inclusive. Dates include the whole UTC day.
-    pub fn parse(since: Option<&str>, until: Option<&str>) -> Result<Self, String> {
-        let since = since.map(|value| boundary(value, false)).transpose()?;
-        let until = until.map(|value| boundary(value, true)).transpose()?;
+    pub fn parse(since: Option<&str>, until: Option<&str>) -> Result<Self, WindowError> {
+        let bound = |value: Option<&str>, end, error| {
+            value
+                .map(|value| boundary(value, end).ok_or(error))
+                .transpose()
+        };
+        let since = bound(since, false, WindowError::Since)?;
+        let until = bound(until, true, WindowError::Until)?;
         if since.zip(until).is_some_and(|(since, until)| since > until) {
-            return Err("--since must be at or before --until".into());
+            return Err(WindowError::Order);
         }
         Ok(Self { since, until })
+    }
+
+    /// Whether an event's timestamp is in the window. An unreadable timestamp
+    /// is only in a window without bounds.
+    pub fn contains(&self, ts: &str) -> bool {
+        (self.since.is_none() && self.until.is_none())
+            || timestamp(ts).is_ok_and(|time| {
+                self.since.is_none_or(|since| since <= time)
+                    && self.until.is_none_or(|until| time <= until)
+            })
     }
 }
 
@@ -43,16 +80,17 @@ fn midnight(date: NaiveDate) -> Time {
     date.and_hms_opt(0, 0, 0).expect("valid midnight").and_utc()
 }
 
-fn boundary(value: &str, end: bool) -> Result<Time, String> {
+fn boundary(value: &str, end: bool) -> Option<Time> {
     if let Ok(date) = NaiveDate::parse_from_str(value, "%Y-%m-%d") {
         let time = if end {
             date.and_hms_nano_opt(23, 59, 59, 999_999_999)
         } else {
             date.and_hms_opt(0, 0, 0)
         };
-        return Ok(time.expect("valid day boundary").and_utc());
+        return Some(time.expect("valid day boundary").and_utc());
     }
-    timestamp(value)
+    // This also takes the looser spellings that `paper fills --since` always took.
+    value.parse().ok()
 }
 
 #[derive(Clone, Copy, Debug)]

@@ -131,9 +131,14 @@ fn command(name: &str, args: &Map<String, Value>) -> Result<PaperCommand, SaiErr
     let amount = || AmountArgs {
         amount: number("amount").expect("validated amount"),
     };
-    let window = || WindowArgs {
-        since: text("since"),
-        until: text("until"),
+    let window = || {
+        let window = WindowArgs {
+            since: text("since"),
+            until: text("until"),
+        };
+        // The command parses this again. Its errors name CLI flags.
+        window.parse_as("")?;
+        Ok::<_, SaiError>(window)
     };
     let addr = || text("addr");
     Ok(match name {
@@ -210,29 +215,22 @@ fn command(name: &str, args: &Map<String, Value>) -> Result<PaperCommand, SaiErr
         }),
         "paper_account_history" => PaperCommand::Account(AccountCommand::History { addr: addr() }),
         "paper_orders" => PaperCommand::Orders(OrdersArgs { all: flag("all") }),
-        // Never ignore an end date that the command cannot apply yet.
-        "paper_fills" if args.contains_key("until") => {
-            return Err(SaiError::usage(
-                "paper_read view=fills cannot use until yet.",
-            ));
-        }
         "paper_fills" => PaperCommand::Fills(FillsArgs {
-            since: text("since")
-                .map(|since| since.parse())
-                .transpose()
-                .map_err(|_| SaiError::usage("Expected an RFC 3339 timestamp for since."))?,
+            window: window()?,
             market: text("market"),
         }),
         "paper_pnl" => PaperCommand::Pnl(PnlArgs {
             by: choice(args, "by"),
-            window: window(),
+            window: window()?,
         }),
-        "paper_stats" => PaperCommand::Stats(window()),
-        "paper_verify" => PaperCommand::Verify(window()),
+        "paper_stats" => PaperCommand::Stats(window()?),
+        "paper_verify" => PaperCommand::Verify(window()?),
         "paper_journal" => {
             let (all_runs, run) = (flag("all_runs"), text("run"));
             if all_runs && run.is_some() {
-                return Err(SaiError::usage("Select either all_runs or run."));
+                return Err(SaiError::usage(
+                    "paper_read view=journal takes run or all_runs, not both.",
+                ));
             }
             PaperCommand::Journal(JournalArgs { all_runs, run })
         }
@@ -242,4 +240,96 @@ fn command(name: &str, args: &Map<String, Value>) -> Result<PaperCommand, SaiErr
 
 fn choice<T: ValueEnum>(args: &Map<String, Value>, key: &str) -> Option<T> {
     T::from_str(args.get(key)?.as_str()?, false).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mcp::{TOOLS, routes};
+
+    /// Convert a public call the way the server does.
+    fn public(tool: &str, args: Value) -> PaperCommand {
+        let tool = TOOLS.iter().find(|listed| listed.name == tool).unwrap();
+        let args = args.as_object().unwrap();
+        let route = routes::select(tool, args).unwrap();
+        let mut args = validation::arguments(tool, Some(route), args)
+            .unwrap_or_else(|error| panic!("{}", error.message));
+        let operation = route.internal(&mut args);
+        command(operation, &args).unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    #[test]
+    fn numbers_and_strings_are_the_same_amount() {
+        for amount in [json!("100"), json!(100)] {
+            let open = public(
+                "paper_trade",
+                json!({
+                    "action": "open", "market_id": "BTC", "side": "long",
+                    "order_type": "market", "amount": amount, "leverage": "2", "slippage": "1",
+                }),
+            );
+            let PaperCommand::Trade(TradeCommand::Open(open)) = open else {
+                panic!("expected an open");
+            };
+            assert_eq!(open.amount, "100");
+
+            let margin = public(
+                "paper_trade",
+                json!({
+                    "action": "margin", "trade_id": "p", "direction": "add", "amount": amount,
+                }),
+            );
+            let PaperCommand::Trade(TradeCommand::Margin(margin)) = margin else {
+                panic!("expected a margin change");
+            };
+            assert_eq!(margin.amount, "100");
+
+            for action in ["fund", "withdraw"] {
+                let cash = public("paper_run", json!({"action": action, "amount": amount}));
+                let (PaperCommand::Fund(cash) | PaperCommand::Withdraw(cash)) = cash else {
+                    panic!("expected a cash change");
+                };
+                assert_eq!(cash.amount, 100.0);
+            }
+            for action in ["init", "reset"] {
+                let start = public(
+                    "paper_run",
+                    json!({"action": action, "capital_usd": amount}),
+                );
+                let (PaperCommand::Init(start) | PaperCommand::Reset(start)) = start else {
+                    panic!("expected a new run");
+                };
+                assert_eq!(start.capital_usd, Some(100.0));
+            }
+        }
+    }
+
+    #[test]
+    fn argument_errors_use_tool_names_and_hide_values() {
+        let window = |name| {
+            format!(
+                "{name} must be an RFC 3339 timestamp or a UTC date, such as 2026-12-10T08:30:00Z or 2026-12-10."
+            )
+        };
+        let mut cases = vec![(
+            "paper_journal",
+            json!({"run": "marked", "all_runs": true}),
+            "paper_read view=journal takes run or all_runs, not both.".to_owned(),
+        )];
+        for operation in ["paper_fills", "paper_pnl", "paper_stats", "paper_verify"] {
+            cases.extend([
+                (operation, json!({"since": "marked"}), window("since")),
+                (operation, json!({"until": "marked"}), window("until")),
+                (
+                    operation,
+                    json!({"since": "2026-12-11", "until": "2026-12-10"}),
+                    "since must be at or before until.".to_owned(),
+                ),
+            ]);
+        }
+        for (operation, args, expected) in cases {
+            let error = command(operation, args.as_object().unwrap()).err().unwrap();
+            assert_eq!(error.message, expected, "{operation} {args}");
+        }
+    }
 }

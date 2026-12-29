@@ -1,6 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::{DateTime, FixedOffset};
 use clap::Args;
 use sai_core::{
     errors::SaiError,
@@ -17,6 +16,7 @@ use super::{
         display, distance, marks, output, render_price_error, rows, run_events, text,
         trigger_above_mark,
     },
+    report::WindowArgs,
 };
 
 #[derive(Args)]
@@ -28,9 +28,8 @@ pub(crate) struct OrdersArgs {
 
 #[derive(Args)]
 pub(crate) struct FillsArgs {
-    /// Include outcomes at or after this RFC 3339 timestamp.
-    #[arg(long)]
-    pub(crate) since: Option<DateTime<FixedOffset>>,
+    #[command(flatten)]
+    pub(crate) window: WindowArgs,
     /// Include only this market.
     #[arg(long)]
     pub(crate) market: Option<String>,
@@ -155,6 +154,7 @@ fn entry_order(order: &Order, mark: Option<f64>) -> Value {
 }
 
 pub(crate) fn fills(ctx: &PaperCtx, args: FillsArgs) -> Result<Value, SaiError> {
+    let window = args.window.parse()?;
     let events = ctx.read_events()?;
     let book = fold(&events);
     let run = book.current_run(&ctx.account);
@@ -210,9 +210,7 @@ pub(crate) fn fills(ctx: &PaperCtx, args: FillsArgs) -> Result<Value, SaiError> 
             .market
             .as_ref()
             .is_some_and(|filter| market.is_none_or(|market| !market.eq_ignore_ascii_case(filter)))
-            || args.since.is_some_and(|since| {
-                super::account::timestamp(&event.ts).is_none_or(|ts| ts < since)
-            })
+            || !window.contains(&event.ts)
         {
             continue;
         }
