@@ -50,3 +50,13 @@ toml_parser = "=1.0.5"
 unicode-normalization = "0.1"
 uuid = { version = "1", features = ["v4"] }
 zeroize = "1"
+
+# Update tests hash and unpack whole binaries, which is slow without optimization.
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+
+[profile.dev.package.crc32fast]
+opt-level = 3
