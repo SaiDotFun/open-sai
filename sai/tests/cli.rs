@@ -36,6 +36,53 @@ fn read_json(output: &Output) -> Value {
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
+fn registration_error(home: &Path, bin: &Path) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_sai"))
+        .env_clear()
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .env("SAI_HOME", home.join(".sai"))
+        .env("PATH", bin)
+        .current_dir(home)
+        .args(["--json", "mcp", "install", "cursor"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(3), "{output:?}");
+    let error = &serde_json::from_slice::<Value>(&output.stdout).unwrap()["error"];
+    let message = error["message"].as_str().unwrap();
+    assert!(
+        message.contains("https://github.com/SaiDotFun/open-sai#install-or-update"),
+        "{message}"
+    );
+    assert!(
+        message.contains("stable `sai` launcher on PATH"),
+        "{message}"
+    );
+    assert!(!message.contains("uv tool install"), "{message}");
+    message.to_owned()
+}
+
+#[test]
+fn mcp_install_guides_users_without_a_launcher_on_path() {
+    let home = tempdir().unwrap();
+    let message = registration_error(home.path(), home.path());
+    assert!(message.contains("No `sai` on PATH"));
+    assert!(message.contains("after `--`"));
+}
+
+#[test]
+fn mcp_install_guides_users_with_a_cached_launcher() {
+    let home = tempdir().unwrap();
+    let bin = home.path().join(".cache/uv/bin");
+    fs::create_dir_all(&bin).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_sai"), bin.join("sai")).unwrap();
+    #[cfg(windows)]
+    fs::write(bin.join("sai.exe"), []).unwrap();
+    let message = registration_error(home.path(), &bin);
+    assert!(message.contains("inside the uv cache"));
+}
+
 #[cfg(unix)]
 #[test]
 fn cursor_registration_keeps_client_config_mode() {
