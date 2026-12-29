@@ -1,14 +1,13 @@
 use std::{
     collections::{BTreeMap, VecDeque},
     io::{BufRead, BufReader, Read, Write},
-    net::{Shutdown, TcpListener, TcpStream},
+    net::{Shutdown, SocketAddr, TcpListener, TcpStream},
     sync::{
         Arc, Condvar, Mutex,
         atomic::{AtomicBool, Ordering},
         mpsc::Sender,
     },
     thread,
-    time::Duration,
 };
 
 use serde::Deserialize;
@@ -53,15 +52,15 @@ enum Frame {
 
 pub(crate) struct Replay {
     http: TcpListener,
-    ws: Option<TcpListener>,
+    ws: TcpListener,
 }
 
 impl Replay {
-    pub(crate) fn bind(shared_origin: bool) -> Self {
+    pub(crate) fn bind() -> Self {
         let bind = || TcpListener::bind("127.0.0.1:0").expect("listen on loopback");
         Self {
             http: bind(),
-            ws: (!shared_origin).then(bind),
+            ws: bind(),
         }
     }
 
@@ -70,12 +69,7 @@ impl Replay {
     }
 
     pub(crate) fn ws(&self) -> String {
-        self.ws
-            .as_ref()
-            .unwrap_or(&self.http)
-            .local_addr()
-            .unwrap()
-            .to_string()
+        self.ws.local_addr().unwrap().to_string()
     }
 
     pub(crate) fn serve(self, case: &Case, names: &Names, ready: Sender<()>) -> Serving {
@@ -89,16 +83,11 @@ impl Replay {
             finish: AtomicBool::new(false),
             admission: (Mutex::new(false), Condvar::new()),
         });
-        let shared = self.ws.is_none();
-        accept(
-            self.http,
-            state.clone(),
-            if shared { None } else { Some(false) },
-        );
-        if let Some(ws) = self.ws {
-            accept(ws, state.clone(), Some(true));
-        }
-        Serving(state)
+        let listeners = vec![
+            accept(self.http, state.clone(), http),
+            accept(self.ws, state.clone(), websocket),
+        ];
+        Serving { state, listeners }
     }
 }
 
@@ -113,19 +102,28 @@ struct State {
     admission: (Mutex<bool>, Condvar),
 }
 
-pub(crate) struct Serving(Arc<State>);
+type Listener = (SocketAddr, thread::JoinHandle<()>);
+
+pub(crate) struct Serving {
+    state: Arc<State>,
+    listeners: Vec<Listener>,
+}
 
 impl Serving {
     pub(crate) fn release_admission(&self) {
-        *self.0.admission.0.lock().unwrap() = true;
-        self.0.admission.1.notify_all();
+        *self.state.admission.0.lock().unwrap() = true;
+        self.state.admission.1.notify_all();
     }
 
-    pub(crate) fn check(&self) {
-        let errors = self.0.errors.lock().unwrap();
+    pub(crate) fn check(mut self) {
+        self.stop();
+        for (_, listener) in self.listeners.drain(..) {
+            listener.join().unwrap();
+        }
+        let errors = self.state.errors.lock().unwrap();
         assert!(errors.is_empty(), "loopback fixture: {errors:?}");
-        let http = self.0.http.lock().unwrap();
-        let ws = self.0.ws.lock().unwrap();
+        let http = self.state.http.lock().unwrap();
+        let ws = self.state.ws.lock().unwrap();
         assert!(
             http.is_empty() && ws.is_empty(),
             "unconsumed loopback requests: {:?}, WebSocket connections: {}",
@@ -135,61 +133,53 @@ impl Serving {
             ws.len()
         );
     }
+
+    fn stop(&self) {
+        self.state.finish.store(true, Ordering::Release);
+        // Wake blocking accept calls so all workers finish before we check errors.
+        for (address, _) in &self.listeners {
+            let _ = TcpStream::connect(address);
+        }
+    }
 }
 
 impl Drop for Serving {
     fn drop(&mut self) {
-        self.0.finish.store(true, Ordering::Relaxed);
+        self.stop();
     }
 }
 
-fn accept(listener: TcpListener, state: Arc<State>, ws: Option<bool>) {
-    listener.set_nonblocking(true).unwrap();
-    thread::spawn(move || {
-        while !state.finish.load(Ordering::Relaxed) {
-            match listener.accept() {
-                Ok((stream, _)) => {
-                    let state = state.clone();
-                    thread::spawn(move || {
-                        stream.set_read_timeout(Some(TIMEOUT)).unwrap();
-                        stream.set_write_timeout(Some(TIMEOUT)).unwrap();
-                        let is_ws = ws.unwrap_or_else(|| upgrade(&stream));
-                        let result = if is_ws {
-                            websocket(stream, &state)
-                        } else {
-                            http(stream, &state)
-                        };
-                        if let Err(error) = result {
-                            state.errors.lock().unwrap().push(error);
-                        }
-                    });
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    thread::sleep(Duration::from_millis(2));
-                }
-                Err(error) => {
-                    state.errors.lock().unwrap().push(error.to_string());
+fn accept(
+    listener: TcpListener,
+    state: Arc<State>,
+    handle: fn(TcpStream, &State) -> Result<(), String>,
+) -> Listener {
+    let address = listener.local_addr().unwrap();
+    let worker = thread::spawn(move || {
+        thread::scope(|scope| {
+            for stream in listener.incoming() {
+                if state.finish.load(Ordering::Acquire) {
                     break;
                 }
+                let stream = stream.unwrap();
+                let state = &state;
+                scope.spawn(move || {
+                    stream.set_read_timeout(Some(TIMEOUT)).unwrap();
+                    stream.set_write_timeout(Some(TIMEOUT)).unwrap();
+                    // Host port probes send GET / to both listeners. Every recorded
+                    // request uses a path under <SCOPE>, including WebSocket upgrades.
+                    let mut prefix = [0; 11];
+                    if stream.peek(&mut prefix).is_ok() && &prefix == b"GET / HTTP/" {
+                        return;
+                    }
+                    if let Err(error) = handle(stream, state) {
+                        state.errors.lock().unwrap().push(error);
+                    }
+                });
             }
-        }
+        });
     });
-}
-
-fn upgrade(stream: &TcpStream) -> bool {
-    let mut bytes = [0; 8192];
-    while let Ok(size) = stream.peek(&mut bytes) {
-        if size == 0 {
-            break;
-        }
-        if bytes[..size].windows(4).any(|ending| ending == b"\r\n\r\n") || size == bytes.len() {
-            return String::from_utf8_lossy(&bytes[..size])
-                .to_ascii_lowercase()
-                .contains("upgrade: websocket");
-        }
-        thread::sleep(Duration::from_millis(1));
-    }
-    false
+    (address, worker)
 }
 
 fn read_http(stream: &TcpStream) -> std::io::Result<(String, BTreeMap<String, String>, String)> {
@@ -339,14 +329,23 @@ fn websocket(stream: TcpStream, state: &State) -> Result<(), String> {
     }
     match state.scenario.as_str() {
         "interrupt-handshake" | "interrupt-balance" | "interrupt-balance-close" => {
-            let _ = state.ready.send(());
+            let during_close = state.scenario == "interrupt-balance-close";
+            if !during_close {
+                let _ = state.ready.send(());
+            }
             if let Message::Close(Some(frame)) = socket.read().map_err(|e| e.to_string())? {
                 if u16::from(frame.code) != 1011 {
                     return Err(format!("unexpected WebSocket close code: {}", frame.code));
                 }
-                let _ = socket.flush();
+                if during_close {
+                    // Hold the close reply until SIGINT cancels the client's wait.
+                    let _ = state.ready.send(());
+                    let _ = socket.get_mut().read(&mut [0]);
+                } else {
+                    let _ = socket.flush();
+                }
             } else {
-                return Err("missing WebSocket close after SIGINT".to_owned());
+                return Err("missing WebSocket close".to_owned());
             }
         }
         "doctor-ws-timeout" | "overview-balance-pings" | "watch-idle" | "ws-partial" => {

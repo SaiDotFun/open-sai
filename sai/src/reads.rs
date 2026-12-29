@@ -364,6 +364,7 @@ async fn watch(
 ) -> Result<(), SaiError> {
     let signal = interrupted();
     tokio::pin!(signal);
+    let mut skip_first_delay = std::env::var("SAI_TEST_FAST_TIMERS").as_deref() == Ok("1");
     loop {
         let attempt = Connection::open(endpoint, subscribe, signal.as_mut()).await;
         let failure = match attempt {
@@ -400,6 +401,9 @@ async fn watch(
             ],
         );
         eprintln!("Disconnected ({reason}); data may be stale; reconnecting in 2s");
+        if std::mem::take(&mut skip_first_delay) {
+            continue;
+        }
         tokio::select! {
             biased;
             error = &mut signal => return Err(error),

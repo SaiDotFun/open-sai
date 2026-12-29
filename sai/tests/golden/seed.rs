@@ -25,7 +25,8 @@ pub(crate) struct SeedFile {
 
 impl SeedFile {
     pub(crate) fn write(&self, home: &Path, names: &Names) {
-        let relative = Path::new(&self.path);
+        let path = names.expand(&self.path);
+        let relative = Path::new(&path);
         assert!(
             relative
                 .components()

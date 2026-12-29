@@ -8,13 +8,23 @@ stderr, and exit status. The MCP cases keep stdin open through each response.
 The concurrent close case holds the first Keeper reply until the second
 process checks the shared SQLite reservation.
 
-Run `cargo test --locked -p sai --test golden`. The replays use Unix signals
-and file modes. CI runs the suite in a Linux loopback network namespace.
-On Linux, use the same isolation for local runs.
+Each JSON filename gives one test its name. Run all cases on Unix with
+`cargo nextest run --locked -p sai --test golden` or
+`cargo test --locked -p sai --test golden`. To replay one case, run
 
 ```sh
-unshare -Urn sh -c 'ip link set lo up && exec cargo test --locked -p sai --test golden'
+cargo test --locked -p sai --test golden -- --exact doctor-ws-timeout
 ```
+
+Each replay uses a temporary home and binds HTTP and WebSocket listeners to
+`127.0.0.1:0`. Use `<HTTP>` and `<WS>` for their assigned addresses, including
+any update URLs. Redirects stay on loopback. The harness supplies the client
+executables on the temporary PATH. Doctor runs a local copy or hard link of
+the CLI so its install checks see the same layout across builds.
+
+The skill cases compare printed pages and installed files with the bundle in
+`skills/sai`. The bundle also supplies the expected source commit, cache key,
+page links, and file count.
 
 Set `SAI_GOLDEN_UPDATE=1` to refresh the three observed output fields after
 an intentional CLI change. Set `SAI_GOLDEN_CASE` to a case-name substring

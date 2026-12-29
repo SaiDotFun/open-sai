@@ -50,6 +50,7 @@
         "--no-fix"
       ],
       "env": {
+        "SAI_TEST_FAST_TIMERS": "1",
         "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
         "SAI_WS_ENDPOINT": "ws://<WS><SCOPE>/query",
         "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"

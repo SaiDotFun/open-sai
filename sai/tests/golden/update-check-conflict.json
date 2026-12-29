@@ -8,7 +8,11 @@
         "update",
         "--check",
         "--to",
-        "0.1.0"
+        "0.1.0",
+        "--api-base",
+        "http://<HTTP><SCOPE>",
+        "--web-base",
+        "http://<HTTP><SCOPE>"
       ],
       "env": {
         "SAI_ENDPOINT": "http://<HTTP><SCOPE>/query",
