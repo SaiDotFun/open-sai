@@ -3,6 +3,16 @@
 The CLI uses tags `sai-cli/vX.Y.Z` for stable releases and
 `sai-cli/vX.Y.Z-rc.N` for release candidates.
 
+## Local Checks
+
+Run `just test` with Cargo Nextest installed. Linux updater tests need
+`uv` and `zip` on `PATH` and the system interpreter at `/usr/bin/python3`.
+They build local wheels and run uv offline.
+
+Run `bun test ./.github/workflows.test.ts` after editing workflows. The
+Release workflow runs `scripts/native_release_test.py` before packaging
+to check guide links, manifests, and attestations.
+
 ## Prepare a Release
 
 1. Merge a version bump for the Cargo workspace and the shim. The shim uses
@@ -53,8 +63,9 @@ interrupted updates, and rollback with local release assets. The native
 distribution workflow also checks that an upgrade from the v0.1.1 uv
 installation preserves the profile on Linux and Apple silicon. Intel
 macOS runs the native and shim checks but skips this replay because a
-historical dependency lacks a compatible wheel. The Windows installer
-rehearsal upgrades a v0.4.0 uv installation.
+historical dependency lacks a compatible wheel. Before uploading the
+Windows release ZIP, Native Distribution tests both the installer and
+`sai update` against a v0.4.0 uv installation.
 
 To smoke-test the shim and MCP startup locally on Linux or macOS, use the
 staged native archive for your host and build the loopback rehearsal wheel.
