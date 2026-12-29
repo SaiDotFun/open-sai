@@ -175,9 +175,11 @@ fn convert(
     paper: bool,
 ) -> Result<Option<Value>, String> {
     // Some clients send the text "null" for an optional argument. Refuse it for
-    // a percent, price, or amount: dropping one could close a whole position or
-    // open one without its stop-loss. A journal reason can be any text.
-    let literal = matches!(name, "reason" | "percent") || DECIMALS.contains(&name);
+    // a percent, price, amount, or preview digest: dropping one could close a
+    // whole position, open one without its stop-loss, or skip the check against
+    // a preview. A journal reason can be any text.
+    let literal =
+        matches!(name, "reason" | "percent" | "preview_digest") || DECIMALS.contains(&name);
     if value.is_null() || (value == "null" && !literal) {
         return Ok(None);
     }

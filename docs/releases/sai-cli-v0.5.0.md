@@ -1,7 +1,8 @@
 # Sai CLI v0.5.0
 
 The MCP server has 16 tools instead of 50. If you saved permission rules for
-the old names, update them before you trade.
+the old names, update them before you trade. An agent can now also place a live
+trade in one call, without a preview.
 
 ## Check Your Permission Rules First
 
@@ -49,6 +50,26 @@ prefix, and patterns don't work there. To block all live trading, list
   names the old tools. This also replaces any edits you made to it.
 - CLI commands keep their names. `sai trade close` and `sai paper fills` change,
   as described [below](#other-changes).
+
+## Trade Without a Preview
+
+`preview_digest` is now optional in `trade_open`, `trade_close`, `trade_cancel`,
+and `trade_adjust`, as `--preview-digest` already was in the CLI. An agent can
+send a trade you asked for, or one your automation covers, in one call. The
+server tells agents to preview first when you ask to see a trade, when a term is
+unclear, or when the trade was the agent's own idea.
+
+- **To approve each trade yourself, keep your client's approval on.** Don't
+  allow `mcp__sai__trade_*` to run without asking.
+- **To require a preview, run `sai config set trade.require_preview true`.** Sai
+  then refuses any live trade without a matching digest, from an agent or the
+  CLI. The setting is off by default.
+- Without a digest, a market open submits at Keeper's current price. `slippage`
+  is still required, and limits the fill from that price.
+- With a digest, nothing changes. If the trade no longer matches the preview,
+  or the market price moved too far, Sai submits nothing. An empty or wrong
+  digest is refused.
+- `trade_open` refuses `reference_price` without `preview_digest`.
 
 ## The 16 Tools
 
@@ -116,7 +137,7 @@ names the replacement. These names keep working: `mcp_info`, `auth_list`,
 - Every MCP tool takes money, prices, leverage, and slippage as decimal strings,
   such as `"100"`. This now includes `capital_usd` and `amount` in `paper_run`.
   Paper tools also accept a JSON number. Live tools refuse one, so Sai submits
-  exactly what you confirmed. `trade_open` also refuses the text `"null"` for an
+  exactly the text you sent. `trade_open` also refuses the text `"null"` for an
   optional price. Leave the argument out instead.
 - `intent_status` and `intent_wait` are no longer marked read-only, so your
   client may ask before running them. Checking an intent updates this machine's

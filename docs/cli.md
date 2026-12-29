@@ -20,6 +20,7 @@ config file, then defaults. MCP serve flags take precedence over root flags.
 | `update.auto` | | `SAI_UPDATE_AUTO` | `true` |
 | `logs.enabled` | | `SAI_LOG` | `true` |
 | `logs.keep_days` | | `SAI_LOG_KEEP_DAYS` | `14` |
+| `trade.require_preview` | | `SAI_TRADE_REQUIRE_PREVIEW` | `false` |
 
 ```sh
 sai config list
@@ -42,7 +43,7 @@ defaults, unset the saved `keeper.endpoint` and `lcd.endpoint` keys and
 remove any flag or environment overrides. If a WebSocket override remains,
 remove it too, including the saved `keeper.ws_endpoint` key if present.
 
-Invalid endpoint and auto-update settings exit 2 with `INVALID_REQUEST`.
+Invalid endpoint, auto-update, and trade settings exit 2 with `INVALID_REQUEST`.
 Invalid log settings report their source as `invalid`, warn on stderr,
 and disable logging while the command continues. See [Errors and Diagnostics](#errors-and-diagnostics).
 
@@ -193,8 +194,9 @@ and `paper` context. From Sai CLI 0.5.0, the server has 16 tools:
 
 - **Setup.** `mcp_info`, `auth_list`, and `auth_use`.
 - **Reads.** `market_read` and `account_read`. Pick what to read with `view`.
-- **Live trades.** Call `preview` with an `action`, then submit with
-  `trade_open`, `trade_close`, `trade_cancel`, or `trade_adjust`.
+- **Live trades.** Submit with `trade_open`, `trade_close`, `trade_cancel`, or
+  `trade_adjust`. To see a trade first, call `preview` with an `action`, then
+  pass its `previewDigest` as `preview_digest`.
 - **Intents.** `intent_status` and `intent_wait`.
 - **Paper trading.** `paper_run`, `paper_trade`, `paper_read`, and
   `paper_intent_wait`.
@@ -226,6 +228,11 @@ Try a market-open preview in a signed-out profile.
 sai trade open --market BTC --side long --type market --amount 25 --leverage 2 --slippage 1 --dry-run
 ```
 
+A preview is optional. Without `--dry-run`, the command submits right away. A
+market open then uses Keeper's current price, and `--slippage` limits the fill
+from there. To refuse every live trade that has no matching preview, in the CLI
+and in MCP, run `sai config set trade.require_preview true`.
+
 Use `--dry-run` to review the order before submitting. Check the account,
 quantity, estimated costs, and price. Previews for existing positions
 check ownership. Some position changes also require Keeper and contract
@@ -233,7 +240,7 @@ state to agree. Preview again after connecting the live account so the
 digest binds that account. If a preview fails, inspect its error before
 proceeding.
 
-Submit an approved order with `--preview-digest`. The digest binds the
+To submit only the order you reviewed, pass `--preview-digest`. The digest binds the
 account, verified chain and contract route, order parameters, and applicable
 quote inputs. A market-open confirmation takes the original reference price
 as `--price` and checks price movement against the approved slippage.

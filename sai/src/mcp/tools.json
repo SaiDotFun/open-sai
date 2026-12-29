@@ -66,7 +66,7 @@
     },
     "trading": {
      "type": "object",
-     "description": "Whether trade tools can submit, and why not."
+     "description": "Whether trade tools can submit, and why not. requirePreview is true when the user's setting trade.require_preview is on, so every trade needs a preview_digest."
     },
     "session": {
      "type": "object",
@@ -531,7 +531,7 @@
  },
  {
   "name": "preview",
-  "description": "Show what a live trade would do. Submits nothing. Call it before every live trade, show the user the result and the account it names, and get their confirmation. Then call the matching tool with the same arguments and the previewDigest: open is submitted by trade_open, close by trade_close, cancel by trade_cancel, and tpsl, leverage, or margin by trade_adjust with the same action. action=open needs market_id, side, order_type, amount, leverage, and slippage, plus price for a limit or stop order. take_profit and stop_loss are optional. action=close needs trade_id. Add percent to close only part. action=cancel cancels an order that has not filled and needs trade_id. action=tpsl needs trade_id and at least one of take_profit, stop_loss, clear_take_profit, or clear_stop_loss. action=leverage needs trade_id and leverage. action=margin needs trade_id, direction, and amount. If estimates.execution.status is would_be_rejected, report the reason and stop. For a market open, also keep referencePrice, which trade_open needs. Partial closes and margin changes quote estimates: when closedNotionalIsEstimate or marginChangeIsEstimate is true, say so, and say that fees may come out first. A margin amount is a quote, not a cap. open works signed out but returns no digest. The other actions need a signed-in account.",
+  "description": "Show what a live trade would do. Submits nothing. Optional: the trade tools also work without it. Use it when the user asks to see a trade first, when a term is missing or unclear, or when you chose the trade yourself without instructions that cover it. Show the user the result and the account it names, and get their confirmation. Then call the matching tool with the same arguments and the previewDigest: open is submitted by trade_open, close by trade_close, cancel by trade_cancel, and tpsl, leverage, or margin by trade_adjust with the same action. action=open needs market_id, side, order_type, amount, leverage, and slippage, plus price for a limit or stop order. take_profit and stop_loss are optional. action=close needs trade_id. Add percent to close only part. action=cancel cancels an order that has not filled and needs trade_id. action=tpsl needs trade_id and at least one of take_profit, stop_loss, clear_take_profit, or clear_stop_loss. action=leverage needs trade_id and leverage. action=margin needs trade_id, direction, and amount. If estimates.execution.status is would_be_rejected, report the reason and stop. For a market open, also keep referencePrice, which trade_open needs with the digest. Partial closes and margin changes quote estimates: when closedNotionalIsEstimate or marginChangeIsEstimate is true, say so, and say that fees may come out first. A margin amount is a quote, not a cap. open works signed out but returns no digest. The other actions need a signed-in account.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -661,7 +661,7 @@
     },
     "previewDigest": {
      "type": "string",
-     "description": "Digest to pass as preview_digest to the matching trade tool after the user confirms."
+     "description": "Digest to pass as preview_digest to the matching trade tool, so that it submits only this trade."
     },
     "notices": {
      "type": "array",
@@ -673,7 +673,7 @@
     },
     "referencePrice": {
      "type": "string",
-     "description": "Market price to pass as reference_price to trade_open."
+     "description": "Market price to pass as reference_price to trade_open with the digest."
     },
     "error": {
      "type": "string",
@@ -712,7 +712,7 @@
  },
  {
   "name": "trade_open",
-  "description": "Submit a new live position or order. Market orders also need\n    reference_price. Call preview with action=open and the same arguments, show the user the preview, and get their explicit\n    confirmation first. `accepted` means Keeper admitted the intent, not\n    that it executed.\n\n    Refuses without submitting: PREVIEW_MISMATCH when the intent differs\n    from the confirmed preview, and, for a market order, PRICE_MOVED when\n    Keeper's current price moved from reference_price by more than the\n    slippage percent. Both return a new preview to show the user. Also\n    RECENT_OPEN_PENDING when an earlier open is still unknown, accepted, or\n    pending. Check its key with intent_status before retrying.\n\n    Args:\n        market_id: Market ID from market_read, or a market symbol such as\n            \"ETH\". A symbol that matches more than one market is refused.\n        side: long or short.\n        order_type: market, limit, or stop.\n        amount: Collateral in USD as a decimal string, at most 6 decimals.\n        leverage: Leverage as a decimal string, such as \"5\".\n        slippage: Maximum slippage percentage as a decimal string. Must be\n            greater than 0 and at most 100. Use at most 18 decimal places.\n            Any digits after the 16th decimal place must be zero.\n        price: Trigger price, required for limit and stop. A market order\n            submits Keeper's current price instead.\n        take_profit: Optional take-profit price.\n        stop_loss: Optional stop-loss price.\n        preview_digest: previewDigest from the confirmed preview.\n        reference_price: referencePrice from the confirmed preview;\n            required for market orders only.\n        allow_concurrent_open: True to submit while an earlier open is unknown\n            or accepted, after checking its status and getting confirmation for\n            another position. Any locally pending open on the same account and\n            Keeper still blocks submission, including a late acknowledgement\n            or an outcome that is still waiting to be indexed.\n        addr: Connected account to act as (0x...). Defaults to the\n            active account.\n    ",
+  "description": "Submit a new live position or order. Send it when the user asked for this trade and its terms are clear, or set up automation that covers it. Call preview with action=open first when they ask to see it, a term is missing or unclear, or you chose the trade yourself. Never place a trade nobody asked for. `accepted` means Keeper admitted the intent, not\n    that it executed. Follow up with intent_wait.\n\n    A market order submits Keeper's current price, and slippage limits the\n    fill from there. To submit only what a preview showed, pass its\n    preview_digest, and for a market order its reference_price. Then it\n    refuses without submitting: PREVIEW_MISMATCH when the intent differs\n    from the preview, and PRICE_MOVED when Keeper's current price moved from\n    reference_price by more than the slippage percent. Both return a new\n    preview to show the user.\n\n    Refuses with RECENT_OPEN_PENDING when an earlier open is still unknown, accepted, or\n    pending. Check its key with intent_status before retrying.\n\n    Args:\n        market_id: Market ID from market_read, or a market symbol such as\n            \"ETH\". A symbol that matches more than one market is refused.\n        side: long or short.\n        order_type: market, limit, or stop.\n        amount: Collateral in USD as a decimal string, at most 6 decimals.\n        leverage: Leverage as a decimal string, such as \"5\".\n        slippage: Maximum slippage percentage as a decimal string. Must be\n            greater than 0 and at most 100. Use at most 18 decimal places.\n            Any digits after the 16th decimal place must be zero.\n        price: Trigger price, required for limit and stop. A market order\n            submits Keeper's current price instead.\n        take_profit: Optional take-profit price.\n        stop_loss: Optional stop-loss price.\n        preview_digest: Optional previewDigest from a preview, to submit\n            only if the trade still matches it.\n        reference_price: referencePrice from the same preview. Required\n            with preview_digest for a market order, and refused otherwise.\n        allow_concurrent_open: True to submit while an earlier open is unknown\n            or accepted, after checking its status and getting confirmation for\n            another position. Any locally pending open on the same account and\n            Keeper still blocks submission, including a late acknowledgement\n            or an outcome that is still waiting to be indexed.\n        addr: Connected account to act as (0x...). Defaults to the\n            active account.\n    ",
   "inputSchema": {
    "properties": {
     "market_id": {
@@ -756,8 +756,16 @@
      "type": "string"
     },
     "preview_digest": {
-     "title": "Preview Digest",
-     "type": "string"
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Preview Digest"
     },
     "price": {
      "anyOf": [
@@ -831,8 +839,7 @@
     "order_type",
     "amount",
     "leverage",
-    "slippage",
-    "preview_digest"
+    "slippage"
    ],
    "title": "trade_openArguments",
    "type": "object",
@@ -914,7 +921,7 @@
  },
  {
   "name": "trade_close",
-  "description": "Submit a full or partial close of an open live position. To cancel an order that has not filled use trade_cancel. Call preview with action=close and the same arguments, show the user the preview, and get their confirmation first. Add percent to close only part. Refuses with PREVIEW_MISMATCH and submits nothing when the arguments or the position no longer match the confirmed preview. accepted means Keeper admitted the intent, not that it executed. Follow up with intent_wait.",
+  "description": "Submit a full or partial close of an open live position. To cancel an order that has not filled use trade_cancel. Add percent to close only part. Send it when the user asked for this trade and its terms are clear, or set up automation that covers it. Call preview with action=close first when they ask to see it, a term is missing or unclear, or you chose the trade yourself. Never place a trade nobody asked for. With a preview_digest, refuses with PREVIEW_MISMATCH and submits nothing when the arguments or the position no longer match the preview. accepted means Keeper admitted the intent, not that it executed. Follow up with intent_wait.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -928,7 +935,7 @@
     },
     "preview_digest": {
      "type": "string",
-     "description": "previewDigest from the confirmed preview."
+     "description": "Optional. previewDigest from a preview, to submit only if the trade still matches it."
     },
     "addr": {
      "type": "string",
@@ -936,8 +943,7 @@
     }
    },
    "required": [
-    "trade_id",
-    "preview_digest"
+    "trade_id"
    ],
    "additionalProperties": false
   },
@@ -1015,7 +1021,7 @@
  },
  {
   "name": "trade_cancel",
-  "description": "Submit the cancellation of a live limit or stop order that has not filled. It refuses an ID that is already an open position. If the order fills after the last check, Sai may close the new position at market, so tell the user that before they confirm. Call preview with action=cancel and the same trade_id first. Refuses with PREVIEW_MISMATCH and submits nothing when the arguments or the position no longer match the confirmed preview. accepted means Keeper admitted the intent, not that it executed. Follow up with intent_wait.",
+  "description": "Submit the cancellation of a live limit or stop order that has not filled. It refuses an ID that is already an open position. If the order fills after the last check, Sai may close the new position at market, so tell the user that. Send it when the user asked for this trade and its terms are clear, or set up automation that covers it. Call preview with action=cancel first when they ask to see it, a term is missing or unclear, or you chose the trade yourself. Never place a trade nobody asked for. With a preview_digest, refuses with PREVIEW_MISMATCH and submits nothing when the arguments or the position no longer match the preview. accepted means Keeper admitted the intent, not that it executed. Follow up with intent_wait.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -1025,7 +1031,7 @@
     },
     "preview_digest": {
      "type": "string",
-     "description": "previewDigest from the confirmed preview."
+     "description": "Optional. previewDigest from a preview, to submit only if the trade still matches it."
     },
     "addr": {
      "type": "string",
@@ -1033,8 +1039,7 @@
     }
    },
    "required": [
-    "trade_id",
-    "preview_digest"
+    "trade_id"
    ],
    "additionalProperties": false
   },
@@ -1108,7 +1113,7 @@
  },
  {
   "name": "trade_adjust",
-  "description": "Submit a change to the take-profit and stop-loss, leverage, or margin of an open live position. action=tpsl needs at least one of take_profit, stop_loss, clear_take_profit, or clear_stop_loss. action=leverage needs leverage. action=margin needs direction and amount. Call preview with the same action and arguments, show the user the preview, and get their confirmation first. To reduce or exit a position use trade_close. Refuses with PREVIEW_MISMATCH and submits nothing when the arguments or the position no longer match the confirmed preview. accepted means Keeper admitted the intent, not that it executed. Follow up with intent_wait.",
+  "description": "Submit a change to the take-profit and stop-loss, leverage, or margin of an open live position. action=tpsl needs at least one of take_profit, stop_loss, clear_take_profit, or clear_stop_loss. action=leverage needs leverage. action=margin needs direction and amount. To reduce or exit a position use trade_close. Send it when the user asked for this trade and its terms are clear, or set up automation that covers it. Call preview with the same action first when they ask to see it, a term is missing or unclear, or you chose the trade yourself. Never place a trade nobody asked for. With a preview_digest, refuses with PREVIEW_MISMATCH and submits nothing when the arguments or the position no longer match the preview. accepted means Keeper admitted the intent, not that it executed. Follow up with intent_wait.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -1159,7 +1164,7 @@
     },
     "preview_digest": {
      "type": "string",
-     "description": "previewDigest from the confirmed preview."
+     "description": "Optional. previewDigest from a preview, to submit only if the trade still matches it."
     },
     "addr": {
      "type": "string",
@@ -1168,8 +1173,7 @@
    },
    "required": [
     "action",
-    "trade_id",
-    "preview_digest"
+    "trade_id"
    ],
    "additionalProperties": false
   },

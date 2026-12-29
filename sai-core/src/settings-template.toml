@@ -41,6 +41,12 @@
 # Environment: SAI_LOG_KEEP_DAYS.
 # keep_days = 14
 
+[trade]
+# Refuse a live trade, from the CLI or an agent, unless it carries the digest
+# of a matching preview. false sends trades right away.
+# Environment: SAI_TRADE_REQUIRE_PREVIEW.
+# require_preview = false
+
 [paper]
 # `sai config list --paper` shows paper settings and where each value came from.
 # Starting capital in USD for each paper run.

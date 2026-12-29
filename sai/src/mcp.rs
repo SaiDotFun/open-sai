@@ -423,6 +423,12 @@ impl SaiMcp {
         .map_err(|_| SaiError::internal())?
     }
 
+    /// Read `trade.require_preview` again, so that turning it on takes effect
+    /// without a restart.
+    fn require_preview(&self) -> Result<bool, SaiError> {
+        Ok(Settings::load(&Flags::default(), &self.env)?.require_preview())
+    }
+
     async fn info(&self, storage: &Storage<'_>) -> Result<Value, SaiError> {
         let install_dir = self.install.directory().map(Path::to_string_lossy);
         let home = &self.env.home;
@@ -434,6 +440,9 @@ impl SaiMcp {
         let mut names: Vec<_> = TOOLS.iter().map(|tool| tool.name.as_ref()).collect();
         names.sort_unstable();
         let session = session::StoredSession::load(storage, self.settings.endpoint(), None);
+        let mut trading = session.trading();
+        // Trades are refused while the setting cannot be read.
+        trading["requirePreview"] = json!(self.require_preview().unwrap_or(true));
         Ok(json!({
             "name": "sai",
             "package": "sai-cli",
@@ -454,7 +463,7 @@ impl SaiMcp {
                 "enabled": log::enabled(&self.env),
             },
             "tools": names,
-            "trading": session.trading(),
+            "trading": trading,
             "session": session.summary(storage, home)?,
             "paper": self.paper_info().await,
         }))
@@ -511,12 +520,13 @@ impl SaiMcp {
         if name.starts_with("paper_") {
             return self.paper_tool(operation, &args).await;
         }
+        let direct = name.starts_with("trade_") && !args.contains_key("preview_digest");
         Ok(self
             .run_tool(name, operation, &args, call_id)
             .await
             .unwrap_or_else(|error| {
                 if trade::Action::named(operation).is_some() {
-                    trade::failure(&self.env.home, error)
+                    trade::failure(&self.env.home, error, direct)
                 } else {
                     self.error(error)
                 }

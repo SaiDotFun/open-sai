@@ -232,6 +232,8 @@ type ReservationCallback<'a> = dyn Fn(&str, &str) + Sync + 'a;
 pub struct SubmitOptions<'a> {
     pub allow_concurrent_open: bool,
     pub confirmation: Option<Confirmation<'a>>,
+    /// Word refusals for an MCP caller, with or without a confirmation.
+    pub mcp: bool,
     /// Receive the pinned account and committed key before dispatch to Keeper.
     pub on_reserved: Option<&'a ReservationCallback<'a>>,
 }
@@ -248,6 +250,7 @@ pub struct AcceptedTrade {
 pub struct Trading<'a> {
     keeper: Keeper<'a>,
     lcd_endpoint: Option<&'a str>,
+    require_preview: bool,
     storage: &'a Storage<'a>,
     events: EventContext<'a>,
 }
@@ -295,6 +298,7 @@ impl<'a> Trading<'a> {
         Self {
             keeper: Keeper::new(endpoint, events),
             lcd_endpoint: None,
+            require_preview: false,
             storage,
             events,
         }
@@ -303,6 +307,12 @@ impl<'a> Trading<'a> {
     /// Select the LCD used for live contract checks and preview estimates.
     pub fn with_lcd_endpoint(mut self, endpoint: &'a str) -> Self {
         self.lcd_endpoint = Some(endpoint);
+        self
+    }
+
+    /// Refuse every submission that carries no confirmation (`trade.require_preview`).
+    pub fn with_required_preview(mut self, required: bool) -> Self {
+        self.require_preview = required;
         self
     }
 
@@ -445,9 +455,14 @@ impl<'a> Trading<'a> {
         &self,
         session: &Session,
         preview: &TradePreview,
-        confirmation: Option<Confirmation<'_>>,
-        allow_concurrent_open: bool,
+        options: SubmitOptions<'_>,
     ) -> Result<(Option<TradePreview>, Option<Session>), SaiError> {
+        let SubmitOptions {
+            allow_concurrent_open,
+            confirmation,
+            mcp,
+            ..
+        } = options;
         let endpoint = self.keeper.endpoint();
         let account = session.addr();
         self.storage.check_active_trade(session, endpoint)?;
@@ -497,7 +512,7 @@ impl<'a> Trading<'a> {
             let mut current = preview.clone();
             current.position_route = route;
             if open {
-                self.prepare_open_submission(session, &mut current, confirming)
+                self.prepare_open_submission(session, &mut current, confirming, mcp)
                     .await?;
             }
             prepared = Some(current);
@@ -553,17 +568,19 @@ impl<'a> Trading<'a> {
     ) -> Result<(AcceptedTrade, Option<String>), SaiError> {
         let endpoint = self.keeper.endpoint();
         let account = session.addr();
-        let mcp_confirmation = options
-            .confirmation
-            .as_ref()
-            .is_some_and(Confirmation::is_mcp);
+        if self.require_preview && options.confirmation.is_none() {
+            return Err(preview_required(options.mcp));
+        }
+        let (allow_concurrent_open, mcp, on_reserved) = (
+            options.allow_concurrent_open,
+            options.mcp,
+            options.on_reserved,
+        );
         tokio::pin!(interrupted);
         let (prepared, reloaded) = tokio::select! {
             biased;
             () = &mut interrupted => return Err(SaiError::new(Code::InvalidRequest, "Aborted")),
-            prepared = self.prepare_submission(
-                session, preview, options.confirmation, options.allow_concurrent_open,
-            ) => prepared?,
+            prepared = self.prepare_submission(session, preview, options) => prepared?,
         };
         let preview = prepared.as_ref().unwrap_or(preview);
         let session = reloaded.as_ref().unwrap_or(session);
@@ -574,14 +591,7 @@ impl<'a> Trading<'a> {
         let entity = intent.target.as_ref().map_or("", |target| &target.trade_id);
         let status_hint = |key: &str| self.storage.intent_status_hint(endpoint, account, key);
         self.storage
-            .reserve(
-                &key,
-                endpoint,
-                account,
-                kind,
-                entity,
-                options.allow_concurrent_open,
-            )
+            .reserve(&key, endpoint, account, kind, entity, allow_concurrent_open)
             .map_err(|error| {
                 if let StorageError::UncertainIntent(ref blocked) = error {
                     SaiError {
@@ -589,13 +599,13 @@ impl<'a> Trading<'a> {
                         hint: Some(status_hint(blocked)),
                         ..SaiError::from(error)
                     }
-                } else if mcp_confirmation {
+                } else if mcp {
                     error.mcp_trade_error()
                 } else {
                     error.into()
                 }
             })?;
-        if let Some(on_reserved) = options.on_reserved {
+        if let Some(on_reserved) = on_reserved {
             on_reserved(account, &key);
         }
 
@@ -704,6 +714,17 @@ impl<'a> Trading<'a> {
         );
         false
     }
+}
+
+fn preview_required(mcp: bool) -> SaiError {
+    let next = if mcp {
+        "Call preview with the same trade, show the user the result, and get their confirmation. Then call the trade tool again with preview_digest set to its previewDigest. Change the setting only if the user asks."
+    } else {
+        "Run the same command with --dry-run to review the trade, then pass its previewDigest as --preview-digest. To trade without a preview, set trade.require_preview to false."
+    };
+    actions::invalid(&format!(
+        "The setting trade.require_preview is on, so a live trade needs a matching preview. Nothing was submitted. {next}"
+    ))
 }
 
 fn intent_identity() -> (String, String) {

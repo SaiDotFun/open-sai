@@ -277,6 +277,7 @@ fn invalid_settings_diagnostics_omit_supplied_values() {
         ("SAI_ENDPOINT", "keeper.endpoint", 2),
         ("SAI_WS_ENDPOINT", "keeper.ws_endpoint", 2),
         ("SAI_LCD_ENDPOINT", "lcd.endpoint", 2),
+        ("SAI_TRADE_REQUIRE_PREVIEW", "trade.require_preview", 2),
         ("SAI_LOG", "logs.enabled", 0),
         ("SAI_LOG_KEEP_DAYS", "logs.keep_days", 0),
     ] {

@@ -107,11 +107,13 @@ guide for [MCP setup and tools](docs/cli.md#mcp-server) and
 
 ## How Trading Works
 
-1. Preview a live order with `--dry-run`. The preview shows the account,
-   order parameters, and the available price and cost estimates.
-2. Pass the preview's digest with `--preview-digest` to bind submission to
-   the approved account, route, and applicable quote inputs. If a bound input
-   changes, preview again and approve the new digest.
+1. A live trade command submits right away. To review the order first, add
+   `--dry-run`. The preview shows the account, order parameters, and the
+   available price and cost estimates.
+2. To submit only what you reviewed, pass the preview's digest with
+   `--preview-digest`. It binds submission to the approved account, route, and
+   applicable quote inputs. If a bound input changes, preview again and approve
+   the new digest.
 3. Keeper acceptance confirms admission. Execution has its own outcome.
    Keep the intent key and check it before retrying an unresolved trade.
 
