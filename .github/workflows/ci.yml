@@ -118,20 +118,7 @@ jobs:
           echo "$RUNNER_TEMP/nextest" >> "$GITHUB_PATH"
       - name: Build workspace tests
         run: cargo test --locked --workspace --no-run
-      - name: Run workspace tests with loopback networking
-        run: |
-          if ! unshare -Urn ip link set lo up; then
-            sudo apparmor_parser -r <<'PROFILE'
-          abi <abi/4.0>,
-          include <tunables/global>
-
-          /usr/bin/unshare flags=(unconfined) {
-            userns,
-          }
-          PROFILE
-          fi
-          unshare -Urn sh -ec '
-            ip link set lo up
-            cargo nextest run --locked --workspace --profile ci
-            cargo test --locked --workspace --doc
-          '
+      - name: Run workspace tests
+        run: cargo nextest run --locked --workspace --profile ci
+      - name: Run doctests
+        run: cargo test --locked --workspace --doc
