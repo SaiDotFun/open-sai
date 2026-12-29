@@ -137,6 +137,24 @@ async fn retired_names_give_the_documented_text() {
             json!({}),
             "auth_status was replaced in sai 0.5.0. Call auth_list. Leave out addr.",
         ),
+        (
+            7,
+            "trade_partial_close",
+            json!({}),
+            "trade_partial_close was replaced in sai 0.5.0. Nothing was submitted. Call trade_close with the same arguments. Pass percent, because leaving it out closes the whole position.",
+        ),
+        (
+            8,
+            "paper_trade_partial_close",
+            json!({}),
+            "paper_trade_partial_close was replaced in sai 0.5.0. Nothing was recorded. Call paper_trade with action=close and the same other arguments. Pass percent, because leaving it out closes the whole position.",
+        ),
+        (
+            9,
+            "preview_partial_close",
+            json!({}),
+            "preview_partial_close was replaced in sai 0.5.0. Call preview with action=close and the same other arguments. Pass percent, because leaving it out closes the whole position.",
+        ),
     ] {
         m.call(id, name, args).await;
         assert_eq!(m.answer(id).await["error"], error);

@@ -251,6 +251,11 @@ pub(super) fn renamed(name: &str, args: &Map<String, Value>) -> Option<Value> {
     let leave_out = dropped(name)
         .map(|argument| format!(" Leave out {argument}."))
         .unwrap_or_default();
+    let partial = if name.ends_with("_partial_close") {
+        " Pass percent, because leaving it out closes the whole position."
+    } else {
+        ""
+    };
     let arguments: Map<_, _> = route
         .selector()
         .map(|selector| (selector.to_owned(), json!(route.choice)))
@@ -259,7 +264,7 @@ pub(super) fn renamed(name: &str, args: &Map<String, Value>) -> Option<Value> {
     Some(json!({
         "code": TOOL_RENAMED,
         "error": format!(
-            "{name} was replaced in sai 0.5.0.{} Call {}{with}.{leave_out}",
+            "{name} was replaced in sai 0.5.0.{} Call {}{with}.{partial}{leave_out}",
             nothing_done(route.tool), route.tool,
         ),
         "replacement": {"tool": route.tool, "arguments": arguments},
@@ -327,8 +332,7 @@ mod tests {
             "market_id" | "trade_id" => json!(7),
             "percent" => json!(50),
             "order_type" => json!("market"),
-            "amount" | "leverage" | "slippage" | "price" | "take_profit" | "stop_loss"
-            | "reference_price" | "capital_usd" => json!("2.5"),
+            _ if validation::DECIMALS.contains(&name) => json!("2.5"),
             _ if schema["enum"].is_array() => schema["enum"][0].clone(),
             _ => match schema["type"].as_str() {
                 Some("boolean") => json!(true),
@@ -416,24 +420,27 @@ mod tests {
         }
     }
 
-    /// Read the actions that start a sentence, such as "open and tpsl." or
-    /// "margin, required: USDC to add or remove."
-    fn described<'a>(sentence: &'a str, choices: &[&str]) -> (Vec<&'a str>, bool) {
-        let lead = sentence.split(':').next().unwrap();
-        let words: Vec<_> = lead
-            .split([' ', ',', '.'])
-            .filter(|word| !word.is_empty() && *word != "and")
-            .collect();
-        let named: Vec<_> = words
-            .iter()
-            .copied()
-            .take_while(|word| choices.contains(word))
-            .collect();
-        match words[named.len()..] {
-            [] | ["only"] => (named, false),
-            ["required"] => (named, true),
-            _ => (vec![], false),
+    /// Read which actions take an argument, and which require it, from
+    /// sentences such as "open and tpsl." or "margin, required: USDC to add."
+    fn described<'a>(text: &'a str, choices: &[&str]) -> [BTreeSet<&'a str>; 2] {
+        let [mut taken, mut required] = [BTreeSet::new(), BTreeSet::new()];
+        for sentence in text.split(". ") {
+            let mut words = sentence
+                .split([' ', ',', ':', '.'])
+                .filter(|word| !word.is_empty() && *word != "and")
+                .peekable();
+            let mut named = Vec::new();
+            while let Some(choice) = words.next_if(|word| choices.contains(word)) {
+                named.push(choice);
+            }
+            match words.next() {
+                Some("required") => required.extend(named.iter().copied()),
+                None | Some("only" | "optional") => (),
+                Some(_) => continue,
+            }
+            taken.extend(named);
         }
+        [taken, required]
     }
 
     #[test]
@@ -452,20 +459,7 @@ mod tests {
                     continue;
                 }
                 let text = schema["description"].as_str().unwrap();
-                let mut taken = BTreeSet::new();
-                let mut required = BTreeSet::new();
-                for sentence in text.split(". ") {
-                    // One description gives each view its own short sentence.
-                    let sentence = sentence.strip_suffix(": optional").unwrap_or(sentence);
-                    let (named, needed) = match sentence.strip_suffix(": required") {
-                        Some(named) => (described(named, &choices).0, true),
-                        None => described(sentence, &choices),
-                    };
-                    taken.extend(named.iter().copied());
-                    if needed {
-                        required.extend(named);
-                    }
-                }
+                let [mut taken, mut required] = described(text, &choices);
                 if let Some(except) = text.strip_prefix("Required for every action except ") {
                     let except = except.split('.').next().unwrap();
                     taken.extend(choices.iter().filter(|choice| **choice != except));
@@ -623,19 +617,29 @@ mod tests {
     }
 
     #[test]
-    fn only_paper_tools_take_numbers_for_decimals() {
-        let decimals = [
-            "amount",
-            "leverage",
-            "slippage",
-            "price",
-            "take_profit",
-            "stop_loss",
-            "reference_price",
-            "capital_usd",
-        ];
+    fn the_text_null_never_drops_a_percent_or_a_price() {
+        let literal = |name: &&str| *name == "percent" || validation::DECIMALS.contains(name);
         for route in ROUTES {
-            for name in route.takes().filter(|name| decimals.contains(name)) {
+            for name in route.takes().filter(literal) {
+                let mut args = call(route, route.takes());
+                args[name] = json!("null");
+                let error = check(route, &args).unwrap_err();
+                assert!(error.starts_with(&format!("{name} must be ")), "{error}");
+                if !route.required.contains(&name) {
+                    args[name] = Value::Null;
+                    assert!(!check(route, &args).unwrap().contains_key(name));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn only_paper_tools_take_numbers_for_decimals() {
+        for route in ROUTES {
+            for name in route
+                .takes()
+                .filter(|name| validation::DECIMALS.contains(name))
+            {
                 let mut args = call(route, route.takes());
                 args[name] = json!(100);
                 let checked = check(route, &args);
