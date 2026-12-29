@@ -17,6 +17,7 @@ import zipfile
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from email import message_from_bytes
+from functools import cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
@@ -75,10 +76,12 @@ def asset_name(version: str) -> str:
     return f"sai-{version}-{cpu}-{system}.tar.gz"
 
 
+# Each worker replays the same immutable build artifacts across fresh installs.
+@cache
 def archive(binary: Path | None = None, *, member: str = "sai") -> bytes:
     buffer = io.BytesIO()
     with tarfile.open(
-        fileobj=buffer, mode="w:gz", format=tarfile.USTAR_FORMAT
+        fileobj=buffer, mode="w:gz", compresslevel=1, format=tarfile.USTAR_FORMAT
     ) as output:
         if binary is None:
             entry = tarfile.TarInfo(member)

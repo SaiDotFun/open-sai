@@ -64,7 +64,7 @@ impl Download {
         // working for everyone else.
         if !in_home(&self.launcher) {
             return Err(format!(
-                "{launcher} is outside your home directory, where other users may rely on it. {OWN_COPY} {INSTALL_COMMAND}"
+                "{launcher} is outside your home directory, where other users may rely on it. Copy sai to a directory you own inside your home directory, put that directory first on your PATH, then run `sai update`."
             ));
         }
         Ok(())
