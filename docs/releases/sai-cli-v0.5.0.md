@@ -35,8 +35,10 @@ Allow rules on retired names also stop matching, so your client asks again. An
 allow rule on `trade_close` covers full and partial closes, but not cancels.
 
 In Codex, make the same changes to `disabled_tools` and to any `approval_mode`
-set for one tool. An `enabled_tools` list
-hides the new tools until you add them.
+set for one tool. `disabled_tools` takes exact names without the `mcp__sai__`
+prefix, and patterns don't work there. To block all live trading, list
+`trade_open`, `trade_close`, `trade_cancel`, and `trade_adjust`. An
+`enabled_tools` list hides the new tools until you add them.
 
 ## Upgrade
 
