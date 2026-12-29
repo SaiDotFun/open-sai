@@ -1577,7 +1577,7 @@ async fn mcp_wait_saturation_keeps_auth_and_short_requests_available() {
     m.call(10, "auth_use", json!({"addr":"fixture-mcp-addr"}))
         .await;
     let rejected = m.answer(10).await;
-    assert_eq!(rejected["code"], "SESSION_UNAVAILABLE");
+    assert_eq!(rejected["code"], "INVALID_REQUEST");
     assert!(!rejected.to_string().contains("fixture-mcp-addr"));
     m.call(11, "intent_wait", json!({"key":"K","timeout":1}))
         .await;
