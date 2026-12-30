@@ -416,7 +416,7 @@ fn storage_events_carry_only_keeper_origins() {
 }
 
 #[test]
-fn pending_status_keeps_a_block_until_a_terminal_outcome() {
+fn pending_status_lasts_until_a_terminal_outcome() {
     let home = tempdir().unwrap();
     let storage = Storage::new(home.path());
     assert_eq!(

@@ -434,7 +434,7 @@ impl<'a> Trading<'a> {
         Ok(prepared)
     }
 
-    /// Verify a confirmed preview, commit the reservation, then send once.
+    /// Verify a confirmed preview, record the intent, then send it.
     /// The reservation stays unknown if Keeper's admission cannot be determined.
     pub async fn submit(
         &self,
