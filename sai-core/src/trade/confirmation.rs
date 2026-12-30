@@ -13,7 +13,7 @@ use super::{
 use crate::{
     errors::{Code, SaiError},
     keeper::TIMEOUT,
-    storage::{Session, StorageError},
+    storage::Session,
 };
 
 const NEEDS_DIGEST: &str = "preview_digest must not be empty: pass the previewDigest from a preview of the same trade, or leave it out to submit without one";

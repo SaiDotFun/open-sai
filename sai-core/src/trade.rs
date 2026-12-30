@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 use crate::{
     errors::{Code, SaiError},
-    keeper::{self, Keeper, SUBMIT},
+    keeper::{self, Keeper},
     log::{EventContext, Field, Level},
     storage::{IntentStatus, Session, Storage, StorageError},
 };
