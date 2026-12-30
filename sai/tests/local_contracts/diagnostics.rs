@@ -53,10 +53,6 @@ fn ledger_expiry() {
             .unwrap()
     };
     assert_eq!(absent(t + 60.), "unknown");
-    assert!(
-        s.pending("retry", ENDPOINT, ADDR, "CLOSE_POSITION", "7")
-            .is_err()
-    );
     assert_eq!(absent(t + 61.), "absent");
     s.pending("retry", ENDPOINT, ADDR, "CLOSE_POSITION", "7")
         .unwrap();
@@ -65,46 +61,6 @@ fn ledger_expiry() {
             .unwrap()
             .is_none()
     );
-}
-
-#[test]
-fn ledger_open_guard() {
-    let h = tempdir().unwrap();
-    let s = Storage::new(h.path());
-    let reserve = |key, allow| s.reserve(key, ENDPOINT, ADDR, "OPEN_TRADE", "", allow);
-    reserve(KEY, false).unwrap();
-    assert!(reserve("retry", false).is_err());
-    reserve("override", true).unwrap();
-    s.set_status("override", ENDPOINT, ADDR, IntentStatus::NotSent)
-        .unwrap();
-    s.set_status(KEY, ENDPOINT, ADDR, IntentStatus::Accepted)
-        .unwrap();
-    let db = s.open_ledger().unwrap();
-    db.execute("UPDATE intents SET created_at=0", []).unwrap();
-    assert!(
-        s.pending(
-            "retry",
-            ENDPOINT,
-            &ADDR.to_ascii_uppercase(),
-            "OPEN_TRADE",
-            ""
-        )
-        .is_err()
-    );
-    s.pending("other", "https://other.invalid", ADDR, "OPEN_TRADE", "")
-        .unwrap();
-    s.pending("account", ENDPOINT, "another", "OPEN_TRADE", "")
-        .unwrap();
-    s.pending("close", ENDPOINT, ADDR, "CLOSE_POSITION", "7")
-        .unwrap();
-    s.set_status(KEY, ENDPOINT, ADDR, IntentStatus::Pending)
-        .unwrap();
-    assert!(reserve("retry", true).is_err());
-    // Older clients consult status alone when checking a reservation.
-    let status: String = db
-        .query_row("SELECT status FROM intents WHERE id=?", [KEY], |r| r.get(0))
-        .unwrap();
-    assert_eq!(status, "unknown");
 }
 
 #[test]

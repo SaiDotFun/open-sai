@@ -12,7 +12,6 @@ fn stable_error_codes_and_exit_statuses() {
         (NotSent, "NOT_SENT", 4),
         (PreviewMismatch, "PREVIEW_MISMATCH", 4),
         (PriceMoved, "PRICE_MOVED", 4),
-        (RecentOpenPending, "RECENT_OPEN_PENDING", 1),
         (InvalidRequest, "INVALID_REQUEST", 1),
         (KeeperError, "KEEPER_ERROR", 1),
         (IncompleteData, "INCOMPLETE_DATA", 1),

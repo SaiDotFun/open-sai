@@ -9,8 +9,6 @@ use serde::Serialize;
 
 use super::{Storage, StorageError, StorageEvent, account_key, endpoint_origin};
 
-const OPEN_TRADE: &str = "OPEN_TRADE";
-
 const SCHEMA_VERSION: i64 = 1;
 const LEDGER_FILE: &str = "intents.sqlite3";
 const CREATE_INTENTS: &str = "CREATE TABLE IF NOT EXISTS intents (id TEXT PRIMARY KEY, endpoint TEXT NOT NULL, account TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, entity TEXT NOT NULL DEFAULT '', created_at REAL)";
@@ -55,7 +53,7 @@ impl IntentStatus {
 pub struct StatusUpdateOptions {
     /// Explicit evidence of pending execution can repair an unverified terminal row.
     pub repair_legacy_terminal: bool,
-    /// Account-wide reconciliation uses this to restore a block after a late admission.
+    /// Account-wide reconciliation uses this to record a late admission.
     pub only_if_absent: bool,
 }
 
@@ -109,48 +107,6 @@ fn migrate(connection: &mut Connection) -> Result<(), StorageError> {
         transaction.execute("ALTER TABLE intents ADD COLUMN keeper_status TEXT", [])?;
     }
     transaction.commit()?;
-    Ok(())
-}
-
-fn check_open_pending(
-    connection: &Connection,
-    endpoint: &str,
-    account: &str,
-    allow_concurrent_open: bool,
-    storage: &Storage<'_>,
-) -> Result<(), StorageError> {
-    let mut statement = connection.prepare(
-        "SELECT id FROM intents WHERE endpoint=?1 AND account=?2 AND kind=?3
-             AND (keeper_status='pending' OR (NOT ?4 AND status IN ('unknown', 'accepted')))
-             ORDER BY rowid DESC",
-    )?;
-    let keys: Vec<String> = statement
-        .query_map(
-            params![
-                endpoint,
-                account_key(account),
-                OPEN_TRADE,
-                allow_concurrent_open
-            ],
-            |row| row.get(0),
-        )?
-        .collect::<Result<_, _>>()?;
-    if let Some(key) = keys.first() {
-        let hint = storage.intent_status_hint(endpoint, account, key);
-        let origin = endpoint_origin(endpoint);
-        for blocked_key in &keys {
-            storage.emit(StorageEvent::OpenBlocked {
-                key: blocked_key,
-                addr: account,
-                endpoint: &origin,
-            });
-        }
-        return Err(StorageError::RecentOpenPending {
-            key: key.clone(),
-            hint,
-            keys,
-        });
-    }
     Ok(())
 }
 
@@ -232,7 +188,7 @@ impl Storage<'_> {
         Ok(connection)
     }
 
-    /// Reserve before dispatch. An interrupted command leaves an unknown row.
+    /// Record an intent before dispatch. An interrupted command leaves an unknown row.
     pub fn pending(
         &self,
         key: &str,
@@ -241,62 +197,15 @@ impl Storage<'_> {
         kind: &str,
         entity: &str,
     ) -> Result<(), StorageError> {
-        self.reserve(key, endpoint, account, kind, entity, false)
-    }
-
-    /// Check early for an unresolved open. Reservation repeats the check under the write lock.
-    pub fn check_open_pending(
-        &self,
-        endpoint: &str,
-        account: &str,
-        allow_concurrent_open: bool,
-    ) -> Result<(), StorageError> {
-        let connection = self.open_ledger()?;
-        check_open_pending(&connection, endpoint, account, allow_concurrent_open, self)
-    }
-
-    /// An explicit override skips unknown or accepted opens, but never Keeper-pending rows.
-    pub fn reserve(
-        &self,
-        key: &str,
-        endpoint: &str,
-        account: &str,
-        kind: &str,
-        entity: &str,
-        allow_concurrent_open: bool,
-    ) -> Result<(), StorageError> {
         let mut connection = self.open_ledger()?;
         let transaction = connection.transaction_with_behavior(Immediate)?;
-        let addr = account_key(account);
-        let concurrent_open = kind == OPEN_TRADE && allow_concurrent_open;
-        if kind == OPEN_TRADE {
-            check_open_pending(&transaction, endpoint, account, concurrent_open, self)?;
-        }
-        let unresolved: Option<String> = transaction
-            .query_row(
-                "SELECT id FROM intents WHERE endpoint=?1 AND account=?2
-                 AND ((status='unknown' AND (NOT ?3 OR kind<>?4))
-                 OR keeper_status='pending' OR (status='accepted' AND entity <> '' AND entity=?5)) LIMIT 1",
-                params![
-                    endpoint,
-                    addr,
-                    concurrent_open,
-                    OPEN_TRADE,
-                    entity
-                ],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if let Some(key) = unresolved {
-            return Err(StorageError::UncertainIntent(key));
-        }
         transaction.execute(
             "INSERT INTO intents (id, endpoint, account, kind, status, entity, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 key,
                 endpoint,
-                addr,
+                account_key(account),
                 kind,
                 IntentStatus::Unknown.as_str(),
                 entity,
@@ -376,7 +285,7 @@ impl Storage<'_> {
             return Ok(Some(previous.into()));
         }
         let (stored, keeper_status) = match status {
-            // Older clients treat unknown as an account-wide block.
+            // Older clients only know the unknown status.
             IntentStatus::Pending => (IntentStatus::Unknown.as_str(), Some(status.as_str())),
             IntentStatus::Terminal => (status.as_str(), Some(status.as_str())),
             _ => (status.as_str(), None),
@@ -448,7 +357,7 @@ impl Storage<'_> {
         Ok(Some(status.as_str().into()))
     }
 
-    /// Read blockers from both ledger versions without creating or migrating a file.
+    /// Read intents without a final outcome from both ledger versions without creating or migrating a file.
     pub(crate) fn unresolved_intents(
         &self,
         endpoint: &str,

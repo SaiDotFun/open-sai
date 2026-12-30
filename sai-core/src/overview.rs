@@ -195,7 +195,7 @@ impl Overview<'_> {
         } = trades::read(self).await;
         self.balance_sources(balances).await;
         let queued = self.queued().await;
-        let intents = blocking_intents(storage, self.settings.endpoint(), self.addr);
+        let intents = unresolved_intents(storage, self.settings.endpoint(), self.addr);
         json!({
             "addr": self.addr,
             "addrSource": source,
@@ -204,7 +204,7 @@ impl Overview<'_> {
             "pendingOrders": orders,
             "queuedMarketOrders": queued,
             "prices": prices,
-            "blockingIntents": intents,
+            "unresolvedIntents": intents,
             "session": session,
         })
     }
@@ -576,7 +576,7 @@ fn session_section(stored: Option<&Session>, endpoint: &str, storage: &Storage<'
     success(data, fetched)
 }
 
-fn blocking_intents(storage: &Storage<'_>, endpoint: &str, addr: &str) -> Value {
+fn unresolved_intents(storage: &Storage<'_>, endpoint: &str, addr: &str) -> Value {
     let rows = match storage.unresolved_intents(endpoint, addr) {
         Ok(rows) => rows,
         Err(StorageError::NewerLedger) => return failed(invalid()),
@@ -588,17 +588,11 @@ fn blocking_intents(storage: &Storage<'_>, endpoint: &str, addr: &str) -> Value 
         }
     };
     let fetched = now();
-    let rows: Vec<_> = rows.into_iter().filter_map(|row| {
+    let rows: Vec<_> = rows.into_iter().map(|row| {
         let trade_id = row.entity.filter(|id| !id.is_empty());
-        let scope = match row.status.as_str() {
-            "unknown" | "pending" => "allTrades",
-            _ if trade_id.is_some() => "sameTrade",
-            _ if row.kind == "OPEN_TRADE" => "openTrades",
-            _ => return None,
-        };
-        let mut item = json!({"intentKey": row.key, "kind": row.kind, "status": row.status, "scope": scope, "tradeId": trade_id});
+        let mut item = json!({"intentKey": row.key, "kind": row.kind, "status": row.status, "tradeId": trade_id});
         add_age(&mut item, unix_instant(&json!(row.created_at)), fetched);
-        Some(item)
+        item
     }).collect();
     success(json!(rows), fetched)
 }

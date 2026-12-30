@@ -1,7 +1,7 @@
 use std::{
     fs,
     io::{self, Read, Write},
-    process::{self, Child, Command, Stdio},
+    process::{Child, Command, Stdio},
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
@@ -221,37 +221,42 @@ fn migrates_v0_rows_and_rejects_future_schemas() {
 }
 
 #[test]
-fn accepted_intents_block_only_the_same_nonempty_entity() {
+fn unresolved_intents_never_hold_back_another_trade() {
     let home = tempdir().unwrap();
     let storage = Storage::new(home.path());
-    storage.pending("first", ENDPOINT, ADDR, KIND, "7").unwrap();
-    assert!(
-        matches!(storage.pending("blocked", ENDPOINT, ADDR, KIND, "8"), Err(StorageError::UncertainIntent(key)) if key == "first")
-    );
-    storage
-        .set_status("first", ENDPOINT, ADDR, IntentStatus::Accepted)
-        .unwrap();
-    assert!(
-        matches!(storage.pending("blocked", ENDPOINT, ADDR, KIND, "7"), Err(StorageError::UncertainIntent(key)) if key == "first")
-    );
-    storage
-        .pending("second", ENDPOINT, "0xabcd", KIND, "8")
-        .unwrap();
+    for (key, status) in [
+        ("unknown", IntentStatus::Unknown),
+        ("accepted", IntentStatus::Accepted),
+        ("pending", IntentStatus::Pending),
+    ] {
+        for (kind, entity) in [("OPEN_TRADE", ""), (KIND, "7")] {
+            let key = format!("{key}-{kind}");
+            storage.pending(&key, ENDPOINT, ADDR, kind, entity).unwrap();
+            storage.set_status(&key, ENDPOINT, ADDR, status).unwrap();
+        }
+    }
     storage
         .pending("other-account", ENDPOINT, "0xabcf", KIND, "7")
         .unwrap();
     storage
         .pending("other-endpoint", "http://other.invalid", ADDR, KIND, "7")
         .unwrap();
-    storage
-        .set_status("second", ENDPOINT, ADDR, IntentStatus::Terminal)
-        .unwrap();
     let rows = storage.list_pending(ENDPOINT, ADDR).unwrap();
     let actual: Vec<_> = rows
         .iter()
         .map(|row| (row.key.as_str(), row.status.as_str()))
         .collect();
-    assert_eq!(actual, [("second", "terminal"), ("first", "accepted")]);
+    assert_eq!(
+        actual,
+        [
+            ("pending-CLOSE_POSITION", "pending"),
+            ("pending-OPEN_TRADE", "pending"),
+            ("accepted-CLOSE_POSITION", "accepted"),
+            ("accepted-OPEN_TRADE", "accepted"),
+            ("unknown-CLOSE_POSITION", "unknown"),
+            ("unknown-OPEN_TRADE", "unknown"),
+        ]
+    );
 }
 
 #[test]
@@ -288,10 +293,6 @@ fn reservation_subprocess() {
                 let _ = input.read_exact(&mut [0]);
             }
         }
-        Err(StorageError::UncertainIntent(key)) => {
-            writeln!(io::stderr(), "blocked by {key}").unwrap();
-            process::exit(4);
-        }
         Err(error) => panic!("Reserve failed: {error}"),
     }
 }
@@ -315,27 +316,27 @@ fn child(home: &std::path::Path, key: &str, wait: bool) -> Child {
 }
 
 #[test]
-fn two_processes_can_only_reserve_one_intent() {
+fn two_processes_can_both_reserve_an_intent() {
     let home = tempdir().unwrap();
     let mut left = child(home.path(), "left", false);
     let mut right = child(home.path(), "right", false);
     for child in [&mut left, &mut right] {
         child.stdin.take().unwrap().write_all(b"1").unwrap();
     }
-    let mut codes = [left.wait().unwrap().code(), right.wait().unwrap().code()];
-    codes.sort();
-    assert_eq!(codes, [Some(0), Some(4)]);
+    for child in [&mut left, &mut right] {
+        assert_eq!(child.wait().unwrap().code(), Some(0));
+    }
     assert_eq!(
         Storage::new(home.path())
             .list_pending(ENDPOINT, ADDR)
             .unwrap()
             .len(),
-        1
+        2
     );
 }
 
 #[test]
-fn killing_the_writer_after_reservation_leaves_the_trade_guard_in_place() {
+fn killing_the_writer_after_reservation_leaves_a_record_to_check() {
     let home = tempdir().unwrap();
     let mut first = child(home.path(), "first", true);
     first.stdin.as_mut().unwrap().write_all(b"1").unwrap();
@@ -351,8 +352,11 @@ fn killing_the_writer_after_reservation_leaves_the_trade_guard_in_place() {
     first.wait().unwrap();
 
     let storage = Storage::new(home.path());
-    assert!(
-        matches!(storage.pending("second", ENDPOINT, ADDR, KIND, "8"), Err(StorageError::UncertainIntent(key)) if key == "first")
+    let rows = storage.list_pending(ENDPOINT, ADDR).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        (rows[0].key.as_str(), rows[0].status.as_str()),
+        ("first", "unknown")
     );
 }
 
@@ -444,10 +448,6 @@ fn pending_status_keeps_a_block_until_a_terminal_outcome() {
         .unwrap();
     assert_eq!(stored, ("unknown".into(), "pending".into()));
 
-    assert!(matches!(
-        storage.pending("blocked", ENDPOINT, ADDR, KIND, "8"),
-        Err(StorageError::UncertainIntent(id)) if id == "next-oracle"
-    ));
     assert_eq!(transition(IntentStatus::Accepted), "pending");
     assert_eq!(transition(IntentStatus::Rejected), "pending");
     assert_eq!(
@@ -530,42 +530,4 @@ fn migrates_old_v1_and_distinguishes_legacy_from_verified_terminal() {
         )
         .unwrap();
     assert_eq!(marker, "terminal");
-}
-#[test]
-fn accepted_open_blocks_until_terminal_unless_explicitly_overridden() {
-    let home = tempdir().unwrap();
-    let storage = Storage::new(home.path());
-    let opening = "OPEN_TRADE";
-    storage
-        .pending("open", ENDPOINT, ADDR, opening, "")
-        .unwrap();
-    storage
-        .set_status("open", ENDPOINT, ADDR, IntentStatus::Accepted)
-        .unwrap();
-
-    assert!(matches!(
-        storage.pending("blocked", ENDPOINT, ADDR, opening, ""),
-        Err(StorageError::RecentOpenPending { key, .. }) if key == "open"
-    ));
-    storage
-        .reserve("override", ENDPOINT, ADDR, opening, "", true)
-        .unwrap();
-    storage
-        .reserve("third", ENDPOINT, ADDR, opening, "", true)
-        .unwrap();
-    storage
-        .set_status("override", ENDPOINT, ADDR, IntentStatus::Pending)
-        .unwrap();
-    assert!(matches!(
-        storage.reserve("blocked", ENDPOINT, ADDR, opening, "", true),
-        Err(StorageError::RecentOpenPending { key, .. }) if key == "override"
-    ));
-    for key in ["open", "override", "third"] {
-        storage
-            .set_status(key, ENDPOINT, ADDR, IntentStatus::Terminal)
-            .unwrap();
-    }
-    storage
-        .pending("next", ENDPOINT, ADDR, opening, "")
-        .unwrap();
 }

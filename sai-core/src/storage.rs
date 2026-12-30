@@ -52,16 +52,6 @@ pub enum StorageError {
     Sqlite(#[from] rusqlite::Error),
     #[error("Intent database was written by a newer sai version")]
     NewerLedger,
-    #[error("Reconcile uncertain intent {0} before submitting another trade")]
-    UncertainIntent(String),
-    #[error(
-        "Earlier open intent {key} may still execute. Check its status with `{hint}` before retrying."
-    )]
-    RecentOpenPending {
-        key: String,
-        hint: String,
-        keys: Vec<String>,
-    },
     #[error("{0}")]
     Session(#[from] SessionError),
     #[error("{0}")]
@@ -98,18 +88,7 @@ impl StorageError {
         if let Some(message) = diagnostic {
             return SaiError::new(Code::InternalError, message);
         }
-        let keys = match &self {
-            Self::RecentOpenPending { keys, .. } => Some(serde_json::json!(keys)),
-            _ => None,
-        };
-        let mut error = SaiError::from(self);
-        if let Some(keys) = keys {
-            error.details = Some(Box::new(serde_json::Map::from_iter([(
-                "intentKeys".into(),
-                keys,
-            )])));
-        }
-        error
+        self.into()
     }
 }
 
@@ -132,16 +111,7 @@ impl From<StorageError> for SaiError {
             StorageError::InvalidSessionExpiry => {
                 Self::new(Code::SessionUnavailable, crate::session::INVALID_EXPIRY)
             }
-            StorageError::RecentOpenPending {
-                ref key, ref hint, ..
-            } => SaiError {
-                intent_key: Some(key.clone()),
-                hint: Some(hint.clone()),
-                ..Self::new(Code::RecentOpenPending, error.to_string())
-            },
-            StorageError::NewerLedger | StorageError::UncertainIntent(_) => {
-                Self::new(Code::InvalidRequest, error.to_string())
-            }
+            StorageError::NewerLedger => Self::new(Code::InvalidRequest, error.to_string()),
             _ => Self::internal(),
         }
     }
@@ -183,11 +153,6 @@ pub enum StorageEvent<'a> {
         kind: &'a str,
         addr: &'a str,
         entity: &'a str,
-        endpoint: &'a str,
-    },
-    OpenBlocked {
-        key: &'a str,
-        addr: &'a str,
         endpoint: &'a str,
     },
     IntentStatus {

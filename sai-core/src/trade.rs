@@ -8,11 +8,15 @@ mod position;
 mod position_change;
 mod update;
 
-use std::future::{Future, pending};
+use std::{
+    future::{Future, pending},
+    time::{Duration, Instant},
+};
 
 use chrono::{SecondsFormat, Utc};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
+use tokio::time::sleep;
 use uuid::Uuid;
 
 use crate::{
@@ -29,6 +33,11 @@ pub use position_change::{
     MarginDirection, PositionAction, PositionMode, parse_partial_close_percent,
 };
 pub use update::{leverage_preview, tpsl_preview};
+
+/// Waits before each resend, after an attempt without a valid reply.
+const RESEND_DELAYS: [Duration; 2] = [Duration::from_millis(250), Duration::from_secs(1)];
+/// Covers three attempts that each run into their own timeout.
+const SUBMIT_DEADLINE: Duration = Duration::from_secs(35);
 
 #[derive(Clone, Debug, Serialize)]
 pub struct TradeIntent {
@@ -230,7 +239,6 @@ type ReservationCallback<'a> = dyn Fn(&str, &str) + Sync + 'a;
 
 #[derive(Default)]
 pub struct SubmitOptions<'a> {
-    pub allow_concurrent_open: bool,
     pub confirmation: Option<Confirmation<'a>>,
     /// Word refusals for an MCP caller, with or without a confirmation.
     pub mcp: bool,
@@ -320,18 +328,6 @@ impl<'a> Trading<'a> {
         Ok(self
             .storage
             .load_active_trade_session(self.keeper.endpoint(), account)?)
-    }
-
-    pub fn check_open_pending(
-        &self,
-        session: &Session,
-        allow_concurrent_open: bool,
-    ) -> Result<(), SaiError> {
-        Ok(self.storage.check_open_pending(
-            self.keeper.endpoint(),
-            session.addr(),
-            allow_concurrent_open,
-        )?)
     }
 
     /// Produce a route-bound preview for callers that require confirmation.
@@ -458,10 +454,7 @@ impl<'a> Trading<'a> {
         options: SubmitOptions<'_>,
     ) -> Result<(Option<TradePreview>, Option<Session>), SaiError> {
         let SubmitOptions {
-            allow_concurrent_open,
-            confirmation,
-            mcp,
-            ..
+            confirmation, mcp, ..
         } = options;
         let endpoint = self.keeper.endpoint();
         let account = session.addr();
@@ -477,7 +470,7 @@ impl<'a> Trading<'a> {
         });
         let confirmed_preview = if let Some(confirmation) = live_confirmation {
             Some(
-                self.prepare_confirmation(session, preview, confirmation, allow_concurrent_open)
+                self.prepare_confirmation(session, preview, confirmation)
                     .await?,
             )
         } else {
@@ -571,11 +564,7 @@ impl<'a> Trading<'a> {
         if self.require_preview && options.confirmation.is_none() {
             return Err(preview_required(options.mcp));
         }
-        let (allow_concurrent_open, mcp, on_reserved) = (
-            options.allow_concurrent_open,
-            options.mcp,
-            options.on_reserved,
-        );
+        let (mcp, on_reserved) = (options.mcp, options.on_reserved);
         tokio::pin!(interrupted);
         let (prepared, reloaded) = tokio::select! {
             biased;
@@ -591,15 +580,9 @@ impl<'a> Trading<'a> {
         let entity = intent.target.as_ref().map_or("", |target| &target.trade_id);
         let status_hint = |key: &str| self.storage.intent_status_hint(endpoint, account, key);
         self.storage
-            .reserve(&key, endpoint, account, kind, entity, allow_concurrent_open)
+            .pending(&key, endpoint, account, kind, entity)
             .map_err(|error| {
-                if let StorageError::UncertainIntent(ref blocked) = error {
-                    SaiError {
-                        intent_key: Some(blocked.clone()),
-                        hint: Some(status_hint(blocked)),
-                        ..SaiError::from(error)
-                    }
-                } else if mcp {
+                if mcp {
                     error.mcp_trade_error()
                 } else {
                     error.into()
@@ -632,18 +615,16 @@ impl<'a> Trading<'a> {
         };
         let unknown_send = || {
             unknown(format!(
-                "Outcome unknown for intent {key}; reconcile before another trade"
+                "Outcome unknown for intent {key}. Check that key before sending the same trade again"
             ))
         };
         let response = tokio::select! {
             biased;
             () = &mut interrupted => return Err(unknown_send()),
-            response = self.keeper.request(SUBMIT, variables, Some(session.token()), keeper::TIMEOUT) => response,
+            response = self.admit(variables, session.token(), &key, account) => response,
         };
         let ack = match response {
-            Ok(ref data) if valid_ack(data.get("recordUserIntent"), &key, account) => {
-                &data["recordUserIntent"]
-            }
+            Ok(ack) => ack,
             Err(mut error) if matches!(error.code, Code::AdmissionRejected | Code::NotSent) => {
                 let status = if error.code == Code::AdmissionRejected {
                     IntentStatus::Rejected
@@ -674,7 +655,7 @@ impl<'a> Trading<'a> {
         );
         if !self.record_status(&key, account, IntentStatus::Accepted) {
             return Err(unknown(format!(
-                "Keeper accepted intent {key}, but the local ledger update failed; reconcile before another trade"
+                "Keeper accepted intent {key}, but the local ledger update failed. Check that key before sending the same trade again"
             )));
         }
         Ok((
@@ -688,6 +669,45 @@ impl<'a> Trading<'a> {
                 .then(|| preview.reference_price.clone())
                 .flatten(),
         ))
+    }
+
+    /// Send an intent until Keeper gives a valid reply. Keeper keeps one intent
+    /// per key, so sending the same request again cannot trade twice. Any error
+    /// besides a rejection or a request that was never sent is an unknown outcome.
+    async fn admit(
+        &self,
+        variables: Map<String, Value>,
+        token: &str,
+        key: &str,
+        account: &str,
+    ) -> Result<Value, SaiError> {
+        let deadline = Instant::now() + SUBMIT_DEADLINE;
+        let mut delays = RESEND_DELAYS.into_iter();
+        let mut uncertain = false;
+        loop {
+            let error = match self.keeper.submit(variables.clone(), token, deadline).await {
+                Ok(mut data) if valid_ack(data.get("recordUserIntent"), key, account) => {
+                    return Ok(data["recordUserIntent"].take());
+                }
+                Ok(_) => SaiError::new(Code::OutcomeUnknown, "Keeper's reply has another intent"),
+                Err(error) => error,
+            };
+            let rejected = error.code == Code::AdmissionRejected;
+            uncertain |= !rejected && error.code != Code::NotSent;
+            let next = delays
+                .next()
+                .filter(|delay| !rejected && Instant::now() + *delay < deadline);
+            let Some(delay) = next else {
+                // After an attempt without a valid reply, a later rejection
+                // does not prove that Keeper has no intent.
+                return Err(if uncertain {
+                    SaiError::new(Code::OutcomeUnknown, "No valid reply from Keeper")
+                } else {
+                    error
+                });
+            };
+            sleep(delay).await;
+        }
     }
 
     fn record_status(&self, key: &str, account: &str, status: IntentStatus) -> bool {

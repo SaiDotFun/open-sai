@@ -1,5 +1,4 @@
 use super::*;
-use sai_core::storage::StorageError;
 
 const OWNER: &str = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const BARE: &str = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
@@ -77,7 +76,7 @@ async fn status_keeps_wire_spelling_and_updates_the_canonical_ledger() {
 }
 
 #[tokio::test]
-async fn aliases_cannot_bypass_reservations_or_lose_status_changes() {
+async fn aliases_cannot_lose_status_changes() {
     let p = Profile::new().await;
     let s = p.store();
     s.pending("K", &p.endpoint, NIBI, "OPEN_TRADE", "").unwrap();
@@ -85,20 +84,12 @@ async fn aliases_cannot_bypass_reservations_or_lose_status_changes() {
         s.intent_record(&p.endpoint, "K").unwrap(),
         Some((OWNER.into(), "unknown".into()))
     );
-    assert!(matches!(
-        s.pending("retry", &p.endpoint, BARE, "OPEN_TRADE", ""),
-        Err(StorageError::RecentOpenPending { key, .. }) if key == "K"
-    ));
     assert_eq!(
         s.set_status("K", &p.endpoint, BARE, IntentStatus::Pending)
             .unwrap()
             .as_deref(),
         Some("pending")
     );
-    assert!(matches!(
-        s.pending("close", &p.endpoint, NIBI, "CLOSE_POSITION", "7"),
-        Err(StorageError::UncertainIntent(key)) if key == "K"
-    ));
     s.pending("aged", &p.endpoint, OTHER, "OPEN_TRADE", "")
         .unwrap();
     assert_eq!(
@@ -153,10 +144,6 @@ async fn check_finality(actor: &str) {
         assert_eq!(report["matchedTradeHistory"], json!([]));
         assert_eq!(report["outcome"], "pending");
         assert_eq!(p.status("K"), "pending");
-        assert!(matches!(
-            p.store().pending("retry", &p.endpoint, ADDR, "OPEN_TRADE", ""),
-            Err(StorageError::RecentOpenPending { key, .. }) if key == "K"
-        ));
     }
     let child = status();
     p.intents(json!([provisional])).await;

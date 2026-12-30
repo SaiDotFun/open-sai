@@ -291,7 +291,6 @@ impl Trading<'_> {
         session: &Session,
         preview: &TradePreview,
         confirmation: &Confirmation<'_>,
-        allow_concurrent_open: bool,
     ) -> Result<TradePreview, SaiError> {
         let lcd = self.lcd_endpoint.map(Lcd).ok_or_else(|| {
             let message = match preview.intent.kind {
@@ -307,14 +306,6 @@ impl Trading<'_> {
         let addr = session.addr();
         match preview.intent.kind {
             "OPEN_TRADE" => {
-                if confirmation.is_mcp()
-                    && preview.requires_market_price_refresh()
-                    && confirmation.digest_matches(&prepared, addr)?
-                {
-                    self.storage
-                        .check_open_pending(self.keeper.endpoint(), addr, allow_concurrent_open)
-                        .map_err(StorageError::mcp_trade_error)?;
-                }
                 let market_row = if preview.requires_market_price_refresh() {
                     Some(
                         self.refresh_confirmed_price(
