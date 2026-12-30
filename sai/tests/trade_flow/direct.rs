@@ -148,13 +148,18 @@ async fn the_require_preview_setting_refuses_direct_trades_from_mcp_and_the_cli(
     assert_eq!(m.answer(3).await["trading"]["requirePreview"], true);
     let mut id = 4;
     for (name, action) in TRADES {
-        m.submit(id, action, arguments(name, action)).await;
-        let refusal = p.reads(&fixture(name), m.answer(id)).await;
-        assert_eq!(refusal["code"], "INVALID_REQUEST", "{action} {refusal}");
-        let error = refusal["error"].as_str().unwrap();
-        assert!(error.contains("trade.require_preview"), "{error}");
-        assert!(error.contains("Call preview"), "{error}");
-        id += 1;
+        let missing = arguments(name, action);
+        let mut null = missing.clone();
+        null["preview_digest"] = Value::Null;
+        for args in [missing, null] {
+            m.submit(id, action, args).await;
+            let refusal = p.reads(&fixture(name), m.answer(id)).await;
+            assert_eq!(refusal["code"], "INVALID_REQUEST", "{action} {refusal}");
+            let error = refusal["error"].as_str().unwrap();
+            assert!(error.contains("trade.require_preview"), "{error}");
+            assert!(error.contains("Call preview"), "{error}");
+            id += 1;
+        }
     }
     for args in [
         &["--json", "trade", "close", "7"][..],
