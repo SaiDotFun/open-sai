@@ -4,7 +4,7 @@ use std::{
     process::{Command, Output},
 };
 
-use sai_core::storage::{Session, Storage, StorageError};
+use sai_core::storage::{Session, Storage};
 use serde_json::Value;
 use tempfile::tempdir;
 

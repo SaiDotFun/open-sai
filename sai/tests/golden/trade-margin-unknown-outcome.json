@@ -604,7 +604,7 @@
         "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
       },
       "output": {
-        "stdout": "{\"error\":{\"code\":\"OUTCOME_UNKNOWN\",\"message\":\"Outcome unknown for intent <INTENT>; reconcile before another trade\",\"retryable\":false,\"intentKey\":\"<INTENT>\",\"hint\":\"sai --endpoint \\\"${SAI_RECONCILE_ENDPOINT:?Set SAI_RECONCILE_ENDPOINT to the original Keeper URL}\\\" intent status 0x1111111111111111111111111111111111111111 --key <INTENT>\"}}\n",
+        "stdout": "{\"error\":{\"code\":\"OUTCOME_UNKNOWN\",\"message\":\"Outcome unknown for intent <INTENT>. Check that key before sending the same trade again\",\"retryable\":false,\"intentKey\":\"<INTENT>\",\"hint\":\"sai --endpoint \\\"${SAI_RECONCILE_ENDPOINT:?Set SAI_RECONCILE_ENDPOINT to the original Keeper URL}\\\" intent status 0x1111111111111111111111111111111111111111 --key <INTENT>\"}}\n",
         "stderr": "",
         "exit": 5
       }
