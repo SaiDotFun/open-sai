@@ -291,3 +291,43 @@ async fn partial_close_cap_without_height() {
 async fn margin_cap_without_height() {
     verify("margin", Drift::CapWithoutHeight).await;
 }
+
+/// Nothing holds back the second change, so callers have to wait for the first
+/// one if they want it sized from the new position.
+#[tokio::test]
+async fn quick_size_changes_are_both_sized_from_the_same_position() {
+    let p = Profile::new().await;
+    p.save(ADDR, "fixture-token");
+    let mut m = Mcp::start(&p).await;
+    let mut id = 2;
+    for (tool, action, args) in [
+        ("partial_close", "close", json!({"trade_id":7,"percent":40})),
+        (
+            "margin",
+            "margin",
+            json!({"trade_id":7,"direction":"add","amount":"5"}),
+        ),
+    ] {
+        let case = position(tool, 100_000_000, "10");
+        let mut bodies = vec![];
+        for _ in 0..2 {
+            m.submit(id, action, args.clone()).await;
+            let r = tokio::select! {
+                r = p.mutation(&case) => r,
+                early = m.answer(id) => panic!("{tool} was refused: {early}"),
+            };
+            let input = &r.body["variables"]["input"];
+            let key = input["intentKey"].as_str().unwrap().to_owned();
+            let kind = input["intent"]["kind"].clone();
+            bodies.push(input["intent"]["body"].clone());
+            r.reply(accepted(&key, &kind)).await;
+            assert_eq!(m.answer(id).await["status"], "accepted");
+            id += 1;
+        }
+        assert_eq!(bodies[0], bodies[1], "{tool}");
+        if tool == "partial_close" {
+            assert_eq!(bodies[0]["collateral"]["amountUsdc"], "40000000");
+        }
+    }
+    finish(m.child, 0).await;
+}

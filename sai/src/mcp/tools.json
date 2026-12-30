@@ -880,10 +880,6 @@
      "type": "string",
      "description": "Error code such as SIGNED_OUT, KEEPER_ERROR, or OUTCOME_UNKNOWN. Absent on success."
     },
-    "intentKeys": {
-     "type": "array",
-     "description": "Intent keys to check with intent_status before retrying."
-    },
     "next": {
      "type": "string",
      "description": "The next tool call to make after this error."
@@ -916,7 +912,7 @@
  },
  {
   "name": "trade_close",
-  "description": "Submit a full or partial close of an open live position. To cancel an order that has not filled use trade_cancel. Add percent to close only part. Send it when the user asked for this trade and its terms are clear, or set up automation that covers it. Call preview with action=close first when they ask to see it, a term is missing or unclear, or you chose the trade yourself. Never place a trade nobody asked for. With a preview_digest, refuses with PREVIEW_MISMATCH and submits nothing when the arguments or the position no longer match the preview. accepted means Keeper admitted the intent, not that it executed. Follow up with intent_wait.",
+  "description": "Submit a full or partial close of an open live position. To cancel an order that has not filled use trade_cancel. Add percent to close only part. Send it when the user asked for this trade and its terms are clear, or set up automation that covers it. Call preview with action=close first when they ask to see it, a term is missing or unclear, or you chose the trade yourself. Never place a trade nobody asked for. With a preview_digest, refuses with PREVIEW_MISMATCH and submits nothing when the arguments or the position no longer match the preview. accepted means Keeper admitted the intent, not that it executed. Follow up with intent_wait. Before another partial close or margin change on the same position, wait for the earlier one to finish with intent_wait, because each one is sized from the position as it is now.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -975,10 +971,6 @@
     "code": {
      "type": "string",
      "description": "Error code such as SIGNED_OUT, KEEPER_ERROR, or OUTCOME_UNKNOWN. Absent on success."
-    },
-    "intentKeys": {
-     "type": "array",
-     "description": "Intent keys to check with intent_status before retrying."
     },
     "next": {
      "type": "string",
@@ -1072,10 +1064,6 @@
      "type": "string",
      "description": "Error code such as SIGNED_OUT, KEEPER_ERROR, or OUTCOME_UNKNOWN. Absent on success."
     },
-    "intentKeys": {
-     "type": "array",
-     "description": "Intent keys to check with intent_status before retrying."
-    },
     "next": {
      "type": "string",
      "description": "The next tool call to make after this error."
@@ -1108,7 +1096,7 @@
  },
  {
   "name": "trade_adjust",
-  "description": "Submit a change to the take-profit and stop-loss, leverage, or margin of an open live position. action=tpsl needs at least one of take_profit, stop_loss, clear_take_profit, or clear_stop_loss. action=leverage needs leverage. action=margin needs direction and amount. To reduce or exit a position use trade_close. Send it when the user asked for this trade and its terms are clear, or set up automation that covers it. Call preview with the same action first when they ask to see it, a term is missing or unclear, or you chose the trade yourself. Never place a trade nobody asked for. With a preview_digest, refuses with PREVIEW_MISMATCH and submits nothing when the arguments or the position no longer match the preview. accepted means Keeper admitted the intent, not that it executed. Follow up with intent_wait.",
+  "description": "Submit a change to the take-profit and stop-loss, leverage, or margin of an open live position. action=tpsl needs at least one of take_profit, stop_loss, clear_take_profit, or clear_stop_loss. action=leverage needs leverage. action=margin needs direction and amount. To reduce or exit a position use trade_close. Send it when the user asked for this trade and its terms are clear, or set up automation that covers it. Call preview with the same action first when they ask to see it, a term is missing or unclear, or you chose the trade yourself. Never place a trade nobody asked for. With a preview_digest, refuses with PREVIEW_MISMATCH and submits nothing when the arguments or the position no longer match the preview. accepted means Keeper admitted the intent, not that it executed. Follow up with intent_wait. Before another partial close or margin change on the same position, wait for the earlier one to finish with intent_wait, because each one is sized from the position as it is now.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -1205,10 +1193,6 @@
     "code": {
      "type": "string",
      "description": "Error code such as SIGNED_OUT, KEEPER_ERROR, or OUTCOME_UNKNOWN. Absent on success."
-    },
-    "intentKeys": {
-     "type": "array",
-     "description": "Intent keys to check with intent_status before retrying."
     },
     "next": {
      "type": "string",

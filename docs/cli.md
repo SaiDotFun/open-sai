@@ -254,9 +254,13 @@ if the outcome is unresolved. A confirmed result can arrive before the
 trade history row. See the [Keeper lifecycle and actor mapping](intent-outcomes.md)
 for admission and execution.
 
-If Keeper gives no valid reply, `sai` sends the same request again with the
-same key, up to three times in all. Keeper keeps one intent per key, so a
-resend cannot trade twice. If there is still no reply, the command returns
+Before another partial close or margin change on the same position, wait for the
+earlier one to finish with `intent wait`, because each one is sized from the
+position as it is now. Other positions and new opens don't need to wait.
+
+If Keeper gives no valid reply, or an error that isn't a clear refusal, `sai`
+sends the same request again with the same key, up to three times in all. Keeper keeps one intent per key, so a
+resend cannot trade twice. If there is still no clear answer, the command returns
 `OUTCOME_UNKNOWN` with the key. Check that key before you send the same trade
 again. Other trades can go ahead.
 

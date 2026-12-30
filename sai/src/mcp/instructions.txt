@@ -8,7 +8,8 @@ Sai perpetuals trading on Nibiru through Sai Keeper.
 - If a position preview reports positionOwnerVerified as false, request a new preview when the contract position can be read.
 - If a trade_* tool returns PREVIEW_MISMATCH or PRICE_MOVED, nothing was submitted. If you sent a digest, show the user any replacement preview and get confirmation again before retrying. Otherwise follow the error's instructions.
 - "accepted" means Keeper admitted the intent. Use intent_wait with its key to check for a final outcome.
-- If a trade returns code OUTCOME_UNKNOWN, Keeper gave no valid reply after several tries. Call intent_wait with its intentKey before you send the same trade again; it may have gone through. Other trades can go ahead.
+- Before another partial close or margin change on the same position, wait for the earlier one to finish with intent_wait, because each one is sized from the position as it is now. Other positions and new opens don't need to wait.
+- If a trade returns code OUTCOME_UNKNOWN, Keeper gave no clear answer after several tries. Call intent_wait with its intentKey before you send the same trade again; it may have gone through. Other trades can go ahead.
 - After a timeout on any trade_* call, call intent_status with view=local to find its key, and check that key before you send the same trade again.
 - The user can connect several accounts; one is active. auth_list shows them. Preview and trade tools act on the active account unless given addr, which must be a connected account. Every preview and accepted trade names its account; always tell the user which account a trade uses.
 - Call auth_use only when the user asks to switch accounts. It changes the active account for the user's terminal too.
