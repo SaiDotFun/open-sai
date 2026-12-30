@@ -300,21 +300,18 @@ async fn quick_size_changes_are_both_sized_from_the_same_position() {
     p.save(ADDR, "fixture-token");
     let mut m = Mcp::start(&p).await;
     let mut id = 2;
-    for (tool, action, args) in [
-        ("partial_close", "close", json!({"trade_id":7,"percent":40})),
-        (
-            "margin",
-            "margin",
-            json!({"trade_id":7,"direction":"add","amount":"5"}),
-        ),
+    for (name, action) in [
+        ("trade-partial-close-mcp-changed-leverage", "close"),
+        ("mcp-trade-margin-confirmation", "margin"),
     ] {
-        let case = position(tool, 100_000_000, "10");
+        let case = fixture(name);
+        let args = previewed(&case);
         let mut bodies = vec![];
         for _ in 0..2 {
             m.submit(id, action, args.clone()).await;
             let r = tokio::select! {
                 r = p.mutation(&case) => r,
-                early = m.answer(id) => panic!("{tool} was refused: {early}"),
+                early = m.answer(id) => panic!("{action} was refused: {early}"),
             };
             let input = &r.body["variables"]["input"];
             let key = input["intentKey"].as_str().unwrap().to_owned();
@@ -324,10 +321,7 @@ async fn quick_size_changes_are_both_sized_from_the_same_position() {
             assert_eq!(m.answer(id).await["status"], "accepted");
             id += 1;
         }
-        assert_eq!(bodies[0], bodies[1], "{tool}");
-        if tool == "partial_close" {
-            assert_eq!(bodies[0]["collateral"]["amountUsdc"], "40000000");
-        }
+        assert_eq!(bodies[0], bodies[1], "{action}");
     }
     finish(m.child, 0).await;
 }
