@@ -56,6 +56,7 @@ Both terminal outcomes store `terminal`. For a row in `pending`, SQLite stores
 `status='unknown'` and `keeper_status='pending'`, because v0.1.0 doesn't know
 the `pending` status.
 
+A refused session settles the intent as `rejected`, like any other rejection.
 A request without a valid reply is sent again with the same key, up to three
 times within 35 seconds. Keeper keeps one intent per key and returns the stored
 record for a repeat. If no attempt gets a valid reply, the row stays `unknown`.

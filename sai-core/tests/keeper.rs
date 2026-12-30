@@ -193,6 +193,22 @@ async fn body_progress_resets_the_read_timeout() {
 async fn admission_requires_explicit_rejection_and_no_data() {
     for (body, expected) in [
         (
+            r#"{"errors":[{"message":"session token expired"}],"data":null}"#,
+            Code::AdmissionRejected,
+        ),
+        (
+            r#"{"errors":[{"message":"invalid session token signature"}],"data":null}"#,
+            Code::AdmissionRejected,
+        ),
+        (
+            r#"{"errors":[{"message":"session token expired"},{}],"data":null}"#,
+            Code::KeeperError,
+        ),
+        (
+            r#"{"errors":[{"message":"record intent: session token expired"}],"data":null}"#,
+            Code::KeeperError,
+        ),
+        (
             r#"{"errors":[{"extensions":{"code":"INTENT_NOT_ACCEPTED"}}]}"#,
             Code::AdmissionRejected,
         ),

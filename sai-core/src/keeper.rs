@@ -296,6 +296,12 @@ impl<'a> Keeper<'a> {
                     "Keeper rejected admission; check inputs and session",
                 ));
             }
+            if query == SUBMIT && session_refused(&result) {
+                return Err(SaiError::new(
+                    Code::AdmissionRejected,
+                    "Keeper refused the session, so nothing was submitted; sign in again",
+                ));
+            }
             return Err(keeper_error(
                 "Keeper rejected the request; check inputs and session",
             ));
@@ -305,6 +311,18 @@ impl<'a> Keeper<'a> {
             _ => Err(keeper_error("Keeper returned no data")),
         }
     }
+}
+
+/// Keeper checks the session token before it stores an intent, and only that
+/// check gives these messages. They carry no error code.
+fn session_refused(result: &Map<String, Value>) -> bool {
+    let Some([error]) = result["errors"].as_array().map(Vec::as_slice) else {
+        return false;
+    };
+    !result.get("data").is_some_and(truthy)
+        && error["message"].as_str().is_some_and(|message| {
+            message == "session token expired" || message.starts_with("invalid session token")
+        })
 }
 
 fn check_url(endpoint: &str) -> Result<(), SaiError> {

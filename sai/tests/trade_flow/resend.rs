@@ -45,8 +45,12 @@ fn intent_key(sent: &Value) -> String {
     key.as_str().unwrap().to_owned()
 }
 
-fn rejection() -> Value {
-    json!({"errors":[{"extensions":{"code":"INTENT_NOT_ACCEPTED"}}]})
+/// A refused trade, and a session that Keeper no longer accepts.
+fn rejections() -> [Value; 2] {
+    [
+        json!({"errors":[{"extensions":{"code":"INTENT_NOT_ACCEPTED"}}]}),
+        json!({"errors":[{"message":"session token expired"}],"data":null}),
+    ]
 }
 
 #[tokio::test]
@@ -71,34 +75,38 @@ async fn a_reply_lost_after_admission_gives_one_trade() {
 
 #[tokio::test]
 async fn a_rejection_is_not_retried() {
-    let p = Profile::new().await;
-    p.save(ADDR, "fixture-token");
-    let child = p.start(OPEN);
-    let r = p.submission().await;
-    let key = intent_key(&r.body);
-    r.reply(rejection()).await;
-    let doc = tokio::select! {
-        doc = result(child, 4) => doc,
-        r = p.request() => panic!("sent again: {}", r.query()),
-    };
-    assert_eq!(doc["error"]["code"], "ADMISSION_REJECTED");
-    assert_eq!(p.status(&key), "rejected");
+    for refusal in rejections() {
+        let p = Profile::new().await;
+        p.save(ADDR, "fixture-token");
+        let child = p.start(OPEN);
+        let r = p.submission().await;
+        let key = intent_key(&r.body);
+        r.reply(refusal).await;
+        let doc = tokio::select! {
+            doc = result(child, 4) => doc,
+            r = p.request() => panic!("sent again: {}", r.query()),
+        };
+        assert_eq!(doc["error"]["code"], "ADMISSION_REJECTED");
+        assert_eq!(p.status(&key), "rejected");
+    }
 }
 
 #[tokio::test]
 async fn a_rejection_after_a_lost_reply_leaves_the_outcome_unknown() {
-    let p = Profile::new().await;
-    p.save(ADDR, "fixture-token");
-    let child = p.start(OPEN);
-    let r = p.submission().await;
-    let sent = r.body.clone();
-    let key = intent_key(&sent);
-    drop(r);
-    p.resend(&sent).await.reply(rejection()).await;
-    let doc = result(child, 5).await;
-    assert_eq!(doc["error"]["code"], "OUTCOME_UNKNOWN");
-    assert_eq!(doc["error"]["intentKey"], key);
-    assert_eq!(p.status(&key), "unknown");
+    for refusal in rejections() {
+        let p = Profile::new().await;
+        p.save(ADDR, "fixture-token");
+        let child = p.start(OPEN);
+        let r = p.submission().await;
+        let sent = r.body.clone();
+        let key = intent_key(&sent);
+        drop(r);
+        p.resend(&sent).await.reply(refusal).await;
+        let doc = result(child, 5).await;
+        assert_eq!(doc["error"]["code"], "OUTCOME_UNKNOWN");
+        assert_eq!(doc["error"]["intentKey"], key);
+        assert_eq!(p.status(&key), "unknown");
+    }
 }
 
 #[tokio::test]
