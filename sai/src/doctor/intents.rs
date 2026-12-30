@@ -418,18 +418,18 @@ pub(super) fn check(
         .filter(|session| session.endpoint() == Some(endpoint))
         .map(Session::addr);
     let canonical = addr.map(str::to_lowercase);
-    let blocks = |row: &Unknown| {
+    let ours = |row: &Unknown| {
         canonical.as_deref() == Some(row.account.as_str()) && row.endpoint == endpoint
     };
-    let mut blocking = snapshot
+    let mut unresolved = snapshot
         .unknown
         .iter()
-        .filter(|row| blocks(row))
+        .filter(|row| ours(row))
         .map(|row| row.key.clone())
         .collect::<Vec<_>>();
     let mut details = json!({"userVersion": snapshot.version});
     if let Some(addr) = addr
-        && !blocking.is_empty()
+        && !unresolved.is_empty()
         && fix
         && !offline
     {
@@ -437,7 +437,7 @@ pub(super) fn check(
             return ledger.moved().changes(changes);
         }
         let probe_events = events.without_command();
-        if let Some(error) = reconcile_pending(&ledger, endpoint, addr, &blocking, probe_events) {
+        if let Some(error) = reconcile_pending(&ledger, endpoint, addr, &unresolved, probe_events) {
             details["reconcileError"] = json!(error);
         }
         snapshot = match read(&ledger.root) {
@@ -450,19 +450,19 @@ pub(super) fn check(
             .map(|row| row.key.as_str())
             .collect::<HashSet<_>>();
         changes.extend(
-            blocking
+            unresolved
                 .iter()
                 .filter(|key| !remaining.contains(key.as_str()))
                 .map(|key| format!("reconciled intent {key} with Keeper")),
         );
-        blocking = snapshot
+        unresolved = snapshot
             .unknown
             .iter()
-            .filter(|row| blocks(row))
+            .filter(|row| ours(row))
             .map(|row| row.key.clone())
             .collect();
     }
-    let others = snapshot.unknown.iter().filter(|row| !blocks(row));
+    let others = snapshot.unknown.iter().filter(|row| !ours(row));
     let mut accounts = HashSet::new();
     let mut unknown = 0;
     for row in others {
@@ -470,19 +470,17 @@ pub(super) fn check(
         unknown += 1;
     }
     details["unknown"] = json!(snapshot.unknown.len());
-    details["blocking"] = json!(blocking);
+    details["unresolved"] = json!(unresolved);
     details["otherAccounts"] = json!({"unknown": unknown, "accounts": accounts.len()});
-    let status = if let (Some(key), Some(addr)) = (blocking.first(), addr) {
-        let count = blocking.len();
-        let noun = if count == 1 {
-            "intent blocks"
-        } else {
-            "intents block"
-        };
+    let status = if let (Some(key), Some(addr)) = (unresolved.first(), addr) {
         Check::new(
             "intents",
-            "fail",
-            format!("{count} unknown {noun} trading for {}", short(addr)),
+            "warn",
+            format!(
+                "{} for {} may still have gone through",
+                plural(unresolved.len(), "unknown intent"),
+                short(addr)
+            ),
         )
         .fix(Storage::new(home).intent_status_hint(endpoint, addr, key))
     } else if unknown != 0 {
@@ -490,7 +488,7 @@ pub(super) fn check(
             "intents",
             "warn",
             format!(
-                "{} for {} not signed in here; they do not block this session",
+                "{} for {} not signed in here",
                 plural(unknown, "unknown intent"),
                 plural(accounts.len(), "account")
             ),

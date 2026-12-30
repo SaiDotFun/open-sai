@@ -13,7 +13,7 @@
       },
       "output": {
         "stdout": "",
-        "stderr": "Usage: sai account [OPTIONS] COMMAND [ARGS]...\nTry 'sai account --help' for help.\n\nError: Usage: sai account [OPTIONS] COMMAND [ARGS]...\n\n  Inspect positions and account activity.\n\nOptions:\n  --help  Show this message and exit.\n\nCommands:\n  balances   Read one account balance snapshot from Keeper's subscription.\n  history    Read trade history for ADDR.\n  overview   Show Sai funds, positions, orders, local blockers, and...\n  positions  List positions and pending orders for ADDR.\n",
+        "stderr": "Usage: sai account [OPTIONS] COMMAND [ARGS]...\nTry 'sai account --help' for help.\n\nError: Usage: sai account [OPTIONS] COMMAND [ARGS]...\n\n  Inspect positions and account activity.\n\nOptions:\n  --help  Show this message and exit.\n\nCommands:\n  balances   Read one account balance snapshot from Keeper's subscription.\n  history    Read trade history for ADDR.\n  overview   Show Sai funds, positions, orders, unresolved intents, and...\n  positions  List positions and pending orders for ADDR.\n",
         "exit": 2
       }
     }

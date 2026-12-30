@@ -291,3 +291,37 @@ async fn partial_close_cap_without_height() {
 async fn margin_cap_without_height() {
     verify("margin", Drift::CapWithoutHeight).await;
 }
+
+/// Nothing holds back the second change, so callers have to wait for the first
+/// one if they want it sized from the new position.
+#[tokio::test]
+async fn quick_size_changes_are_both_sized_from_the_same_position() {
+    let p = Profile::new().await;
+    p.save(ADDR, "fixture-token");
+    let mut m = Mcp::start(&p).await;
+    let mut id = 2;
+    for (name, action) in [
+        ("trade-partial-close-mcp-changed-leverage", "close"),
+        ("mcp-trade-margin-confirmation", "margin"),
+    ] {
+        let case = fixture(name);
+        let args = previewed(&case);
+        let mut bodies = vec![];
+        for _ in 0..2 {
+            m.submit(id, action, args.clone()).await;
+            let r = tokio::select! {
+                r = p.mutation(&case) => r,
+                early = m.answer(id) => panic!("{action} was refused: {early}"),
+            };
+            let input = &r.body["variables"]["input"];
+            let key = input["intentKey"].as_str().unwrap().to_owned();
+            let kind = input["intent"]["kind"].clone();
+            bodies.push(input["intent"]["body"].clone());
+            r.reply(accepted(&key, &kind)).await;
+            assert_eq!(m.answer(id).await["status"], "accepted");
+            id += 1;
+        }
+        assert_eq!(bodies[0], bodies[1], "{action}");
+    }
+    finish(m.child, 0).await;
+}

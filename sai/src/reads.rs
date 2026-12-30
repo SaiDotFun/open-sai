@@ -68,7 +68,7 @@ pub(crate) fn help(command: &str) -> Option<String> {
                 "\n  {:<width$}  {}.",
                 child.get_name(),
                 if child.get_name() == "overview" {
-                    "Show Sai funds, positions, orders, local blockers, and..".into()
+                    "Show Sai funds, positions, orders, unresolved intents, and..".into()
                 } else {
                     child.get_about()?.to_string()
                 },
@@ -105,7 +105,7 @@ impl MarketCommand {
 
 #[derive(Subcommand)]
 pub(crate) enum AccountCommand {
-    /// Show Sai funds, positions, orders, local blockers, and session expiry.
+    /// Show Sai funds, positions, orders, unresolved intents, and session expiry.
     Overview {
         /// Read this EVM account.
         #[arg(long = "as", value_name = "ADDR")]

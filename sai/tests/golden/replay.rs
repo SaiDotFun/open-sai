@@ -3,7 +3,7 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     net::{Shutdown, SocketAddr, TcpListener, TcpStream},
     sync::{
-        Arc, Condvar, Mutex,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
         mpsc::Sender,
     },
@@ -81,7 +81,6 @@ impl Replay {
             names: names.clone(),
             scenario: case.scenario.clone(),
             finish: AtomicBool::new(false),
-            admission: (Mutex::new(false), Condvar::new()),
         });
         let listeners = vec![
             accept(self.http, state.clone(), http),
@@ -99,7 +98,6 @@ struct State {
     names: Names,
     scenario: String,
     finish: AtomicBool,
-    admission: (Mutex<bool>, Condvar),
 }
 
 type Listener = (SocketAddr, thread::JoinHandle<()>);
@@ -110,11 +108,6 @@ pub(crate) struct Serving {
 }
 
 impl Serving {
-    pub(crate) fn release_admission(&self) {
-        *self.state.admission.0.lock().unwrap() = true;
-        self.state.admission.1.notify_all();
-    }
-
     pub(crate) fn check(mut self) {
         self.stop();
         for (_, listener) in self.listeners.drain(..) {
@@ -232,13 +225,6 @@ fn http(mut stream: TcpStream, state: &State) -> Result<(), String> {
         };
         pending.remove(position)
     };
-    if state.scenario == "concurrent-close" && body.contains("recordUserIntent") {
-        let _ = state.ready.send(());
-        let (lock, gate) = &state.admission;
-        let _released = gate
-            .wait_timeout_while(lock.lock().unwrap(), TIMEOUT, |ready| !*ready)
-            .unwrap();
-    }
     let Some(status) = entry.status else {
         if state.scenario == "interrupt-http" || state.scenario == "overview-interrupt-http" {
             let _ = state.ready.send(());

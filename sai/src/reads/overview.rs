@@ -143,24 +143,18 @@ pub(super) fn show(result: &Value) -> Result<(), SaiError> {
                 .map(|row| vec![text(&row["token"]), number(&row["usd"], ""), source(row)]),
         );
     }
-    if let Some(intents) =
-        display.section(result, "blockingIntents", "Local Intents Blocking Trades")
-    {
+    if let Some(intents) = display.section(
+        result,
+        "unresolvedIntents",
+        "Local Intents Without a Final Outcome",
+    ) {
         display.table(
-            &[
-                "Intent Key",
-                "Kind",
-                "Status",
-                "Scope",
-                "Trade ID",
-                "Reserved (Age)",
-            ],
+            &["Intent Key", "Kind", "Status", "Trade ID", "Reserved (Age)"],
             items(intents).iter().map(|row| {
                 vec![
                     text(&row["intentKey"]),
                     text(&row["kind"]),
                     text(&row["status"]),
-                    text(&row["scope"]),
                     row["tradeId"].as_str().unwrap_or("-").to_owned(),
                     source(row),
                 ]

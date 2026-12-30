@@ -144,7 +144,7 @@ sai account overview --as 0x0000000000000000000000000000000000000001
 ```
 
 The overview reports balances, positions, resting orders, queued market
-orders, local intent blockers, and session status. It reports backed
+orders, local intents without a final outcome, and session status. It reports backed
 deposits, credits, and unsettled Teller funds separately. Position size is
 collateral in USD times leverage. Gross PnL is before fees and uses the
 contract's -100% to +900% range. The account total requires a contract
@@ -252,7 +252,17 @@ Keeper's acknowledgement means the intent was admitted. Keep its
 `intentKey` and check the same key with `intent status` or `intent wait`
 if the outcome is unresolved. A confirmed result can arrive before the
 trade history row. See the [Keeper lifecycle and actor mapping](intent-outcomes.md)
-for admission, execution, and local blockers.
+for admission and execution.
+
+Before another partial close or margin change on the same position, wait for the
+earlier one to finish with `intent wait`, because each one is sized from the
+position as it is now. Other positions and new opens don't need to wait.
+
+If Keeper gives no valid reply, or an error that isn't a clear refusal, `sai`
+sends the same request again with the same key, up to three times in all. Keeper keeps one intent per key, so a
+resend cannot trade twice. If there is still no clear answer, the command returns
+`OUTCOME_UNKNOWN` with the key. Check that key before you send the same trade
+again. Other trades can go ahead.
 
 ### Paper Trading
 

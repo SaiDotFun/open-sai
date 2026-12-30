@@ -288,9 +288,9 @@
      "type": "object",
      "description": "Oracle prices section."
     },
-    "blockingIntents": {
+    "unresolvedIntents": {
      "type": "object",
-     "description": "Unresolved intents that block new trades."
+     "description": "Intents that this machine recorded without a final outcome."
     },
     "session": {
      "type": "object",
@@ -330,7 +330,7 @@
  },
  {
   "name": "intent_status",
-  "description": "Find out what happened to a submitted live trade, without waiting. To wait for a fill use intent_wait. view=status (the default) asks Keeper: with key it checks that intent for a final outcome, and without key it lists the account's recent intents. If outcome is pending, follow the hint and check the same key again. view=local lists the intents this machine recorded, without asking Keeper. Read it after a trade call times out and before any retry. view=log reads one intent's local log trail and its current Keeper record. view=status with a key updates this machine's record of the intent. That can lift the local block on new trades: when Keeper reports that the intent finished, or was admitted (another open stays blocked until it finishes), or when Keeper still has no record 5 minutes after submission. The last case (localStatus absent) is not proof that it failed, because a delayed admission can still appear. Read account_read view=positions before you submit the same trade again.",
+  "description": "Find out what happened to a submitted live trade, without waiting. To wait for a fill use intent_wait. view=status (the default) asks Keeper: with key it checks that intent for a final outcome, and without key it lists the account's recent intents. If outcome is pending, follow the hint and check the same key again. view=local lists the intents this machine recorded, without asking Keeper. Read it after a trade call times out and before any retry. view=log reads one intent's local log trail and its current Keeper record. If Keeper still has no record 5 minutes after submission, localStatus is absent. That is not proof that the trade failed, because a delayed admission can still appear. Read account_read view=positions before you submit the same trade again.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -435,7 +435,7 @@
   },
   "annotations": {
    "title": "Intent Status",
-   "readOnlyHint": false,
+   "readOnlyHint": true,
    "destructiveHint": false,
    "idempotentHint": true,
    "openWorldHint": true
@@ -443,7 +443,7 @@
  },
  {
   "name": "intent_wait",
-  "description": "Wait up to timeout seconds for a final outcome and return an intent receipt.\n\n    Keeper can report a fill more than 10 seconds after submission. Pass\n    timeout=55, the longest wait allowed, to cover that delay. The limit\n    stays under the 60-second tool timeout some MCP clients use.\n\n    If the outcome is unknown, call this tool again with the same key and\n    address. Keep using the original key for follow-up.\n\n    Checking a key updates this machine's record of the intent. That can lift the local block on new trades: when Keeper reports that the intent finished, or was admitted (another open stays blocked until it finishes), or when Keeper still has no record 5 minutes after submission. The last case (localStatus absent) is not proof that it failed, because a delayed admission can still appear. Read account_read view=positions before you submit the same trade again.\n\n    Args:\n        key: Intent key from a trade result or an OUTCOME_UNKNOWN error.\n        addr: EVM or Nibiru address. Defaults to the local intent account, then the active account.\n        timeout: Wait in seconds. Defaults to 10 and is capped at 55.\n    ",
+  "description": "Wait up to timeout seconds for a final outcome and return an intent receipt.\n\n    Keeper can report a fill more than 10 seconds after submission. Pass\n    timeout=55, the longest wait allowed, to cover that delay. The limit\n    stays under the 60-second tool timeout some MCP clients use.\n\n    If the outcome is unknown, call this tool again with the same key and\n    address. Keep using the original key for follow-up.\n\n    If Keeper still has no record 5 minutes after submission, localStatus is absent. That is not proof that the trade failed, because a delayed admission can still appear. Read account_read view=positions before you submit the same trade again.\n\n    Args:\n        key: Intent key from a trade result or an OUTCOME_UNKNOWN error.\n        addr: EVM or Nibiru address. Defaults to the local intent account, then the active account.\n        timeout: Wait in seconds. Defaults to 10 and is capped at 55.\n    ",
   "inputSchema": {
    "properties": {
     "key": {
@@ -523,7 +523,7 @@
   },
   "annotations": {
    "title": "Wait for Intent",
-   "readOnlyHint": false,
+   "readOnlyHint": true,
    "destructiveHint": false,
    "idempotentHint": true,
    "openWorldHint": true
@@ -712,7 +712,7 @@
  },
  {
   "name": "trade_open",
-  "description": "Submit a new live position or order. Send it when the user asked for this trade and its terms are clear, or set up automation that covers it. Call preview with action=open first when they ask to see it, a term is missing or unclear, or you chose the trade yourself. Never place a trade nobody asked for. `accepted` means Keeper admitted the intent, not\n    that it executed. Follow up with intent_wait.\n\n    A market order submits Keeper's current price, and slippage limits the\n    fill from there. To submit only what a preview showed, pass its\n    preview_digest, and for a market order its reference_price. Then it\n    refuses without submitting: PREVIEW_MISMATCH when the intent differs\n    from the preview, and PRICE_MOVED when Keeper's current price moved from\n    reference_price by more than the slippage percent. Both return a new\n    preview to show the user.\n\n    Refuses with RECENT_OPEN_PENDING when an earlier open is still unknown, accepted, or\n    pending. Check its key with intent_status before retrying.\n\n    Args:\n        market_id: Market ID from market_read, or a market symbol such as\n            \"ETH\". A symbol that matches more than one market is refused.\n        side: long or short.\n        order_type: market, limit, or stop.\n        amount: Collateral in USD as a decimal string, at most 6 decimals.\n        leverage: Leverage as a decimal string, such as \"5\".\n        slippage: Maximum slippage percentage as a decimal string. Must be\n            greater than 0 and at most 100. Use at most 18 decimal places.\n            Any digits after the 16th decimal place must be zero.\n        price: Trigger price, required for limit and stop. A market order\n            submits Keeper's current price instead.\n        take_profit: Optional take-profit price.\n        stop_loss: Optional stop-loss price.\n        preview_digest: Optional previewDigest from a preview, to submit\n            only if the trade still matches it.\n        reference_price: referencePrice from the same preview. Required\n            with preview_digest for a market order, and refused otherwise.\n        allow_concurrent_open: True to submit while an earlier open is unknown\n            or accepted, after checking its status and getting confirmation for\n            another position. Any locally pending open on the same account and\n            Keeper still blocks submission, including a late acknowledgement\n            or an outcome that is still waiting to be indexed.\n        addr: Connected account to act as (0x...). Defaults to the\n            active account.\n    ",
+  "description": "Submit a new live position or order. Send it when the user asked for this trade and its terms are clear, or set up automation that covers it. Call preview with action=open first when they ask to see it, a term is missing or unclear, or you chose the trade yourself. Never place a trade nobody asked for. `accepted` means Keeper admitted the intent, not\n    that it executed. Follow up with intent_wait.\n\n    A market order submits Keeper's current price, and slippage limits the\n    fill from there. To submit only what a preview showed, pass its\n    preview_digest, and for a market order its reference_price. Then it\n    refuses without submitting: PREVIEW_MISMATCH when the intent differs\n    from the preview, and PRICE_MOVED when Keeper's current price moved from\n    reference_price by more than the slippage percent. Both return a new\n    preview to show the user.\n\n    Args:\n        market_id: Market ID from market_read, or a market symbol such as\n            \"ETH\". A symbol that matches more than one market is refused.\n        side: long or short.\n        order_type: market, limit, or stop.\n        amount: Collateral in USD as a decimal string, at most 6 decimals.\n        leverage: Leverage as a decimal string, such as \"5\".\n        slippage: Maximum slippage percentage as a decimal string. Must be\n            greater than 0 and at most 100. Use at most 18 decimal places.\n            Any digits after the 16th decimal place must be zero.\n        price: Trigger price, required for limit and stop. A market order\n            submits Keeper's current price instead.\n        take_profit: Optional take-profit price.\n        stop_loss: Optional stop-loss price.\n        preview_digest: Optional previewDigest from a preview, to submit\n            only if the trade still matches it.\n        reference_price: referencePrice from the same preview. Required\n            with preview_digest for a market order, and refused otherwise.\n        addr: Connected account to act as (0x...). Defaults to the\n            active account.\n    ",
   "inputSchema": {
    "properties": {
     "market_id": {
@@ -815,11 +815,6 @@
      "default": null,
      "title": "Reference Price"
     },
-    "allow_concurrent_open": {
-     "default": false,
-     "title": "Allow Concurrent Open",
-     "type": "boolean"
-    },
     "addr": {
      "anyOf": [
       {
@@ -885,10 +880,6 @@
      "type": "string",
      "description": "Error code such as SIGNED_OUT, KEEPER_ERROR, or OUTCOME_UNKNOWN. Absent on success."
     },
-    "intentKeys": {
-     "type": "array",
-     "description": "Intent keys to check with intent_status before retrying."
-    },
     "next": {
      "type": "string",
      "description": "The next tool call to make after this error."
@@ -921,7 +912,7 @@
  },
  {
   "name": "trade_close",
-  "description": "Submit a full or partial close of an open live position. To cancel an order that has not filled use trade_cancel. Add percent to close only part. Send it when the user asked for this trade and its terms are clear, or set up automation that covers it. Call preview with action=close first when they ask to see it, a term is missing or unclear, or you chose the trade yourself. Never place a trade nobody asked for. With a preview_digest, refuses with PREVIEW_MISMATCH and submits nothing when the arguments or the position no longer match the preview. accepted means Keeper admitted the intent, not that it executed. Follow up with intent_wait.",
+  "description": "Submit a full or partial close of an open live position. To cancel an order that has not filled use trade_cancel. Add percent to close only part. Send it when the user asked for this trade and its terms are clear, or set up automation that covers it. Call preview with action=close first when they ask to see it, a term is missing or unclear, or you chose the trade yourself. Never place a trade nobody asked for. With a preview_digest, refuses with PREVIEW_MISMATCH and submits nothing when the arguments or the position no longer match the preview. accepted means Keeper admitted the intent, not that it executed. Follow up with intent_wait. Before another partial close or margin change on the same position, wait for the earlier one to finish with intent_wait, because each one is sized from the position as it is now.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -980,10 +971,6 @@
     "code": {
      "type": "string",
      "description": "Error code such as SIGNED_OUT, KEEPER_ERROR, or OUTCOME_UNKNOWN. Absent on success."
-    },
-    "intentKeys": {
-     "type": "array",
-     "description": "Intent keys to check with intent_status before retrying."
     },
     "next": {
      "type": "string",
@@ -1077,10 +1064,6 @@
      "type": "string",
      "description": "Error code such as SIGNED_OUT, KEEPER_ERROR, or OUTCOME_UNKNOWN. Absent on success."
     },
-    "intentKeys": {
-     "type": "array",
-     "description": "Intent keys to check with intent_status before retrying."
-    },
     "next": {
      "type": "string",
      "description": "The next tool call to make after this error."
@@ -1113,7 +1096,7 @@
  },
  {
   "name": "trade_adjust",
-  "description": "Submit a change to the take-profit and stop-loss, leverage, or margin of an open live position. action=tpsl needs at least one of take_profit, stop_loss, clear_take_profit, or clear_stop_loss. action=leverage needs leverage. action=margin needs direction and amount. To reduce or exit a position use trade_close. Send it when the user asked for this trade and its terms are clear, or set up automation that covers it. Call preview with the same action first when they ask to see it, a term is missing or unclear, or you chose the trade yourself. Never place a trade nobody asked for. With a preview_digest, refuses with PREVIEW_MISMATCH and submits nothing when the arguments or the position no longer match the preview. accepted means Keeper admitted the intent, not that it executed. Follow up with intent_wait.",
+  "description": "Submit a change to the take-profit and stop-loss, leverage, or margin of an open live position. action=tpsl needs at least one of take_profit, stop_loss, clear_take_profit, or clear_stop_loss. action=leverage needs leverage. action=margin needs direction and amount. To reduce or exit a position use trade_close. Send it when the user asked for this trade and its terms are clear, or set up automation that covers it. Call preview with the same action first when they ask to see it, a term is missing or unclear, or you chose the trade yourself. Never place a trade nobody asked for. With a preview_digest, refuses with PREVIEW_MISMATCH and submits nothing when the arguments or the position no longer match the preview. accepted means Keeper admitted the intent, not that it executed. Follow up with intent_wait. Before another partial close or margin change on the same position, wait for the earlier one to finish with intent_wait, because each one is sized from the position as it is now.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -1210,10 +1193,6 @@
     "code": {
      "type": "string",
      "description": "Error code such as SIGNED_OUT, KEEPER_ERROR, or OUTCOME_UNKNOWN. Absent on success."
-    },
-    "intentKeys": {
-     "type": "array",
-     "description": "Intent keys to check with intent_status before retrying."
     },
     "next": {
      "type": "string",

@@ -93,7 +93,6 @@ impl<'a> Action<'a> {
                 (None, _) => None,
             };
             Some(SubmitOptions {
-                allow_concurrent_open: flag("allow_concurrent_open"),
                 confirmation,
                 mcp: true,
                 ..SubmitOptions::default()
@@ -277,23 +276,8 @@ pub(super) fn failure(home: &Path, error: SaiError, direct: bool) -> Value {
         result["intentKey"] = json!(key);
         let next = match error.code {
             Code::OutcomeUnknown => format!(
-                "Call intent_status with key {key} and addr {addr} to reconcile. Do not resubmit until it reports a final outcome."
+                "Call intent_status with key {key} and addr {addr} before sending the same trade again. Other trades can go ahead."
             ),
-            Code::RecentOpenPending => {
-                let next = format!(
-                    "Call intent_status with addr {addr} and each key in intentKeys before retrying."
-                );
-                result["error"] = json!(format!(
-                    "Earlier open intent {key} may still execute. {next}"
-                ));
-                next
-            }
-            Code::InvalidRequest => {
-                result["intentKeys"] = json!([key]);
-                format!(
-                    "Call intent_status with key {key} and addr {addr} to reconcile before resubmitting."
-                )
-            }
             _ => format!("Call intent_status with key {key} and addr {addr} before retrying."),
         };
         result["next"] = json!(next);

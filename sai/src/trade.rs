@@ -188,9 +188,9 @@ pub struct Open {
     take_profit: Option<String>,
     #[arg(long, allow_negative_numbers = true)]
     stop_loss: Option<String>,
-    /// Allow another open while an earlier open is unknown or accepted.
-    #[arg(long)]
-    allow_concurrent_open: bool,
+    /// Accepted for old scripts. Opens never wait for each other.
+    #[arg(long = "allow-concurrent-open", hide = true)]
+    _allow_concurrent_open: bool,
     #[arg(long)]
     dry_run: bool,
     #[arg(long)]
@@ -351,10 +351,6 @@ Options:
                               at most 100.  [required]
   --take-profit DECIMAL
   --stop-loss DECIMAL
-  --allow-concurrent-open     Allow another open while an earlier open is
-                              unknown or accepted. Any locally pending open on
-                              the same account and Keeper still blocks,
-                              including a late acknowledgement.
   --dry-run
   --preview-digest TEXT       Submit only if the trade matches this dry-run
                               digest.
@@ -457,139 +453,133 @@ pub fn run(
         .build()
         .map_err(|_| SaiError::internal())?;
     let mut open_signal = None;
-    let (preview, dry_run, wait_for_trade, allow_concurrent_open, supplied_price, confirmation) =
-        match &command {
-            TradeCommand::Open(open) => {
-                let confirmation = open.confirmation()?;
-                let confirmed_market =
-                    confirmation.is_some() && matches!(open.order_type, OrderType::Market);
-                let supplied = open.price.as_deref();
-                let keeper = Keeper::new(settings.endpoint(), events);
-                let (market, signal) = runtime.block_on(async {
-                    let mut signal = local::wait_signal()?;
-                    let market = open.resolve_market(&keeper, &mut signal).await?;
-                    Ok::<_, SaiError>((market, signal))
-                })?;
-                // Retain the receiver across lookup, refresh and dispatch so
-                // an interrupt queued between reads is still delivered.
-                open_signal = Some(signal);
-                (
-                    open.preview(
-                        &market,
-                        if confirmed_market { None } else { supplied },
-                        open.dry_run || confirmation.is_some(),
-                    )?,
-                    open.dry_run,
-                    open.wait,
-                    open.allow_concurrent_open,
-                    supplied.is_some(),
-                    confirmation,
-                )
-            }
-            TradeCommand::Close {
-                trade_id,
-                cancel_order,
-                dry_run,
-                preview_digest,
-                wait,
-            } => (
-                close_preview(trade_id, *cancel_order)?,
-                *dry_run,
-                *wait,
-                false,
-                false,
-                preview_digest.as_deref().map(trade::Confirmation::for_cli),
-            ),
-            TradeCommand::Cancel {
-                trade_id,
-                dry_run,
-                preview_digest,
-                wait,
-            } => (
-                close_preview(trade_id, true)?,
-                *dry_run,
-                *wait,
-                false,
-                false,
-                preview_digest.as_deref().map(trade::Confirmation::for_cli),
-            ),
-            TradeCommand::Margin {
-                position,
-                direction,
-                amount,
-                max_collateral_usd,
-            } => {
-                let direction = match direction.as_str() {
-                    "add" => MarginDirection::Add,
-                    "remove" => MarginDirection::Remove,
-                    _ => {
-                        return Err(SaiError::usage(format!(
-                            "Invalid value for '--direction': {} is not one of 'add', 'remove'.",
-                            repr(direction),
-                        )));
-                    }
-                };
-                return position.run(
-                    &trading,
-                    &settings,
-                    account,
-                    PositionAction::Margin {
-                        direction,
-                        amount,
-                        max_collateral_usd: max_collateral_usd.as_deref(),
-                    },
-                    &waiting,
-                );
-            }
-            TradeCommand::PartialClose { position, percent } => {
-                return position.run(
-                    &trading,
-                    &settings,
-                    account,
-                    PositionAction::PartialClose {
-                        percent: trade::parse_partial_close_percent(percent)?,
-                    },
-                    &waiting,
-                );
-            }
-            TradeCommand::Tpsl {
-                trade_id,
-                take_profit,
-                stop_loss,
-                clear_take_profit,
-                clear_stop_loss,
-                dry_run,
-                preview_digest,
-                wait,
-            } => (
-                trade::tpsl_preview(
-                    trade_id,
-                    take_profit.as_deref(),
-                    stop_loss.as_deref(),
-                    *clear_take_profit,
-                    *clear_stop_loss,
+    let (preview, dry_run, wait_for_trade, supplied_price, confirmation) = match &command {
+        TradeCommand::Open(open) => {
+            let confirmation = open.confirmation()?;
+            let confirmed_market =
+                confirmation.is_some() && matches!(open.order_type, OrderType::Market);
+            let supplied = open.price.as_deref();
+            let keeper = Keeper::new(settings.endpoint(), events);
+            let (market, signal) = runtime.block_on(async {
+                let mut signal = local::wait_signal()?;
+                let market = open.resolve_market(&keeper, &mut signal).await?;
+                Ok::<_, SaiError>((market, signal))
+            })?;
+            // Retain the receiver across lookup, refresh and dispatch so
+            // an interrupt queued between reads is still delivered.
+            open_signal = Some(signal);
+            (
+                open.preview(
+                    &market,
+                    if confirmed_market { None } else { supplied },
+                    open.dry_run || confirmation.is_some(),
                 )?,
-                *dry_run,
-                *wait,
-                false,
-                false,
-                preview_digest.as_deref().map(trade::Confirmation::for_cli),
-            ),
-            TradeCommand::Leverage {
+                open.dry_run,
+                open.wait,
+                supplied.is_some(),
+                confirmation,
+            )
+        }
+        TradeCommand::Close {
+            trade_id,
+            cancel_order,
+            dry_run,
+            preview_digest,
+            wait,
+        } => (
+            close_preview(trade_id, *cancel_order)?,
+            *dry_run,
+            *wait,
+            false,
+            preview_digest.as_deref().map(trade::Confirmation::for_cli),
+        ),
+        TradeCommand::Cancel {
+            trade_id,
+            dry_run,
+            preview_digest,
+            wait,
+        } => (
+            close_preview(trade_id, true)?,
+            *dry_run,
+            *wait,
+            false,
+            preview_digest.as_deref().map(trade::Confirmation::for_cli),
+        ),
+        TradeCommand::Margin {
+            position,
+            direction,
+            amount,
+            max_collateral_usd,
+        } => {
+            let direction = match direction.as_str() {
+                "add" => MarginDirection::Add,
+                "remove" => MarginDirection::Remove,
+                _ => {
+                    return Err(SaiError::usage(format!(
+                        "Invalid value for '--direction': {} is not one of 'add', 'remove'.",
+                        repr(direction),
+                    )));
+                }
+            };
+            return position.run(
+                &trading,
+                &settings,
+                account,
+                PositionAction::Margin {
+                    direction,
+                    amount,
+                    max_collateral_usd: max_collateral_usd.as_deref(),
+                },
+                &waiting,
+            );
+        }
+        TradeCommand::PartialClose { position, percent } => {
+            return position.run(
+                &trading,
+                &settings,
+                account,
+                PositionAction::PartialClose {
+                    percent: trade::parse_partial_close_percent(percent)?,
+                },
+                &waiting,
+            );
+        }
+        TradeCommand::Tpsl {
+            trade_id,
+            take_profit,
+            stop_loss,
+            clear_take_profit,
+            clear_stop_loss,
+            dry_run,
+            preview_digest,
+            wait,
+        } => (
+            trade::tpsl_preview(
                 trade_id,
-                leverage,
-                dry_run,
-                preview_digest,
-                wait,
-            } => (
-                trade::leverage_preview(trade_id, leverage)?,
-                *dry_run,
-                *wait,
-                false,
-                false,
-                preview_digest.as_deref().map(trade::Confirmation::for_cli),
-            ),
-        };
+                take_profit.as_deref(),
+                stop_loss.as_deref(),
+                *clear_take_profit,
+                *clear_stop_loss,
+            )?,
+            *dry_run,
+            *wait,
+            false,
+            preview_digest.as_deref().map(trade::Confirmation::for_cli),
+        ),
+        TradeCommand::Leverage {
+            trade_id,
+            leverage,
+            dry_run,
+            preview_digest,
+            wait,
+        } => (
+            trade::leverage_preview(trade_id, leverage)?,
+            *dry_run,
+            *wait,
+            false,
+            preview_digest.as_deref().map(trade::Confirmation::for_cli),
+        ),
+    };
     let session = match trading.load_session(account) {
         Ok(session) => Some(session),
         Err(error) if dry_run && !cancelling && account.is_none() && session_error(error.code) => {
@@ -630,7 +620,6 @@ pub fn run(
     }
     let track = |addr: &str, key: &str| waiting.track(addr, key);
     let options = SubmitOptions {
-        allow_concurrent_open,
         confirmation,
         mcp: false,
         on_reserved: wait_for_trade.then_some(&track),

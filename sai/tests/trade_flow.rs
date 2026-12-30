@@ -18,6 +18,8 @@ mod cli_confirmation;
 mod direct;
 #[path = "trade_flow/final_position.rs"]
 mod final_position;
+#[path = "trade_flow/resend.rs"]
+mod resend;
 #[path = "trade_flow/root_requests.rs"]
 mod root_requests;
 #[path = "trade_flow/tool_list.rs"]
@@ -362,16 +364,6 @@ async fn ledger_absence_late_admission_and_terminal_are_ordered() {
             .unwrap()
     };
     assert_eq!(update(IntentStatus::Accepted), "pending");
-    assert!(
-        store
-            .reserve("B", &p.endpoint, ADDR, "OPEN_TRADE", "", true)
-            .is_err()
-    );
-    assert!(
-        store
-            .pending("B", &p.endpoint, OTHER, "OPEN_TRADE", "")
-            .is_ok()
-    );
     assert_eq!(update(IntentStatus::Terminal), "terminal");
     for state in [
         IntentStatus::Accepted,
@@ -380,9 +372,6 @@ async fn ledger_absence_late_admission_and_terminal_are_ordered() {
     ] {
         assert_eq!(update(state), "terminal");
     }
-    store
-        .pending("C", &p.endpoint, ADDR, "OPEN_TRADE", "")
-        .unwrap();
 }
 
 #[tokio::test]
@@ -459,47 +448,6 @@ impl Profile {
     fn fail_writes(&self) {
         self.store().open_ledger().unwrap().execute_batch("CREATE TRIGGER fail BEFORE UPDATE OF status ON intents BEGIN SELECT RAISE(ABORT, 'ledger write failed'); END;").unwrap();
     }
-}
-
-#[tokio::test]
-async fn lost_admission_blocks_restart_until_reconciled() {
-    let p = Profile::new().await;
-    p.save(ADDR, "fixture-token");
-    let child = p.start(OPEN);
-    let r = p.submission().await;
-    let key = r.body["variables"]["input"]["intentKey"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    drop(r);
-    let doc = result(child, 5).await;
-    assert_eq!(doc["error"]["code"], "OUTCOME_UNKNOWN");
-    assert_eq!(doc["error"]["intentKey"], key);
-    assert!(!doc.to_string().contains(&p.endpoint));
-    let retry = p
-        .reads(
-            &fixture("mcp-trade-open-confirmation"),
-            result(p.start(OPEN), 1),
-        )
-        .await;
-    assert!(retry.to_string().contains(&key), "{retry}");
-    assert_eq!(p.status(&key), "unknown");
-    let child = p.start(&["--json", "intent", "status", ADDR, "--key", &key]);
-    let mut failed = row("exec_fail");
-    failed["intentKey"] = json!(key);
-    p.intents(json!([failed])).await;
-    result(child, 0).await;
-    assert_eq!(p.status(&key), "terminal");
-    let child = p.start(OPEN);
-    let next = p.submission().await;
-    let second = next.body["variables"]["input"]["intentKey"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    assert_ne!(key, second);
-    next.reply(accepted(&second, &json!("OPEN_TRADE"))).await;
-    assert_eq!(result(child, 0).await["intentKey"], second);
-    assert_eq!(p.status(&second), "accepted");
 }
 
 #[tokio::test]
@@ -794,8 +742,7 @@ async fn confirm(name: &str) {
     if !doc["referencePrice"].is_null() {
         args["reference_price"] = doc["referencePrice"].clone();
     }
-    m.call(3, trade["name"].as_str().unwrap(), args.clone())
-        .await;
+    m.call(3, trade["name"].as_str().unwrap(), args).await;
     let r = tokio::select! {
         r = p.mutation(&case) => r,
         err = m.answer(3) => panic!("confirmation failed: {err}")
@@ -817,12 +764,6 @@ async fn confirm(name: &str) {
     assert_eq!(answer["status"], "accepted");
     assert_eq!(answer["intentKey"], key);
     assert_eq!(p.status(&key), "accepted");
-    if kind == "OPEN_TRADE" {
-        m.call(4, "trade_open", args).await;
-        let refusal = p.reads(&case, m.answer(4)).await;
-        assert_eq!(refusal["code"], "RECENT_OPEN_PENDING");
-        assert!(refusal.to_string().contains(&key));
-    }
     finish(m.child, 0).await;
 }
 
@@ -1509,7 +1450,11 @@ async fn market_open_refuses_moved_price_then_submits_fresh_confirmation() {
     let input = &r.body["variables"]["input"];
     assert_eq!(input["intent"]["body"]["intentPrice"], "80000");
     let key = input["intentKey"].as_str().unwrap().to_owned();
+    let sent = r.body.clone();
     drop(r);
+    for _ in 0..2 {
+        drop(p.resend(&sent).await);
+    }
     let unknown = m.answer(4).await;
     assert_eq!(unknown["code"], "OUTCOME_UNKNOWN");
     assert_eq!(unknown["intentKey"], key);
@@ -1716,10 +1661,6 @@ async fn refused_connection_releases_only_a_successfully_updated_reservation() {
         assert!(error.retryable());
         let key = error.intent_key.unwrap();
         assert_eq!(p.status(&key), if fail { "unknown" } else { "not_sent" });
-        assert_eq!(
-            store.check_open_pending(&p.endpoint, ADDR, false).is_err(),
-            fail
-        );
     }
 }
 
@@ -1741,7 +1682,11 @@ async fn mismatched_acknowledgement_never_releases_the_key() {
             .to_owned();
         let mut response = accepted(&key, &json!("OPEN_TRADE"));
         response["data"]["recordUserIntent"][field] = json!(value);
-        r.reply(response).await;
+        let sent = r.body.clone();
+        r.reply(response.clone()).await;
+        for _ in 0..2 {
+            p.resend(&sent).await.reply(response.clone()).await;
+        }
         let doc = result(child, 5).await;
         assert_eq!(doc["error"]["intentKey"], key);
         assert_eq!(p.status(&key), "unknown");
@@ -1849,11 +1794,6 @@ async fn unkeyed_status_restores_late_admission_without_weakening_unknown_rows()
         p.intents(json!([row("jwt_pass")])).await;
         result(child, 0).await;
         assert_eq!(p.status("K"), expected);
-        assert!(
-            p.store()
-                .check_open_pending(&p.endpoint, ADDR, false)
-                .is_err()
-        );
     }
 }
 

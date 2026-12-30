@@ -66,7 +66,7 @@ static ROUTES: &[Route] = &[
     route("preview", "margin", "preview_margin", &["trade_id", "direction", "amount"], ADDR),
     route("trade_open", "", "trade_open",
         &["market_id", "side", "order_type", "amount", "leverage", "slippage"],
-        &["price", "take_profit", "stop_loss", "preview_digest", "reference_price", "allow_concurrent_open", "addr"]),
+        &["price", "take_profit", "stop_loss", "preview_digest", "reference_price", "addr"]),
     route("trade_close", "", "trade_close", &["trade_id"], &["percent", "preview_digest", "addr"]),
     route("trade_cancel", "", "trade_cancel", &["trade_id"], &["preview_digest", "addr"]),
     route("trade_adjust", "tpsl", "trade_tpsl", &["trade_id"],

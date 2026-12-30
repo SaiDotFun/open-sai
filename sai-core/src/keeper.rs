@@ -33,6 +33,7 @@ pub use queries::*;
 pub(crate) use transport::get as lcd_get;
 
 pub const TIMEOUT: Duration = Duration::from_secs(20);
+const SUBMIT_TIMEOUT: Duration = Duration::from_secs(10);
 pub const ABSENT_AFTER_SECONDS: f64 = 300.0;
 
 pub struct Keeper<'a> {
@@ -43,7 +44,8 @@ pub struct Keeper<'a> {
 enum RequestMode {
     Standard,
     Interruptible,
-    Bounded,
+    /// End the entire request at this time.
+    Until(Instant),
 }
 
 #[derive(Default)]
@@ -161,7 +163,25 @@ impl<'a> Keeper<'a> {
             None,
             timeout,
             std::future::pending(),
-            RequestMode::Bounded,
+            RequestMode::Until(Instant::now() + timeout),
+        )
+        .await
+    }
+
+    /// Make one attempt to submit an intent, and end it at the deadline.
+    pub(crate) async fn submit(
+        &self,
+        variables: Map<String, Value>,
+        token: &str,
+        deadline: Instant,
+    ) -> Result<Map<String, Value>, SaiError> {
+        self.request_with(
+            SUBMIT,
+            variables,
+            Some(token),
+            SUBMIT_TIMEOUT,
+            std::future::pending(),
+            RequestMode::Until(deadline),
         )
         .await
     }
@@ -205,10 +225,10 @@ impl<'a> Keeper<'a> {
         let mut response = ResponseLog::default();
         let post = async {
             let post = self.post(query, &variables, token, timeout, &mut response);
-            if matches!(mode, RequestMode::Bounded) {
-                tokio::time::timeout(timeout, post)
+            if let RequestMode::Until(deadline) = mode {
+                tokio::time::timeout_at(deadline.into(), post)
                     .await
-                    .unwrap_or_else(|_| Err(keeper_error("Keeper read deadline expired")))
+                    .unwrap_or_else(|_| Err(keeper_error("Keeper request deadline expired")))
             } else {
                 post.await
             }
@@ -276,6 +296,12 @@ impl<'a> Keeper<'a> {
                     "Keeper rejected admission; check inputs and session",
                 ));
             }
+            if query == SUBMIT && session_refused(&result) {
+                return Err(SaiError::new(
+                    Code::AdmissionRejected,
+                    "Keeper refused the session, so nothing was submitted; sign in again",
+                ));
+            }
             return Err(keeper_error(
                 "Keeper rejected the request; check inputs and session",
             ));
@@ -285,6 +311,18 @@ impl<'a> Keeper<'a> {
             _ => Err(keeper_error("Keeper returned no data")),
         }
     }
+}
+
+/// Keeper checks the session token before it stores an intent, and only that
+/// check gives these messages. They carry no error code.
+fn session_refused(result: &Map<String, Value>) -> bool {
+    let Some([error]) = result["errors"].as_array().map(Vec::as_slice) else {
+        return false;
+    };
+    !result.get("data").is_some_and(truthy)
+        && error["message"].as_str().is_some_and(|message| {
+            message == "session token expired" || message.starts_with("invalid session token")
+        })
 }
 
 fn check_url(endpoint: &str) -> Result<(), SaiError> {

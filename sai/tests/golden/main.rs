@@ -237,18 +237,7 @@ fn replay(path: &Path, update: bool) {
         seed.write(home.path(), &names);
     }
     let serving = server.serve(&case, &names, ready);
-    let mut concurrent = None;
-    if case.scenario == "concurrent-close" {
-        concurrent = Some(launch(&case.actions[0], home.path(), &names));
-        request
-            .recv_timeout(TIMEOUT)
-            .expect("first reservation reached Keeper");
-    }
-    let mut outputs = Vec::new();
     for (index, action) in case.actions.iter().enumerate() {
-        if concurrent.is_some() && index == 0 {
-            continue;
-        }
         let output = run_process(
             launch(action, home.path(), &names),
             action,
@@ -257,23 +246,6 @@ fn replay(path: &Path, update: bool) {
             &names,
             &request,
         );
-        outputs.push((index, output));
-    }
-    if let Some(first) = concurrent {
-        serving.release_admission();
-        outputs.push((
-            0,
-            run_process(
-                first,
-                &case.actions[0],
-                &case,
-                home.path(),
-                &names,
-                &request,
-            ),
-        ));
-    }
-    for (index, output) in outputs {
         if update {
             fixture["actions"][index]["output"] = serde_json::to_value(output).unwrap();
         } else {

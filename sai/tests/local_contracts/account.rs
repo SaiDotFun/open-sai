@@ -192,9 +192,7 @@ async fn overview_partial_rows() {
     let balances = &report["balances"];
     assert_eq!(balances["error"]["code"], "INCOMPLETE_DATA");
     assert!(balances["data"]["balance"]["usd"].is_null());
-    let blocker = &report["blockingIntents"]["data"][0];
-    assert_eq!(blocker["status"], "pending");
-    assert_eq!(blocker["scope"], "allTrades");
+    assert_eq!(report["unresolvedIntents"]["data"][0]["status"], "pending");
     let queued = &report["queuedMarketOrders"];
     assert_eq!(queued["data"][0]["sequence"], 400);
     assert_eq!(queued["error"]["code"], "INCOMPLETE_DATA");
@@ -356,7 +354,7 @@ async fn doctor_reconcile() {
     let checks = report["error"]["details"]["checks"].as_array().unwrap();
     let check = |name: &str| checks.iter().find(|c| c["id"] == name).unwrap();
     assert_eq!(check("keeper")["status"], "warn");
-    assert_eq!(check("intents")["details"]["blocking"], json!(["new"]));
+    assert_eq!(check("intents")["details"]["unresolved"], json!(["new"]));
     assert_eq!(
         check("intents")["changes"],
         json!([format!("reconciled intent {KEY} with Keeper")])

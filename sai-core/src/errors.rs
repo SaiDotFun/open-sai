@@ -15,7 +15,6 @@ pub enum Code {
     NotSent,
     PreviewMismatch,
     PriceMoved,
-    RecentOpenPending,
     InvalidRequest,
     KeeperError,
     IncompleteData,

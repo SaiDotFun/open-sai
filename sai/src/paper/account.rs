@@ -140,7 +140,7 @@ fn account_snapshot(
                 "pendingOrders": {"fetchedAt": now, "data": resting},
                 "queuedMarketOrders": {"fetchedAt": now, "data": queued},
                 "prices": snapshot.section(),
-                "blockingIntents": {"fetchedAt": now, "data": []},
+                "unresolvedIntents": {"fetchedAt": now, "data": []},
                 "session": {"fetchedAt": now, "data": {"connected": false}},
             })
         }

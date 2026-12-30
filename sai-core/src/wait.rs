@@ -400,7 +400,7 @@ fn result(
         Outcome::Rejected => Some("Keeper rejected admission for this intent.".into()),
         Outcome::NotSent => Some("The local ledger recorded that the intent was not sent.".into()),
         Outcome::Terminal => Some("The local ledger recorded a final outcome. Its execution details are unavailable.".into()),
-        Outcome::Absent => Some("Keeper had no record after the admission grace period. The local block was released. A delayed admission can still appear.".into()),
+        Outcome::Absent => Some("Keeper had no record after the admission grace period. A delayed admission can still appear.".into()),
         _ => None,
     };
     if let Some(message) = message {

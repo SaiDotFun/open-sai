@@ -14,7 +14,7 @@
         "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
       },
       "output": {
-        "stdout": "Usage: sai account overview [OPTIONS]\n\n  Show Sai funds, positions, orders, local blockers, and session expiry.\n\nOptions:\n  --as ADDR  Read this EVM account.\n  --json     Print compact JSON.\n  --help     Show this message and exit.\n\nOutput defaults to JSON. Add `--text` for terminal output.\n",
+        "stdout": "Usage: sai account overview [OPTIONS]\n\n  Show Sai funds, positions, orders, unresolved intents, and session expiry.\n\nOptions:\n  --as ADDR  Read this EVM account.\n  --json     Print compact JSON.\n  --help     Show this message and exit.\n\nOutput defaults to JSON. Add `--text` for terminal output.\n",
         "stderr": "",
         "exit": 0
       }

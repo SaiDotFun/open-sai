@@ -58,12 +58,15 @@ pub(super) fn arguments(
     let unknown = args
         .iter()
         .filter(|(name, value)| {
-            // Old callers can still send `cancel_order=false`. A true value
-            // never gets here, because it names a retired use of the tool.
-            let old_close = tool.name == "trade_close"
-                && *name == "cancel_order"
-                && boolean(value) == Some(false);
-            !(properties.contains_key(*name) || value.is_null() || old_close)
+            // Old callers can still send arguments that no longer do anything.
+            // `cancel_order=true` never gets here, because it names a retired
+            // use of the tool.
+            let retired = match (tool.name.as_ref(), name.as_str()) {
+                ("trade_close", "cancel_order") => boolean(value) == Some(false),
+                ("trade_open", "allow_concurrent_open") => boolean(value).is_some(),
+                _ => false,
+            };
+            !(properties.contains_key(*name) || value.is_null() || retired)
         })
         .count();
 

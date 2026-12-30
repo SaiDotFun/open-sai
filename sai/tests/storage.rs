@@ -4,7 +4,7 @@ use std::{
     process::{Command, Output},
 };
 
-use sai_core::storage::{Session, Storage, StorageError};
+use sai_core::storage::{Session, Storage};
 use serde_json::Value;
 use tempfile::tempdir;
 
@@ -370,10 +370,6 @@ fn opening_a_second_connection_keeps_the_reservation_locked() {
         .unwrap();
     writer.execute_batch("COMMIT").unwrap();
     let second = Storage::new(home.path());
-    assert!(matches!(
-        second.pending("second", ENDPOINT, ADDR, "OPEN_TRADE", ""),
-        Err(StorageError::RecentOpenPending { key, .. }) if key == "first"
-    ));
     assert_eq!(second.list_pending(ENDPOINT, ADDR).unwrap().len(), 1);
 
     let observed = assert_exit(
