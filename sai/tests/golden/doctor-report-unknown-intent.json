@@ -64,7 +64,7 @@
   ],
   "initialSeeds": 1,
   "wire": [],
-  "case": "doctor-report-blocking-intent",
+  "case": "doctor-report-unknown-intent",
   "scenario": "normal",
   "keeperPath": "/query"
 }
