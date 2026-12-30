@@ -38,6 +38,7 @@ impl<'a> Action<'a> {
         endpoint: &str,
         lcd: &str,
         events: EventContext<'_>,
+        require_preview: bool,
     ) -> Result<Value, SaiError> {
         let text = |key: &str| args.get(key).and_then(Value::as_str);
         let required = |key: &str| text(key).expect("validated trade argument");
@@ -65,7 +66,9 @@ impl<'a> Action<'a> {
             }
             error
         };
-        let trading = Trading::new(endpoint, storage, events).with_lcd_endpoint(lcd);
+        let trading = Trading::new(endpoint, storage, events)
+            .with_lcd_endpoint(lcd)
+            .with_required_preview(require_preview);
         let order_type = (self.kind == "open").then(|| match required("order_type") {
             "market" => OrderType::Market,
             "limit" => OrderType::Limit,
@@ -73,15 +76,26 @@ impl<'a> Action<'a> {
             _ => unreachable!("validated order type"),
         });
         let options = if self.submit {
-            let digest = required("preview_digest");
-            let confirmation = if let Some(order_type) = order_type {
-                Confirmation::for_mcp_open(order_type, digest, text("reference_price"))?
-            } else {
-                Confirmation::for_mcp(digest, None)?
+            let reference_price = text("reference_price");
+            let confirmation = match (text("preview_digest"), order_type) {
+                (Some(digest), Some(order_type)) => Some(Confirmation::for_mcp_open(
+                    order_type,
+                    digest,
+                    reference_price,
+                )?),
+                (Some(digest), None) => Some(Confirmation::for_mcp(digest, None)?),
+                (None, _) if reference_price.is_some() => {
+                    return Err(SaiError::new(
+                        Code::InvalidRequest,
+                        "reference_price needs the preview_digest from the same preview. Pass both, or leave both out to submit at the current price.",
+                    ));
+                }
+                (None, _) => None,
             };
             Some(SubmitOptions {
                 allow_concurrent_open: flag("allow_concurrent_open"),
-                confirmation: Some(confirmation),
+                confirmation,
+                mcp: true,
                 ..SubmitOptions::default()
             })
         } else {
@@ -199,6 +213,9 @@ impl SaiMcp {
         args: &Map<String, Value>,
         call_id: &str,
     ) -> Result<Value, SaiError> {
+        // Only a trade without a digest needs the setting.
+        let require_preview =
+            action.submit && !args.contains_key("preview_digest") && self.require_preview()?;
         let home = self.env.home.clone();
         let endpoint = self.settings.endpoint().to_owned();
         let lcd = self.settings.lcd_endpoint().to_owned();
@@ -221,7 +238,7 @@ impl SaiMcp {
                 tokio::select! {
                     biased;
                     _ = cancel => Err(SaiError::internal()),
-                    result = action.run(&args, &storage, &endpoint, &lcd, events) => result,
+                    result = action.run(&args, &storage, &endpoint, &lcd, events, require_preview) => result,
                 }
             })
         })
@@ -229,7 +246,9 @@ impl SaiMcp {
     }
 }
 
-pub(super) fn failure(home: &Path, error: SaiError) -> Value {
+/// Describe a failed preview or trade. `direct` marks a trade sent without a
+/// preview digest, whose caller has no confirmed preview to renew.
+pub(super) fn failure(home: &Path, error: SaiError, direct: bool) -> Value {
     if error.code == Code::InternalError && !is_trade_reservation_diagnostic(&error.message) {
         eprintln!("Unexpected error in Sai MCP tool");
         return json!({
@@ -240,9 +259,7 @@ pub(super) fn failure(home: &Path, error: SaiError) -> Value {
     let mut message = error.message;
     // The CLI shares the core text, so name the MCP tools here.
     if message.ends_with("Open position not found") {
-        message.push_str(
-            ". To cancel an unfilled order, call preview with action=cancel, then trade_cancel.",
-        );
+        message.push_str(". To cancel an unfilled order, use trade_cancel.");
     }
     let mut details = error.details.map(|details| *details).unwrap_or_default();
     let preview = details.shift_remove("preview");
@@ -282,7 +299,7 @@ pub(super) fn failure(home: &Path, error: SaiError) -> Value {
         result["next"] = json!(next);
     }
     match error.code {
-        Code::PreviewMismatch => {
+        Code::PreviewMismatch if !direct => {
             if let Some(preview) = preview
                 .as_ref()
                 .filter(|preview| preview["previewDigest"].is_string())
@@ -311,7 +328,13 @@ pub(super) fn failure(home: &Path, error: SaiError) -> Value {
                 }
             }
         }
-        _ => {
+        code => {
+            if code == Code::PreviewMismatch {
+                result["recovery"] = json!({
+                    "action": "retry_trade",
+                    "message": "Nothing was submitted. Check the reported cause. If the trade the user asked for is still possible, call the same trade tool again. If its terms have to change, ask the user first."
+                });
+            }
             if let Some(preview) = preview {
                 result["preview"] = preview;
             }

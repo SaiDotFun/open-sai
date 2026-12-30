@@ -33,18 +33,20 @@ pub enum Key {
     UpdateAuto,
     LogsEnabled,
     LogsKeepDays,
+    TradeRequirePreview,
     PaperCapitalUsd,
     PaperRelayDelayBlocks,
     PaperEngineIdleMinutes,
 }
 
-pub const KEYS: [Key; 9] = [
+pub const KEYS: [Key; 10] = [
     Key::KeeperEndpoint,
     Key::KeeperWsEndpoint,
     Key::LcdEndpoint,
     Key::UpdateAuto,
     Key::LogsEnabled,
     Key::LogsKeepDays,
+    Key::TradeRequirePreview,
     Key::PaperCapitalUsd,
     Key::PaperRelayDelayBlocks,
     Key::PaperEngineIdleMinutes,
@@ -104,6 +106,12 @@ const SETTINGS: [Setting; KEYS.len()] = [
         env: Some("SAI_LOG_KEEP_DAYS"),
         flag: None,
         kind: Kind::Days,
+    },
+    Setting {
+        name: "trade.require_preview",
+        env: Some("SAI_TRADE_REQUIRE_PREVIEW"),
+        flag: None,
+        kind: Kind::Bool,
     },
     Setting {
         name: "paper.capital_usd",
@@ -187,6 +195,7 @@ impl Key {
             Self::LcdEndpoint => json!(MAINNET_LCD),
             Self::UpdateAuto | Self::LogsEnabled => Value::Bool(true),
             Self::LogsKeepDays => json!(DEFAULT_KEEP_DAYS),
+            Self::TradeRequirePreview => Value::Bool(false),
             Self::PaperCapitalUsd => json!(10_000),
             Self::PaperRelayDelayBlocks => json!(2),
             Self::PaperEngineIdleMinutes => json!(30),
@@ -714,6 +723,11 @@ impl Settings {
 
     pub fn lcd_endpoint(&self) -> &str {
         self.url(Key::LcdEndpoint)
+    }
+
+    /// Whether the person wants every live trade checked against a preview.
+    pub fn require_preview(&self) -> bool {
+        self.value(Key::TradeRequirePreview) == &Value::Bool(true)
     }
 
     pub fn paper(&self) -> PaperSettings {

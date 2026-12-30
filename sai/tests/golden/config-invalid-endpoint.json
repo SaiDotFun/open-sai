@@ -16,7 +16,7 @@
         "SAI_LCD_ENDPOINT": "http://<HTTP><SCOPE>"
       },
       "output": {
-        "stdout": "{\"error\":{\"code\":\"INVALID_REQUEST\",\"message\":\"Invalid value for keeper.endpoint: expected a URL starting with https:// or http://. Valid keys: keeper.endpoint, keeper.ws_endpoint, lcd.endpoint, update.auto, logs.enabled, logs.keep_days\",\"retryable\":false}}\n",
+        "stdout": "{\"error\":{\"code\":\"INVALID_REQUEST\",\"message\":\"Invalid value for keeper.endpoint: expected a URL starting with https:// or http://. Valid keys: keeper.endpoint, keeper.ws_endpoint, lcd.endpoint, update.auto, logs.enabled, logs.keep_days, trade.require_preview\",\"retryable\":false}}\n",
         "stderr": "",
         "exit": 2
       }

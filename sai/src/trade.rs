@@ -434,7 +434,8 @@ pub fn run(
     };
     let storage = Storage::new(&env.home).with_event_sink(&log_storage);
     let trading = Trading::new(settings.endpoint(), &storage, events)
-        .with_lcd_endpoint(settings.lcd_endpoint());
+        .with_lcd_endpoint(settings.lcd_endpoint())
+        .with_required_preview(settings.require_preview());
     let waiting = WaitTrade {
         endpoint: settings.endpoint(),
         storage: &storage,
@@ -631,6 +632,7 @@ pub fn run(
     let options = SubmitOptions {
         allow_concurrent_open,
         confirmation,
+        mcp: false,
         on_reserved: wait_for_trade.then_some(&track),
     };
     let wait_signal = if wait_for_trade {

@@ -117,7 +117,7 @@ async fn retired_names_give_the_documented_text() {
             3,
             "trade_close",
             json!({"cancel_order":true}),
-            "trade_close no longer cancels orders. Nothing was submitted. Call trade_cancel with the same trade_id, preview_digest, and addr.",
+            "trade_close no longer cancels orders. Nothing was submitted. Call trade_cancel with the same trade_id and addr, and any preview_digest.",
         ),
         (
             4,
@@ -303,7 +303,8 @@ async fn trade_close_refuses_a_digest_when_percent_changed() {
 }
 
 /// Preview one action, then change whether the order has filled. The preview
-/// and the trade must both refuse, even with a digest that was valid before.
+/// and the trade must both refuse, without a digest or with one that was valid
+/// before.
 async fn refuses_target(name: &str, action: &str, args: Value, trade_type: &str, error: &str) {
     let p = Profile::new().await;
     p.save(ADDR, "fixture-token");
@@ -324,9 +325,11 @@ async fn refuses_target(name: &str, action: &str, args: Value, trade_type: &str,
     }
     m.submit(3, action, confirmed).await;
     let refused = p.reads(&case, m.answer(3)).await;
-    m.preview(4, action, args).await;
+    m.preview(4, action, args.clone()).await;
     let preview = p.reads(&case, m.answer(4)).await;
-    for doc in [refused, preview] {
+    m.submit(5, action, args).await;
+    let direct = p.reads(&case, m.answer(5)).await;
+    for doc in [refused, preview, direct] {
         assert_eq!(doc, json!({"code":"INVALID_REQUEST","error":error}));
     }
     // `reads` has already failed the test if anything was submitted.
@@ -351,7 +354,7 @@ async fn trade_cancel_refuses_a_filled_order() {
     .await;
 }
 
-const NOT_OPEN: &str = "Open position not found. To cancel an unfilled order, call preview with action=cancel, then trade_cancel.";
+const NOT_OPEN: &str = "Open position not found. To cancel an unfilled order, use trade_cancel.";
 
 #[tokio::test]
 async fn trade_close_refuses_an_unfilled_order() {

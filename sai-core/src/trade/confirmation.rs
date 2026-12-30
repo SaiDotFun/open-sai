@@ -16,8 +16,8 @@ use crate::{
     storage::{Session, StorageError},
 };
 
-const NEEDS_DIGEST: &str = "preview_digest is required: preview the same trade, show the user the preview, get their confirmation, then pass its previewDigest";
-const NEEDS_REFERENCE: &str = "reference_price is required for a market order: pass the referencePrice from the preview the user confirmed";
+const NEEDS_DIGEST: &str = "preview_digest must not be empty: pass the previewDigest from a preview of the same trade, or leave it out to submit without one";
+const NEEDS_REFERENCE: &str = "reference_price is required with preview_digest for a market order: pass the referencePrice from the preview the user confirmed";
 const MARKET_ONLY_REFERENCE: &str = "reference_price applies only to market orders";
 const MISMATCH: &str = "The trade no longer matches the preview the user confirmed, so nothing was submitted. Show the user this new preview, get their confirmation again, then submit the same trade with its previewDigest.";
 
@@ -233,8 +233,9 @@ impl Trading<'_> {
         session: &Session,
         preview: &mut TradePreview,
         confirming: bool,
+        mcp: bool,
     ) -> Result<(), SaiError> {
-        let mode = if confirming {
+        let mode = if confirming || mcp {
             PreviewMode::McpSubmission
         } else {
             PreviewMode::CliSubmission
