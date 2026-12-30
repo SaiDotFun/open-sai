@@ -7,7 +7,7 @@ when decoding a Nibiru address. Use the requested account for ledger writes.
 [Bech32 checksum specification](https://bips.dev/173/)
 
 An unkeyed account list records pending results for local intents and
-restores the block on an `absent` row when Keeper reports late admission.
+marks an `absent` row `pending` when Keeper reports late admission.
 It leaves ordinary admissions, history checks, and terminal updates to
 keyed reconciliation.
 
@@ -49,16 +49,22 @@ See internal Keeper issue #692.
 
 ## Local Ledger Transitions
 
-Both terminal outcomes store `terminal`. A row in `pending` blocks new
-trades for its account and Keeper endpoint. The SQLite row stores
-`status='unknown'` and `keeper_status='pending'` so the v0.1.0 trade guard
-blocks it until that version reconciles the intent using its own lifecycle
-rules. A row in `unknown` blocks at the same scope. Admission
-retains the existing `accepted` rule for a matching trade ID.
+The ledger records every intent before it is sent, so an interrupted command
+leaves a key to check. No row stops another trade.
+
+Both terminal outcomes store `terminal`. For a row in `pending`, SQLite stores
+`status='unknown'` and `keeper_status='pending'`, because v0.1.0 doesn't know
+the `pending` status.
+
+A request without a valid reply is sent again with the same key, up to three
+times within 35 seconds. Keeper keeps one intent per key and returns the stored
+record for a repeat. If no attempt gets a valid reply, the row stays `unknown`.
+A rejection after such an attempt also leaves it `unknown`, because the earlier
+request may have been admitted.
 
 An expired `unknown` can become `absent` on an empty Keeper read. A later
-admission restores an account-wide block as `pending`. Keeper can still
-admit a delayed request after the client releases its block.
+admission changes it to `pending`, because Keeper can still admit a delayed
+request.
 See internal Keeper issue #673.
 
 Only a terminal outcome clears a `pending` row. The ledger records

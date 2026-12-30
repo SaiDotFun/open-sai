@@ -139,10 +139,17 @@ names the replacement. These names keep working: `mcp_info`, `auth_list`,
   Paper tools also accept a JSON number. Live tools refuse one, so Sai submits
   exactly the text you sent. `trade_open` also refuses the text `"null"` for an
   optional price. Leave the argument out instead.
-- `intent_status` and `intent_wait` are no longer marked read-only, so your
-  client may ask before running them. Checking an intent updates this machine's
-  record of it, and that can lift the block on new trades. In Codex, the
-  `writes` approval mode now asks for both.
+- Trades no longer wait for each other. Before, an open or an unknown outcome
+  held back your next trade until you checked it. `RECENT_OPEN_PENDING` is gone.
+  `allow_concurrent_open` and `--allow-concurrent-open` are still accepted and do
+  nothing.
+- If Keeper doesn't answer, Sai sends the same request again with the same key,
+  up to three times in all. Keeper keeps one intent per key, so a resend can't
+  trade twice. If there's still no answer, you get `OUTCOME_UNKNOWN` with the
+  key. Check that key before you send the same trade again.
+- `blockingIntents` in the account overview is now `unresolvedIntents`, without
+  `scope`. In `sai doctor`, an unknown outcome is a warning instead of a failure,
+  and `details.blocking` is now `details.unresolved`.
 - `sai paper fills` and `paper_read` with `view=fills` now take an end as well
   as a start. Both ends accept an RFC 3339 time or a UTC date, and include the
   time or day you give. For example,
