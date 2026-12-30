@@ -34,6 +34,7 @@ jobs:
           path: dist/native-shim/
           if-no-files-found: error
           compression-level: 0
+          retention-days: 3
 
   archive:
     needs: shim
@@ -109,6 +110,7 @@ jobs:
           path: dist/native/sai-*.tar.gz
           if-no-files-found: error
           compression-level: 0
+          retention-days: 3
 
   windows:
     name: Archive and smoke (x86_64-pc-windows-msvc)
@@ -212,6 +214,7 @@ jobs:
           path: dist/native/sai-*.zip
           if-no-files-found: error
           compression-level: 0
+          retention-days: 3
 
   bundle:
     needs: [archive, windows]
@@ -238,3 +241,4 @@ jobs:
           path: dist/native/
           if-no-files-found: error
           compression-level: 0
+          retention-days: 3
