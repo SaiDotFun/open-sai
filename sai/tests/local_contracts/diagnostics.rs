@@ -1,5 +1,5 @@
 use super::*;
-use sai_core::storage::{IntentStatus, Session, Storage};
+use sai_core::storage::{Session, Storage};
 use std::os::unix::fs::{PermissionsExt, symlink};
 
 fn mode(path: &Path) -> u32 {
